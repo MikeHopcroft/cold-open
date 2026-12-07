@@ -34,9 +34,11 @@ for options.
 - `npm run typecheck`: check application, configuration, and test types.
 - `npm test`: build, test HTTP serving, and install and launch a packed tarball
   from outside the repository.
-- `npx playwright install chromium`: install the browser for end-to-end tests.
+- `npx playwright install chromium --no-shell`: install full Chromium for
+  end-to-end tests without the separate headless shell.
 - `npm run test:e2e`: build and run Chromium tests against the packaged-style
-  HTTP server. Playwright starts and stops the server automatically.
+  HTTP server. Tests use full Chromium in headless mode. Playwright starts and
+  stops the server automatically.
 
 Client source lives in `client/src/`, the CLI and HTTP server in `server/`,
 and browser tests in `tests/e2e/`. Unit tests live beside the code they exercise;
