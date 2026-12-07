@@ -1,0 +1,138 @@
+:root {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #242d29;
+  background: #f5f1e8;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+a { color: inherit; }
+
+a:focus-visible {
+  outline: 3px solid #9a462c;
+  outline-offset: 6px;
+}
+
+.page {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 0 48px;
+}
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 108px;
+  border-bottom: 1px solid #cecfc2;
+}
+
+.wordmark {
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -1.5px;
+  text-decoration: none;
+}
+
+.wordmark span { color: #9a462c; }
+
+.edition, .eyebrow, .chapter, footer {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+
+.edition { color: #59645d; }
+
+.intro {
+  max-width: 800px;
+  padding: 88px 0 80px;
+}
+
+.eyebrow {
+  color: #8c4028;
+  text-transform: uppercase;
+  letter-spacing: 1.8px;
+}
+
+h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(44px, 6.5vw, 78px);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -2.5px;
+  margin: 24px 0;
+  text-wrap: balance;
+}
+
+.lede {
+  max-width: 620px;
+  color: #526056;
+  font-size: 19px;
+  line-height: 1.8;
+}
+
+.project-link {
+  display: inline-block;
+  margin-top: 20px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #9a462c;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.project-link span { margin-left: 12px; }
+
+.principles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 36px;
+  padding: 34px 0;
+  border-top: 1px solid #cecfc2;
+}
+
+.chapter { color: #8c4028; }
+
+h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.principles article > p:last-child {
+  color: #526056;
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.notice {
+  margin: 12px 0 48px;
+  padding: 20px 24px;
+  border-left: 3px solid #9a462c;
+  background: #eae8dc;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+footer {
+  padding: 24px 0 32px;
+  border-top: 1px solid #cecfc2;
+  color: #59645d;
+}
+
+@media (max-width: 640px) {
+  .page { padding: 0 24px; }
+  .masthead { min-height: 88px; }
+  .edition { max-width: 100px; text-align: right; }
+  .intro { padding: 56px 0; }
+  h1 { letter-spacing: -1.5px; }
+  .lede { font-size: 17px; }
+  .principles { grid-template-columns: 1fr; gap: 12px; }
+}

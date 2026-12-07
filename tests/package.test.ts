@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const repository = fileURLToPath(new URL('../', import.meta.url));
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+
+function run(command: string, args: string[], cwd: string) {
+  const result = spawnSync(command, args, {
+    cwd,
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
+  return result.stdout.trim();
+}
+
+test('the packed package installs and runs outside the repository', { timeout: 120_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cold-open-package-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+
+  run(npm, ['pack', '--ignore-scripts', '--pack-destination', directory], repository);
+  const tarball = (await readdir(directory)).find((name) => name.endsWith('.tgz'));
+  assert(tarball);
+  run(npm, [
+    'install', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund',
+    '--package-lock=false', join(directory, tarball),
+  ], directory);
+
+  const installed = join(directory, 'node_modules', 'cold-open');
+  assert.deepEqual((await readdir(installed)).sort(), ['LICENSE', 'README.md', 'dist', 'package.json']);
+  const output = await readdir(join(installed, 'dist'));
+  assert(output.includes('client'));
+  assert(!output.some((name) => name.includes('.test.')));
+
+  const cli = process.platform === 'win32'
+    ? join(installed, 'dist', 'cli.js')
+    : join(directory, 'node_modules', '.bin', 'cold-open');
+  assert.match(run(process.execPath, [cli, '--help'], directory), /Usage: cold-open/);
+  assert.equal(run(process.execPath, [cli, '--version'], directory), '0.0.1');
+  for (const port of ['-1', '65536', 'abc']) {
+    const invalid = spawnSync(process.execPath, [cli, `--port=${port}`], {
+      cwd: directory, encoding: 'utf8', timeout: 10_000,
+    });
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /--port must be an integer/);
+  }
+
+  const child = spawn(process.execPath, [cli, '--port', '0'], {
+    cwd: directory,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const exited = once(child, 'exit');
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+      await exited;
+    }
+  });
+
+  const url = await new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('CLI startup timed out.')), 10_000);
+    let stdout = '';
+    let stderr = '';
+    child.stderr.on('data', (data: Buffer) => { stderr += data.toString(); });
+    child.stdout.on('data', (data: Buffer) => {
+      stdout += data.toString();
+      const match = /http:\/\/127\.0\.0\.1:\d+/.exec(stdout);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[0]);
+      }
+    });
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`CLI exited with ${code}: ${stderr}`));
+    });
+  });
+
+  const response = await fetch(url);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const asset = /src="([^"]+\.js)"/.exec(html)?.[1];
+  assert(asset);
+  const javascript = await fetch(new URL(asset, url));
+  assert.equal(javascript.status, 200);
+  assert.match(await javascript.text(), /Early development/);
+
+  const occupied = spawnSync(process.execPath, [cli, '--port', new URL(url).port], {
+    cwd: directory, encoding: 'utf8', timeout: 10_000,
+  });
+  assert.equal(occupied.status, 1);
+  assert.match(occupied.stderr, /already in use/);
+
+  child.kill('SIGTERM');
+  const [code, signal] = await exited;
+  assert.equal(code, 0);
+  assert.equal(signal, null);
+});

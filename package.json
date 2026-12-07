@@ -1,0 +1,44 @@
+{
+  "name": "cold-open",
+  "version": "0.0.1",
+  "description": "An experimental workspace for creative writers and AI collaborators.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MikeHopcroft/cold-open.git"
+  },
+  "homepage": "https://github.com/MikeHopcroft/cold-open#readme",
+  "bugs": {
+    "url": "https://github.com/MikeHopcroft/cold-open/issues"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "cold-open": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "vite --config client/vite.config.ts",
+    "build": "npm run typecheck && tsc -p tsconfig.server.json && vite build --config client/vite.config.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json",
+    "start": "node dist/cli.js",
+    "test": "npm run build && node --test server/server.test.ts tests/package.test.ts",
+    "test:e2e": "npm run build && playwright test",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}
