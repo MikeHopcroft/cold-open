@@ -41,6 +41,9 @@ build/Release
 node_modules/
 jspm_packages/
 
+# Temporarily ignore npm lockfiles until generated against the public registry
+package-lock.json
+
 # Snowpack dependency directory (https://snowpack.dev/)
 web_modules/
 
