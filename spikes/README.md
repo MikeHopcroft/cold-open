@@ -10,3 +10,45 @@
 - [Hydrate -> Immer -> Persist](hydrate-immer-persist/README.md): Demonstrate
   lossless story hydration, Immer edits, stable entry ids, and transactional
   persistence to Dolt with stale-state rejection.
+- [Semantic operations](semantic-operations/README.md) (planned): Explore explicit
+  editing operations, atomic batches, turn ownership, and serialized writes
+  instead of inferring intent from arbitrary edited snapshots.
+
+## Storage and editing journal
+
+Keep this brief: motivation, observed learning, and intended next step for each
+experiment. Detailed evidence and limitations belong in each spike's README.
+These entries explain our direction, not adopted architecture decisions.
+
+### Dolt story tree
+
+**Motivation:** Verify that local Dolt can store a story graph and support
+branching, history, session isolation, and bounded merge cases.
+**Learning:** The SQL-server approach worked for those scenarios, including
+explicit conflict inspection and resolution. A live database needed publishing
+to a local remote before cloning; raw row merges are not story-level validation.
+**Next:** Make edits easier to express without SQL while preserving identity
+and storage details.
+
+### Hydrate -> Immer -> Persist
+
+**Motivation:** Edit normalized JavaScript state naturally and persist changes
+without losing types, ordering, or shared-reference identity.
+**Learning:** Lossless hydration and stable entry ids worked: moves modify an
+existing occurrence and copies create a new one. Before/after comparison was
+more useful than direct patch translation, but introduces reconciliation work.
+Stale checks need working-state content as well as HEAD, and advisory locking
+protects only cooperating writers.
+**Next:** Test whether explicit semantic operations and the single-turn-owner
+model simplify the write path while retaining atomicity and clear failures.
+
+### Semantic operations (planned)
+
+**Motivation:** Carry move/copy/set/delete intent directly rather than infer it
+from final state, and centralize mutations behind a turn-aware gateway.
+**Learning:** Not yet tested; explicit intent does not itself solve concurrency
+or stale requests.
+**Next:** Implement a small TypeScript API with atomic batches, branch-scoped
+serialization, ownership checks, and state versions. Use the results to choose
+between deeper turn-recovery work, semantic merge cases, and manuscript-scale
+measurement.
