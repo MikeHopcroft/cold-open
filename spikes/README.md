@@ -1,5 +1,8 @@
 # Spikes
 
+- [Azure hosting and customer authentication](azure-hosting-auth/README.md)
+  (planned): Compare low-administration UI/API hosting and approachable
+  customer sign-in without Microsoft accounts or a custom domain.
 - [Foundry agents](foundry-agents/README.md): Configure and deploy Azure Foundry
   agents; explore A2A delegation and reuse of saved context.
 - [Authenticated remote tools](foundry-remote-tools/README.md): Let a Foundry

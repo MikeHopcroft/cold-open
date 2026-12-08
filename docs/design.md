@@ -841,6 +841,9 @@ sections together:
   * Annotation browser
   * Inline annotation and fragment references <mark>Important to design</mark> 
 * Cloud transition
+  * [Azure hosting and customer authentication spike](../spikes/azure-hosting-auth/README.md):
+    compare managed UI/API hosting and customer sign-in without requiring
+    Microsoft accounts or a custom domain, prioritizing low administrator overhead.
   * Deployment and configuration
   * ngrok access to dev machine service
   * Authentication
