@@ -5,11 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Connection, RowDataPacket } from 'mysql2/promise';
 import { withDolt } from './runtime.ts';
-import { childrenOf, ids, moveBeat, nodeById, readStory, seedStory, updateText } from './story.ts';
-
-interface HashRow extends RowDataPacket {
-  hash: string;
-}
+import { childrenOf, commitStory, ids, moveBeat, nodeById, readStory, seedStory, updateText } from './story.ts';
 
 interface HistoryEntry {
   commit_hash: string;
@@ -28,17 +24,6 @@ interface DiffRow extends RowDataPacket {
   to_text_value: string | null;
   from_ref_id: string | null;
   to_ref_id: string | null;
-}
-
-async function commit(db: Connection, message: string): Promise<string> {
-  await db.query('CALL DOLT_ADD(?)', ['.']);
-  await db.query('CALL DOLT_COMMIT(?, ?, ?, ?)', [
-    '-m', message, '--author', 'Story spike <story-spike@example.invalid>',
-  ]);
-  const [rows] = await db.query<HashRow[]>("SELECT DOLT_HASHOF('HEAD') AS hash");
-  assert(rows[0]);
-  assert.match(rows[0].hash, /^[0-9a-v]{32}$/);
-  return rows[0].hash;
 }
 
 async function history(db: Connection): Promise<HistoryEntry[]> {
@@ -80,7 +65,7 @@ async function demonstrate(db: Connection, directory: string): Promise<void> {
   assert.deepEqual(childrenOf(initial, ids.project), [ids.arrival, ids.discovery]);
   assert.deepEqual(childrenOf(initial, ids.arrival), [ids.boat, ids.key]);
   assert.deepEqual(childrenOf(initial, ids.discovery), [ids.door]);
-  const initialHash = await commit(db, 'Seed The Salt House');
+  const initialHash = await commitStory(db, 'Seed The Salt House');
   const originalHistory = await history(db);
   assert.equal(originalHistory[0]?.commit_hash, initialHash);
   await assertClean(db);
@@ -153,7 +138,7 @@ async function demonstrate(db: Connection, directory: string): Promise<void> {
     console.log(`  ${row.diff_type} ${node}.${key}[${pos}]: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   }
 
-  const editedHash = await commit(db, 'Hide the clue in the discovery scene');
+  const editedHash = await commitStory(db, 'Hide the clue in the discovery scene');
   assert.notEqual(editedHash, initialHash);
   assert.deepEqual(await diff(db, initialHash, editedHash), workingDiff);
   await assertClean(db);
@@ -179,7 +164,7 @@ async function demonstrate(db: Connection, directory: string): Promise<void> {
   assert.deepEqual(await history(db), originalHistory);
   await assertClean(db);
   await updateText(db, ids.discovery, 'title', 'A Different Discovery');
-  const thirdHash = await commit(db, 'Explore a different discovery from the initial revision');
+  const thirdHash = await commitStory(db, 'Explore a different discovery from the initial revision');
   const thirdExpected = structuredClone(initial);
   nodeById(thirdExpected, ids.discovery).fields.title = 'A Different Discovery';
   assert.deepEqual(await readStory(db, thirdHash), thirdExpected);

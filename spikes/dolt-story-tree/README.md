@@ -10,6 +10,10 @@ Demonstrate cloning, branching, editing, committing, useful diffs, and historica
 reads. Also test fields, references, and ordered children rather than only
 exercising Dolt commands.
 
+Extend that baseline with branch-pinned SQL sessions, session-local checkout,
+reconnection, and three bounded merge cases: independent fields, conflicting
+prose, and moving a beat while another branch edits its prose.
+
 Here, cloning means a separate local Dolt database with shared history, not
 duplicating story nodes within the data model. Branching creates an alternate
 timeline within a database; node identities remain stable across timelines.
@@ -79,14 +83,16 @@ including limitations and any awkwardness in the model or SQL interface.
 
 ## Out of scope
 
-UI, agents, authentication, production infrastructure, concurrent editing,
-merging, external blob storage, and manuscript-scale performance testing.
+UI, agents, authentication, production infrastructure, same-branch write
+contention, production connection pools, automatic semantic conflict resolution,
+external blob storage, and manuscript-scale performance testing.
 
-## Implementation size
+## Relationship to other spikes
 
-Aim for one cohesive implementation commit containing the minimal database
-setup, model, demo, assertions, and run instructions. Chunk the work only if
-setup or data-model findings require a substantial independent experiment.
+The original lifecycle demonstration remains regression coverage. Session and
+merge tests extend the same SQL-level experiment, not the application API.
+Lossless hydration and an Immer-based editing interface are planned separately
+in [Hydrate -> Immer -> Persist](../hydrate-immer-persist/README.md).
 
 ## Run
 
@@ -113,11 +119,18 @@ $env:DOLT_BIN = 'C:\tools\dolt\bin\dolt.exe'
 npm.cmd --prefix spikes\dolt-story-tree test
 ```
 
-`test` runs the spike's typecheck, two server-lifecycle tests, and the complete
-assertion-backed demonstration. To run just the demonstration:
+`test` runs the spike's typecheck, seven integration tests (two server-lifecycle,
+two session-isolation, three merge), and the complete original assertion-backed
+demonstration. To run just the demonstration:
 
 ```powershell
 npm.cmd --prefix spikes\dolt-story-tree run demo
+```
+
+To run just the session and merge tests after installing dependencies:
+
+```powershell
+node --test spikes\dolt-story-tree\sessions.test.ts spikes\dolt-story-tree\merges.test.ts
 ```
 
 On other platforms, use `npm` and the platform's path and environment-variable
@@ -134,7 +147,8 @@ Each demo preserves a fresh `cold-open-dolt-*` directory under the OS temporary
 directory, containing `original`, `story_clone`, `file-remote`, `server.yaml`,
 and `server.log`. The path is printed before startup, including on failure.
 Normal completion, caught errors, and handled interrupts stop the spike-owned
-server. Lifecycle tests clean up their own temporary fixtures.
+server. Integration tests create their own servers and clean up their temporary
+fixtures; they do not connect to a manually running inspection server.
 
 To inspect a preserved run, start `dolt sql-server --config` with the printed
 directory's `server.yaml`, **using that directory as the working directory**.
@@ -161,6 +175,12 @@ Stop that manually started server yourself before deleting its directory.
   shutdown.
 - [runtime.test.ts](runtime.test.ts): missing-executable handling and shutdown after
   SQL failure, including committed-data verification after restart.
+- [sessions.test.ts](sessions.test.ts): independent branch-pinned sessions,
+  simultaneous working edits, commits, reconnects, and session-local checkout.
+- [merges.test.ts](merges.test.ts): clean field merges, explicit prose conflict
+  handling, and a move combined with an edit to the moved beat.
+- [test-support.ts](test-support.ts): isolated seeded test databases and tracked
+  SQL connections, reusing the demo's story and server helpers.
 
 The model deliberately implements only a subset of the exploratory design.
 `node` stores fixed UUID fixture ids and kinds (`$project`, `scene`, `beat`).
@@ -182,8 +202,8 @@ rejects a missing beat and a missing text field.
 
 - **SQL is sufficient for the demonstrated lifecycle.** Schema/data operations,
   remote publication, cloning, branching, commits, diffs, and historical reads
-  all run through the MySQL connection. Branch checkout is session-scoped;
-  the runner retains one connection rather than assuming a global checkout.
+  all run through MySQL connections. The lifecycle demo retains one connection;
+  the session tests explicitly exercise multiple connections.
 - **Local cloning needs a suitable remote store.** Attempting to clone the
   running original's `.dolt/noms` directory failed on Dolt 2.8.0 with
   `cannot create NBS store for directory containing chunk journal`. Publishing
@@ -207,6 +227,30 @@ rejects a missing beat and a missing text field.
   the multi-row move atomic; an explicit Dolt commit records the versioned story
   state. The lifecycle tests also verify that a committed marker survives server
   termination after a subsequent SQL error.
+- **Branch routing is connection-local.** Two simultaneous connections pinned
+  to `story/author` and `story/agent` can change the same field independently.
+  Their working reads, commits, and explicitly pinned reconnects retain the
+  correct states. Checking out another branch on one connection does not
+  switch a second connection that was using the same original branch. These
+  results do not prove a connection pool can safely reuse arbitrary session
+  state; application code must choose the branch explicitly.
+- **Different field rows merge cleanly.** One branch renames a scene while
+  another adds notes to that same scene; the merge retains both changes.
+  Moving a beat on one branch and editing that beat's prose on the other also
+  merges cleanly, preserving identity and child order.
+- **Competing prose edits require a decision.** Editing the same text cell on
+  two branches produces one entry conflict with inspectable base, ours, and
+  theirs values in `dolt_conflicts_entry`. The test explicitly starts a SQL
+  transaction and uses `DOLT_MERGE('--no-commit', 'theirs')` so conflicts can be
+  inspected before any transaction commit. An unresolved SQL commit is
+  rejected and rolls back that merge. Retrying, writing a chosen resolution,
+  clearing its conflict row, and committing succeeds. No automatic prose
+  reconciliation is implemented.
+- **Merge history remains inspectable.** All three cases verify both parents
+  of the resulting merge commit, the exact committed story, empty status and
+  conflict/violation tables, and unchanged source and initial branches.
 
-These are small, sequential integration results, not evidence about concurrent
-sessions, automatic merges, arbitrary graph invariants, or large manuscripts.
+These are bounded integration results, not evidence about same-branch races,
+all structural conflicts, arbitrary graph invariants, or large manuscripts.
+For example, simultaneous incompatible moves of the same beat could require
+application-level validation even when row-level merging succeeds.

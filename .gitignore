@@ -45,6 +45,11 @@ jspm_packages/
 **/package-lock.json
 **/.npmrc
 
+
+# Temporarily ignore local editor settings, including SQLTools connections
+/.vscode/settings.json
+
+
 # Snowpack dependency directory (https://snowpack.dev/)
 web_modules/
 

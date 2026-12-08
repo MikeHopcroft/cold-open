@@ -34,6 +34,23 @@ export const ids = {
   door: '00000000-0000-4000-8000-000000000006',
 };
 
+export async function headHash(db: Connection, revision = 'HEAD'): Promise<string> {
+  const [rows] = await db.query<(RowDataPacket & { hash: string })[]>(
+    'SELECT DOLT_HASHOF(?) AS hash', [revision],
+  );
+  assert(rows[0]);
+  assert.match(rows[0].hash, /^[0-9a-v]{32}$/);
+  return rows[0].hash;
+}
+
+export async function commitStory(db: Connection, message: string): Promise<string> {
+  await db.query('CALL DOLT_ADD(?)', ['.']);
+  await db.query('CALL DOLT_COMMIT(?, ?, ?, ?)', [
+    '-m', message, '--author', 'Story spike <story-spike@example.invalid>',
+  ]);
+  return headHash(db);
+}
+
 export async function seedStory(db: Connection): Promise<void> {
   await db.query(`CREATE TABLE node (
     id CHAR(36) PRIMARY KEY,

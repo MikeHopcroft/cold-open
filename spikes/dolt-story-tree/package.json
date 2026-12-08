@@ -8,7 +8,7 @@
   "scripts": {
     "demo": "node demo.ts",
     "typecheck": "tsc --noEmit",
-    "test": "npm run typecheck && node --test runtime.test.ts && npm run demo"
+    "test": "npm run typecheck && node --test runtime.test.ts sessions.test.ts merges.test.ts && npm run demo"
   },
   "dependencies": {
     "mysql2": "^3.15.3"
