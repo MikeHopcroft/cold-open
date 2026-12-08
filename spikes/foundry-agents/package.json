@@ -1,0 +1,21 @@
+{
+  "name": "cold-open-foundry-agents-spike",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node demo.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test runtime.test.ts"
+  },
+  "dependencies": {
+    "@azure/ai-projects": "2.11.0",
+    "@azure/identity": "4.14.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}
