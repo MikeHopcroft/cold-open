@@ -15,8 +15,8 @@
   and recoverable saves instead of inferring intent from edited snapshots.
 - [Text editing and annotation tracking](text-editing-annotations/README.md)
   (stage 1 implemented): Demonstrate logical-document edits, conservative
-  annotation mapping, local undo, and atomic persistence; passage storage
-  remains a separate planned stage.
+  annotation mapping, local undo, and atomic persistence; passage semantics
+  and storage optimization are deferred appendix ideas.
 - [Graph representation and navigation](graph-representation/README.md)
   (planned): Explore a shared UI/agent comparison structure and LLM-readable
   fragments, deep-subtree selection, paging, and explicit omission coverage.
@@ -73,8 +73,12 @@ text edits and annotation mapping without first settling passage storage.
 equivalent text/anchors. Conservative mapping detaches fully replaced ranges;
 inverse text changes alone do not restore anchors, so local undo retains their
 prior state. Text and anchors persist atomically through the existing gateway.
-**Next:** Review stage 1's policy and adapter findings before testing passage
-identity, split/join behavior, and cross-passage/shared-content storage mapping.
+A synthetic 2,000-small-edit storage experiment showed manageable growth
+(10.3-14.1 MiB with one Dolt commit per edit), not evidence that passage storage
+is needed. This excluded annotation evidence and is not a production bound.
+**Next:** Retire stage 2 from active work; preserve semantic passages and hidden
+storage optimization as separate appendix ideas. Test graph history next,
+revisiting text storage only for measured costs or concrete product needs.
 
 ### Graph representation and navigation (planned)
 

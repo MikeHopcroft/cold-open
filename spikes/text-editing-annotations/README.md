@@ -1,12 +1,12 @@
 # Text editing and annotation tracking
 
-**Status: stage 1 implemented experiment; stage 2 remains planned.
+**Status: stage 1 implemented experiment; stage 2 retired from the active plan.
 Not an adopted application architecture.**
 
 Explore semantic text search/editing operations for both a CodeMirror-based
 editor and agent tools, backed by one precise change model. First establish
-range edits and annotation tracking on a logical text document; investigate
-the relationship between that document and stored passages separately.
+range edits and annotation tracking on a logical text document. Passage semantics
+and alternative physical storage remain deferred ideas, not prerequisites.
 
 Build on [Semantic operations](../semantic-operations/README.md). The existing
 [passage design](../../docs/design.md#55-prose-granularity-passages) and
@@ -68,7 +68,7 @@ server yourself.
 
 CodeMirror knows the ranges changed by an editing transaction. Agents often
 express edits through search/replace or patches instead. Both should feed the
-same accepted text changes, passage updates, and annotation transformations,
+same accepted text changes and annotation transformations,
 rather than implement separate notions of text identity.
 
 - What is the smallest useful range-editing contract for both consumers?
@@ -77,17 +77,16 @@ rather than implement separate notions of text identity.
 - Later, can known changes preserve passage ids through splits/joins and let
   agents edit across passage boundaries without manipulating storage?
 
-## Two stages
+## Implemented scope
 
-**Stage 1 is the immediate implementation scope and must stand on its own.**
+**Stage 1 stands on its own as the completed implementation experiment.**
 Use one logical text document with a stable view identity and version. Do not
 make paragraph boundaries or passage ids part of its core editing contract.
 The editing document is a view, not necessarily one stored node.
 
-**Stage 2 is a follow-on passage-storage adapter**, evaluated after stage 1.
-It maps that same document/change model onto multiple passages. Passage
-granularity, split/join identity, and cross-passage anchors are not prerequisites
-for validating the editor/agent change model.
+The originally proposed stage 2 passage-storage adapter is retired from the
+active plan. The appendix preserves its questions without making passage
+granularity, split/join identity, or cross-passage anchors required follow-up work.
 
 ## Experimental architecture
 
@@ -98,8 +97,7 @@ CodeMirror transaction       Agent search/replace or text patch
                       |
        Text and annotation mapping
                       |
-       Stage 1: simple document adapter
-       Stage 2: passage-storage adapter
+          Simple document adapter
                       |
         Atomic semantic-operation batch
 ```
@@ -139,8 +137,8 @@ The names and signatures remain experimental. The implementation provides:
 | Annotation | Create/resolve a range annotation | Capture anchors and what was seen; map existing anchors through accepted changes. |
 
 Start with literal search. Treat fuzzy matching as discovery, not implicit write
-permission. Define search ordering and scope in stage 1; add matching across
-synthetic passage separators in stage 2. A patch must target a specified
+permission. Search ordering and scope are defined for one logical document;
+matching across synthetic passage separators is deferred. A patch must target a specified
 complete text view or bounded text
 slice with sufficient base information; IDs, omission markers, and descriptive
 graph envelopes are not editable prose. A patch adapter is deferred: it is not
@@ -239,8 +237,7 @@ and range annotations. Newlines are text at this stage, not storage boundaries.
 5. Compare range edits with a small search/replace scenario and, if justified,
    a patch adapter. Document what the agent must read and specify reliably.
 
-Record stage 1 findings before choosing the stage 2 representation. Do not
-silently expand stage 1 to resolve the production passage model.
+Do not silently expand this experiment to resolve the production passage model.
 
 ### Findings and limits
 
@@ -262,10 +259,70 @@ silently expand stage 1 to resolve the production passage model.
 - Passage identity, split/join storage mapping, repeated shared-node
   appearances, full editor UI, model usability, and performance remain untested.
 
-## Stage 2: passage-storage adapter
+## Scope and next decisions
+
+Do not build a complete SPA, collaborative editor/CRDT, general fuzzy patch
+engine, or production annotation library. Evaluate undo and range mapping only
+as needed to establish identity and annotation semantics; history retention and
+turn-level undo remain separate design questions.
+
+The next experiment is [Graph history and blame](../graph-history/README.md):
+verify scoped history and recursive historical queries before measuring latency.
+Model access is not required for that work.
+
+Record measured behavior and unresolved policy choices here. If adopted,
+reconcile design sections 5.5, 7.3, 10, and 13 rather than silently changing the
+production model. Summarize findings and the next direction in the
+[spike journal](../README.md#storage-and-editing-journal).
+
+## Appendix: potential future text-storage and passage experiments
+
+### Why the original stage 2 is deferred
+
+The primary concern was historical storage growth from small changes to large
+scene text, not an established need for user-visible passage identities. An
+isolated synthetic Dolt 2.8.0 experiment used 20 distinct 10 KiB ASCII scenes,
+100 edits per scene, and one whole-value text update per edit:
+
+| Workload | Dolt commits | Additional storage after explicit GC |
+|---|---:|---:|
+| Ten-character replacements | 2,000 | 10.3 MiB |
+| Ten-character insertions | 2,000 | 14.1 MiB |
+| Replacements grouped into 20-edit rounds | 100 | 2.9 MiB |
+
+These are sums of storage-file lengths, including tree/index/commit metadata,
+not actual Hamlet measurements or a decomposition of compression versus sharing.
+The experiment verified final values, commit counts, and initial-revision reads
+before final GC; ordinary GC retains reachable history. Logs and annotation
+source snapshots were excluded. The temporary harness/databases were not
+retained, so these observations are context, not a reproducible benchmark shipped
+with this spike.
+
+Human-paced author/agent turns further reduce urgency: 2,000 hours at two
+minutes per complete exchange is 60,000 turns. A linear extrapolation of the
+one-small-scene-edit/one-commit cases gives roughly 0.30-0.41 GiB of added
+storage; 120,000 turns gives 0.60-0.83 GiB. These are not bounds or predictions:
+multi-scene rewrites, larger scenes, retained branches, and annotation evidence
+can change costs substantially.
+
+Keep whole-scene text as the experimental baseline. Revisit when measured
+storage, backup, or history-query costs become unacceptable, or a concrete
+product requirement calls for semantic passages. Logical text identity and
+annotation coordinates should remain independent of physical chunk boundaries.
+No production design decision is adopted here.
+
+### Hidden physical storage optimization
+
+Compare whole values with content-addressed chunks or immutable bases plus
+exact patches/checkpoints only if justified by measurement. Include manifest
+and hash overhead, reconstruction latency, retained history, and annotation
+evidence. Such an adapter need not introduce user-visible passage identities.
+
+### Semantic passage adapter (original stage 2 idea)
 
 Map the accepted logical document and changes onto passage nodes without
-changing the core range-editing interface.
+changing the core range-editing interface, only if independent passage identity
+has a demonstrated product benefit. This is distinct from hidden storage chunks.
 
 - Record how view segments map to node, text field, and reference occurrence,
   including synthetic paragraph separators. Specify immediate versus deeper
@@ -292,14 +349,3 @@ changing the core range-editing interface.
 5. Fail persistence after earlier writes; passage structure, prose, annotations,
    and the version must roll back together.
 
-## Scope and next decisions
-
-Do not build a complete SPA, collaborative editor/CRDT, general fuzzy patch
-engine, or production annotation library. Evaluate undo and range mapping only
-as needed to establish identity and annotation semantics; history retention and
-turn-level undo remain separate design questions.
-
-Record measured behavior and unresolved policy choices here. If adopted,
-reconcile design sections 5.5, 7.3, 10, and 13 rather than silently changing the
-production model. Summarize findings and the next direction in the
-[spike journal](../README.md#storage-and-editing-journal).
