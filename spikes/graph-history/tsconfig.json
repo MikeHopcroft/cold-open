@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["*.ts", "../dolt-story-tree/runtime.ts", "../dolt-story-tree/story.ts", "../hydrate-immer-persist/fixture.ts"]
+}

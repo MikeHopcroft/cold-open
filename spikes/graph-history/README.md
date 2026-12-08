@@ -1,6 +1,8 @@
 # Graph history and blame
 
-**Status: planned experiment; no implementation yet.**
+**Status: scoped history and row-provenance experiment implemented.
+Text-line blame and cold/remote performance remain deferred.
+Not an adopted application architecture.**
 
 Investigate the feasibility and latency of Git-like history and blame for a
 single node, an explicit list of nodes, or a subtree rooted deep in the graph.
@@ -15,6 +17,203 @@ motivate this experiment; their query assumptions are not verified findings.
 Use [Graph representation and navigation](../graph-representation/README.md)
 for eventual presentation conventions, without making its implementation a
 prerequisite for query correctness or measurement.
+
+## Run
+
+Requires Node.js 22.18 or newer, npm, and Dolt on `PATH` or an absolute path
+in `DOLT_BIN`. From the repository root in PowerShell:
+
+```powershell
+npm.cmd --prefix spikes\dolt-story-tree install
+npm.cmd --prefix spikes\hydrate-immer-persist install
+npm.cmd --prefix spikes\graph-history install
+$env:DOLT_BIN = 'C:\tools\dolt\bin\dolt.exe'
+npm.cmd --prefix spikes\graph-history test
+npm.cmd --prefix spikes\graph-history run probe
+npm.cmd --prefix spikes\graph-history run bench
+npm.cmd --prefix spikes\graph-history run bench -- long
+npm.cmd --prefix spikes\graph-history run bench -- wide
+```
+
+Omit the environment assignment if Dolt is on `PATH`. Installs use your
+configured registry. Earlier spike dependencies are needed by reused helpers.
+No application dependency, Azure/model access, or UI is required.
+
+Each command creates an isolated database under a named OS temporary directory,
+uses the earlier loopback server helper, stops only its owned server, and removes
+its fixture in `finally`. These local servers use passwordless `root`.
+Auto-GC is disabled by the reused helper; these are query experiments, not
+retained-storage measurements. Failures print the server-log path before cleanup.
+
+### Implementation and coverage
+
+- [history.ts](history.ts): committed-revision pinning, ID-only recursive CTE,
+  ancestry traversal, scoped parent/child diffs, independently read snapshot
+  comparison, bounded scan pages, and stable-entry provenance.
+- [fixture.ts](fixture.ts): scripted deep-root DAG with shared content, edits,
+  repeated values, renames, occurrence moves/reorders/copies, removal/deletion.
+- [history.test.ts](history.test.ts): live assertions against exact expected
+  commits and both query strategies, plus slash branches, merges, working-state
+  exclusion, an 80-node traversal-safety fixture, and cursor invalidation.
+- [probe.ts](probe.ts): native query/schema/plan probes. An unsupported probe
+  prints its error explicitly; it is not silently replaced by another strategy.
+- [bench.ts](bench.ts): deterministic graph/history generation, expected-history
+  assertions, warm measurements, SQL round trips, result counts/serialized sizes,
+  versions, hardware, and client RSS. JSON results go to standard output,
+  alongside server lifecycle messages.
+
+The public experimental entry points are `HistoryReader.prepare(request)`,
+`page(prepared, options)`, `all(prepared, strategy)`, and
+`provenance(prepared, entryId)`. `prepare` resolves the tip to a commit hash and
+loads its ancestry. Scope selects explicit node IDs, a fixed subtree resolved
+at a specified/default-tip revision, or membership recomputed at each comparison.
+`includeIncomingChildren` explicitly includes hierarchy references targeting
+selected nodes; it is off by default.
+
+Each result carries commit hash, ordered parents, first-parent baseline, recorded
+author/email/time/message, and before/after node/entry images with change flags.
+`contentChanged` compares entry type/value/reference; `locationChanged` compares
+owner/key/position. These are endpoint facts, not inferred original commands.
+A raw position-key change is not proof of a user-intended reorder.
+
+Pages default to 20 matching commits and at most 100 scanned commits. A sparse
+page can be empty and still have `coverage: more` and a continuation cursor.
+Cursors bind tip, scope, membership revision, ancestry, and incoming-reference
+policy; a newly prepared moving branch rejects the old cursor. Retaining the
+original prepared query continues its pinned history. This is a local prototype,
+not an authenticated/persistent network cursor service.
+
+## Observed findings
+
+Validated on Dolt 2.8.0 and Node.js 25.6.1:
+
+- Recursive CTEs with `AS OF ?` work, including joins with native history and
+  `DOLT_DIFF`. Both graph tables use the same revision. ID-only `UNION DISTINCT`
+  deduplicates shared descendants and terminates the deliberately injected
+  cycle probe; it does not enumerate occurrence paths or validate a graph.
+- Commit hashes, slash-containing branch revisions, and revision-qualified
+  databases with slash branch names work in the tested shapes.
+- `dolt_history_entry` contains unchanged rows at subsequent commits. Grouping
+  its rows by commit would falsely report unrelated commits as changes.
+  An `EXPLAIN FORMAT=tree` probe shows owner/location index access for the
+  owner-filtered history query, not evidence that unrelated commits are pruned.
+- `DOLT_DIFF(parent, child, table)` correctly exposes both images of changes,
+  including deletions and owner moves. Filtering both old and new owners is
+  necessary. The independent snapshot strategy retrieves missing counterpart
+  rows when an entry crosses the selected scope boundary.
+- Content-only node history excludes incoming occurrence moves. Fixed subtree
+  history includes edits to selected IDs while outside the subtree; historical
+  membership excludes those edits and includes changes to temporary descendants.
+  An absent selected root rejects; explicit IDs still find deleted-node history.
+- First-parent traversal omits side-branch commits but includes their net effect
+  at a merge. All-parent traversal visits each reachable commit once in
+  child-before-parent order, with hash tie-breaking, not timestamp ordering.
+  Both modes compare each visited commit to its **first parent**. Consequently,
+  all-parent output can show a side change at its original commit and again in
+  a merge's first-parent diff; this is not deduplicated edit attribution.
+- Native `dolt_blame_entry AS OF ?` attributes the latest whole-row change.
+  A field rename therefore changes row blame without changing text content.
+  Our first-parent provenance walk separates latest row/content/location changes
+  and creation, following entry identity even through previous outside owners.
+  Neither result is line/range blame or proof of human authorship.
+
+### Warm local measurements
+
+One warm-up and three measured samples per case on Windows, AMD Ryzen 9 9900X,
+using local loopback mysql2. With three samples, p95 is simply the maximum:
+these are indicative measurements, not statistically strong tail estimates.
+The host was not reserved exclusively for this experiment.
+
+| Profile | Nodes | Entry rows | Edit commits | Total reachable commits |
+|---|---:|---:|---:|---:|
+| `default` | 1,000 | 52,000 | 200 | 203 |
+| `long` | 1,000 | 52,000 | 1,000 | 1,003 |
+| `wide` | 5,000 | 110,000 | 200 | 203 |
+
+Each node has 50 (`wide`: 20) scalar fields, including one 1,065-byte ASCII
+prose value; additional rows hold hierarchy headers/occurrences. The hierarchy
+is eight-way with one shared descendant. Three reachable setup commits include
+the initial database, the reused small fixture, and the generated graph.
+Each edit changes one prose row: every fourth edit targets the measured leaf,
+and others use a deterministic spread. This does not benchmark structural churn.
+Construction took about 1.7/4.9/2.7 seconds respectively, outside query timings.
+
+The table gives **p50 / p95 milliseconds**, using native parent/child diffs:
+
+| Operation | `default` | `long` | `wide` |
+|---|---:|---:|---:|
+| Prepare single-node query | 2.7 / 2.7 | 8.2 / 10.1 | 2.9 / 3.0 |
+| First page, single node | 32.8 / 34.0 | 39.4 / 44.9 | 35.4 / 37.2 |
+| Complete single-node history | 222.6 / 229.8 | 983.5 / 995.0 | 297.1 / 301.7 |
+| Complete 10-node history | 239.1 / 241.0 | 885.0 / 945.0 | 296.7 / 297.2 |
+| Complete 100-node history | 299.7 / 306.9 | 1,131.9 / 1,137.1 | 347.2 / 350.4 |
+| Resolve small subtree | 0.9 / 1.0 | 1.0 / 1.1 | 1.7 / 1.8 |
+| First page, small subtree | 95.2 / 98.6 | 79.8 / 80.3 | 121.2 / 122.8 |
+| Complete small-subtree history | 238.1 / 250.8 | 820.0 / 822.9 | 360.2 / 365.5 |
+| First page, whole graph | 38.6 / 39.8 | 34.6 / 35.2 | 176.5 / 194.5 |
+| Complete whole-graph history | 911.6 / 922.8 | 3,550.1 / 3,569.2 | 3,461.9 / 3,515.4 |
+| One entry's provenance | 203.6 / 205.2 | 480.9 / 484.1 | 306.5 / 307.3 |
+
+Query preparation and subtree resolution are separate from history timings.
+First pages request 10 matching commits with a 100-commit scan bound. The sparse
+small-subtree pages return only 1/1/2 matching commits, with continuation, not a
+claim that the subtree has only those changes. The small subtrees contain 9/9/73
+nodes respectively. Whole-graph preparation takes 12.8/18.4/61.9 ms p50.
+
+Complete single-node history returns 51/251/51 commits; complete small-subtree
+history returns 3/10/4. Complete whole-graph history includes the large initial
+graph-creation diff, not just sparse edits. Every sampled result is checked
+against the generated expected commits. The measured interval includes client
+result construction, assertions, and JSON serialization for byte counting,
+not only SQL execution.
+
+The baseline performs two SQL diff calls per compared commit: 404 round trips
+for 203 commits and 2,004 for 1,003. A ten-result leaf page uses 80 trips in
+these fixtures. Provenance uses one entry-diff query per comparison plus a
+current-row lookup: 202/1,002/202 trips. These counts are an obvious remote
+latency risk. Preparation eagerly loads ancestry even for the first page;
+scan bounds limit subsequent comparisons, not initial commit-graph loading.
+
+The equivalent snapshot baseline is slower here: complete leaf history p50 is
+370/1,833/350 ms and small-subtree history is 779/2,852/2,319 ms. It uses
+1,211/6,011/1,211 round trips, including schema-existence checks. These are
+comparisons of the implemented strategies, not proof of optimal SQL plans.
+Large `IN` lists and full before/after payloads also contribute to broad-scope
+cost; do not attribute every millisecond to Dolt's underlying history traversal.
+
+The one-call native owner-filtered history query returns 10,251/51,051/4,221
+snapshot rows, versus 51/251/51 actual changing commits. Its p50 is approximately
+18.7/56.3/9.3 ms, but its output is **not correctness-equivalent** to change history.
+Result byte counts for every measurement are emitted by the benchmark.
+
+Client RSS at the end was about 313/367/573 MiB; this is neither a peak nor
+server memory consumption. Host CPU/memory details are emitted, but server
+CPU, peak memory, physical disk I/O, cold-cache behavior, remote latency,
+concurrency, and physical history-storage growth were not measured.
+
+### Interpretation and remaining work
+
+Scoped history and recursive historical reads are feasible in the tested forms.
+Bounded pages look promising locally; complete scans grow with history length
+even for sparse scopes. A provisional interaction target to discuss is
+sub-200 ms for a scoped first page, with explicit continuation or asynchronous
+work for longer scans, not a production SLA.
+
+Before extrapolating to tens of thousands of turns, compare fewer-round-trip
+native/batched query shapes and investigate commit filtering. Consider a
+derived per-commit change index only if those measurements justify it; no
+production cache/index is introduced here.
+
+Remaining work includes line/range text blame (especially repeated/moved lines),
+performance of historical-membership and all-parent queries at scale, structural
+churn, cold/remote/concurrent measurements, and schema evolution. The current
+reader assumes the stable `node`/`entry` schema, handles its initial creation,
+and excludes working changes. Entry provenance requires a current entry and
+full first-parent ancestry, and stops at that identity's latest creation.
+Recorded metadata is synthetic in these fixtures.
+
+The original experiment questions and criteria below remain the design record;
+the coverage and limitations above distinguish completed work from follow-ons.
 
 ## Questions
 

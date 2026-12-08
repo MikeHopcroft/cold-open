@@ -1,0 +1,19 @@
+{
+  "name": "@cold-open/spike-graph-history",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "probe": "node probe.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --test history.test.ts",
+    "bench": "node bench.ts"
+  },
+  "dependencies": {
+    "mysql2": "^3.15.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

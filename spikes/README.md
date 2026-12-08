@@ -20,9 +20,9 @@
 - [Graph representation and navigation](graph-representation/README.md)
   (planned): Explore a shared UI/agent comparison structure and LLM-readable
   fragments, deep-subtree selection, paging, and explicit omission coverage.
-- [Graph history and blame](graph-history/README.md) (planned): Measure
-  node/list/subtree history, recursive historical queries, and row/text
-  attribution against known changes.
+- [Graph history and blame](graph-history/README.md) (scoped history and row
+  provenance implemented): Verify node/list/subtree history, recursive historical
+  queries, and ancestry-bound paging; measure warm latency. Text blame is deferred.
 
 ## Storage and editing journal
 
@@ -91,11 +91,15 @@ and coverage so omitted content is not mistaken for absent data.
 structured/textual output through navigation tasks. Keep precise edit-time
 annotation mapping separate from diff presentation and optional operation logs.
 
-### Graph history and blame (planned)
+### Graph history and blame
 
 **Motivation:** Establish whether Dolt can provide useful Git-like node,
 subtree, and node-list history and blame at interactive latency.
-**Learning:** Not yet tested; history-table rows, changes, and text attribution
-are not interchangeable, and historical subtree membership needs a policy.
-**Next:** Prove correctness on scripted changes and recursive historical reads,
-then measure equivalent query strategies as graph/history size increases.
+**Learning:** Historical recursive CTEs and scoped diffs worked; native history
+tables include unchanged snapshot rows. Fixed versus historical membership and
+incoming occurrence changes need explicit policies. Row/content/location
+provenance differ. Warm 1,000-edit leaf history took about one second with 2,004
+SQL calls; bounded pages were faster, but remote latency remains untested.
+**Next:** Explore bounded graph/diff representations. Before production history
+access, investigate fewer-round-trip query shapes and longer histories; line
+blame, scaled historical membership, and cold/remote measurements remain open.
