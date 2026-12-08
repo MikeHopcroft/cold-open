@@ -17,8 +17,8 @@
   (planned): First explore logical-document edits and annotation tracking;
   follow with a separate passage-storage adapter stage.
 - [Graph representation and navigation](graph-representation/README.md)
-  (planned): Compare LLM-readable fragments and diffs, deep-subtree selection,
-  outlines, paging, and explicit omission/truncation coverage.
+  (planned): Explore a shared UI/agent comparison structure and LLM-readable
+  fragments, deep-subtree selection, paging, and explicit omission coverage.
 - [Graph history and blame](graph-history/README.md) (planned): Measure
   node/list/subtree history, recursive historical queries, and row/text
   attribution against known changes.
@@ -77,12 +77,13 @@ test passage identity, split/join behavior, and cross-passage anchors.
 ### Graph representation and navigation (planned)
 
 **Motivation:** Let an agent discover and understand bounded graph fragments
-and changes without receiving the entire project.
+and let both client and agent present changes from one structured comparison.
 **Learning:** Not yet tested; paging, depth/field projection, and budget cutoff
 are distinct. A subtree deep in a DAG also needs explicit root/path context
 and coverage so omitted content is not mistaken for absent data.
-**Next:** Compare structured, textual, and hybrid output through navigation
-and diff tasks, including stable cursors and deep-fragment boundaries.
+**Next:** Test UI and agent renderers of net revision differences, then compare
+structured/textual output through navigation tasks. Keep precise edit-time
+annotation mapping separate from diff presentation and optional operation logs.
 
 ### Graph history and blame (planned)
 

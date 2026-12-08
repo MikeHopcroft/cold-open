@@ -3,8 +3,9 @@
 **Status: planned experiment; no implementation yet.**
 
 Explore bounded, LLM-readable representations of graph fragments, outlines,
-deep subtrees/subgraphs, and graph diffs. Compare structured data with compact
-text and a hybrid without confusing absent content with content not returned.
+deep subtrees/subgraphs, and graph diffs. Establish one structured comparison
+contract for both client rendering and agent-facing output. Compare compact
+text, structured data, and a hybrid without confusing absence with omission.
 
 Build on [Semantic operations](../semantic-operations/README.md) and coordinate
 prose-view conventions with
@@ -26,6 +27,9 @@ The experiment must evaluate selection and navigation as well as serialization.
   the useful content?
 - Which graph/prose diff information helps an agent explain changes and choose
   correct editing operations?
+- Can a client render structural and text changes from the same comparison
+  result without parsing an agent summary or reconstructing semantics from
+  a JSON patch?
 
 ## Read operations and selection
 
@@ -137,18 +141,101 @@ be able to request more detail or recognize that the response is incomplete.
 
 ## Graph and prose diffs
 
-- Identify source/target revisions and the compared scope.
-- Show before/after values and distinguish moves, copies, occurrence removal,
-  and node deletion using stable identities.
-- Include bounded structural context and useful prose-level diffs rather than
-  forcing the reader to interpret escaped full-string replacements.
-- Treat moves into/out of a selected subtree explicitly; a node leaving the
-  fragment is not necessarily deleted from the project.
-- Apply the same coverage and continuation rules to omitted changes, context,
-  and long prose. An incomplete diff is not evidence that no other changes exist.
-- Separate observed differences from recorded semantic intent. The current
-  gateway does not retain a durable operation log; do not claim historical
-  before/after states uniquely recover the original command sequence.
+### Shared comparison contract, separate renderers
+
+```text
+Before/after graph revisions
+             |
+Structured identity-aware comparison
+             |
+             +-- Client: structural change views + text-diff renderer
+             |
+             +-- Agent: bounded text/JSON explanation and navigation
+```
+
+The API returns a serializable comparison read model, not an already rendered
+agent answer. Both consumers use the same facts, identities, and coverage.
+The client must not parse agent prose, and the agent need not receive a
+client-specific visual component model.
+
+Start with the net difference between two revisions, suitable for the
+beginning-of-turn "What changed?" overview. Do not require a durable operation
+log or expose every intermediate edit to produce that comparison. Also support
+the same contract for a scoped historical comparison.
+
+Investigate this minimum information, refining the exact schema in tests:
+
+| Component | Data the comparison must make available |
+|---|---|
+| Envelope | Before/after revision or snapshot identities, scope/membership policy, coverage, and continuation. |
+| Nodes | Stable node ids and additions/removals, distinguished from references appearing/disappearing. |
+| Fields | Stable field/entry identity, typed before/after values, and old/new keys when identity proves a key change. |
+| Occurrences | Stable occurrence and referenced-node ids; additions/removals and old/new owner/list locations. |
+| Ordering | Before/after occurrence order, or equivalent bounded identity-based ordering differences with sufficient context. |
+| Prose | Before/after text, or revision-bound retrieval handles, usable by a text-diff renderer without parsing escaped JSON patch strings. |
+| Context | Bounded labels, ancestors/locations, and navigation targets at the appropriate historical/current revision. |
+
+Distinguish absent values from present null/empty values and from values not
+loaded into this comparison. Long text and context may be lazy, but retrieval
+handles must pin the same revisions and carry explicit coverage.
+
+The client should be able to group changes into structural and prose sections,
+identify added/removed/moved occurrences, show shared content once with location
+context, and open the correct before/after node or prose view. Deleted-node
+labels and old locations cannot depend solely on looking up the current graph.
+Evaluate before/after text integration with a CodeMirror-based diff view or
+an equivalent small renderer adapter; a full SPA is not required.
+
+The agent renderer may express those same differences as concise prose,
+compact notation, or JSON. Separate generated explanations from stored text
+and preserve identity handles for follow-up reads or edits.
+
+### Observed differences versus original intent
+
+Separate three responsibilities:
+
+- **Edit processing:** apply precise changes, preserve identities, and map
+  annotations while those changes are known.
+- **Revision comparison:** describe the net result at two endpoints.
+- **Operation history:** retain the actual commands and their sequence, only
+  if a separate requirement justifies it.
+
+An intermediate edit/move that is later undone may leave no net content diff.
+Annotation processing must still be correct; an empty endpoint comparison does
+not prove that no editing took place. Its anchor mapping is not reconstructed
+from the presentation diff.
+
+Stable identities support useful observations: the same occurrence under a
+different owner changed location; the same field id under a different key
+changed keys. But do not overclaim intent:
+
+- A new occurrence referencing an existing node might result from copying or
+  inserting a reference. Without provenance, do not assert which command ran
+  or invent its copy source.
+- A final list permutation may have several equally valid move explanations.
+  Return order differences or label a derived move explanation as such, rather
+  than claim it is the user's original action.
+- A title change is a value change, distinct from renaming its field key.
+- Ignore position-key maintenance that leaves logical order unchanged; raw
+  storage changes need not all become author-facing changes.
+
+The current gateway has no durable semantic operation log. The comparison is
+neither a replayable command stream nor the write API's operation vocabulary.
+Do not introduce event sourcing merely to render "What changed?".
+
+### Scope, completeness, and JSON-patch baseline
+
+Treat moves into/out of a selected subtree explicitly; leaving the fragment is
+not necessarily project-wide deletion. State subtree membership policy and
+include necessary before/after locations even when one side is outside scope.
+Apply coverage and continuation rules to omitted changes, list context, and
+long prose. An incomplete diff is not evidence that nothing else changed.
+
+Keep a patch on deterministic serialized JSON as a debugging/comparison
+baseline. Measure whether it obscures identity, ordering, shared content,
+long prose, or fragment boundaries. Do not make either consumer reconstruct
+the structured comparison by interpreting that patch. Annotation correctness
+remains an editing-platform obligation regardless of presentation format.
 
 ## Demonstration and success criteria
 
@@ -164,20 +251,40 @@ occurrences, non-hierarchy cycles, long lists/prose, and known graph edits.
 4. Collect all pages at a fixed revision and compare against an unpaged result.
    Change working state between pages; verify the chosen consistency policy.
 5. Explain and locate a move, copy, deletion, and text edit. Include changes
-   crossing a deep-fragment boundary and paginated/limited diffs.
+   crossing a deep-fragment boundary and paginated/limited diffs. Distinguish
+   fixture-known commands from what the endpoint comparison can actually prove.
 6. Prepare reproducible reader/LLM tasks: identify affected references, explain
    a change, or select the correct semantic edit target. Score correctness,
    especially false claims of absence/completeness, not just visual appeal.
 7. Compare output size and navigation round trips. Measure tokens with a named
    tokenizer/model if available; otherwise label character/byte counts honestly.
    Report actual LLM evaluation separately from deterministic format tests.
+8. Feed one comparison into both a minimal client renderer/adapter and an agent
+   renderer. Assert equivalent facts, before/after navigation, historical labels,
+   typed field changes, structural grouping, and prose retrieval without either
+   consumer parsing the other's presentation. Document the resulting API shape.
+9. Test ambiguous reorder/copy provenance, field-key versus title changes,
+   net-zero intermediate edits, and position-key-only maintenance. Verify that
+   the displayed net diff makes no unsupported claims about original operations.
+10. Compare the shared result with the raw serialized-JSON patch baseline.
+    Record what the client and agent must infer and any incorrect absence,
+    move/copy, or deletion conclusions.
+
+For optional agent evaluation, separate fixed-input interpretation tasks from
+multi-step navigation/editing tasks. Use fresh conversations, identical task
+fixtures and budgets across formats, and repeated runs. Grade known facts,
+requested final graph state, and forbidden changes with deterministic checks
+where possible; accept equivalent valid tool sequences. Use human or model
+judgment for explanation quality only as a supplement. Keep held-out cases
+separate from examples used to tune prompts and representations.
 
 ## Scope and next decisions
 
-Start with a local read/render API, deterministic tests, and an assertion-backed
-demo. A full agent loop, new search infrastructure, production authorization,
-and a universal editable text format for the graph are not prerequisites.
-Search may initially use literal matching over the synthetic fixture.
+Start with a local read/comparison API, deterministic tests, minimal client and
+agent renderers, and an assertion-backed demo. A full SPA or agent loop, new
+search infrastructure, production authorization, permanent operation log, and
+universal editable text format for the graph are not prerequisites. Search may
+initially use literal matching over the synthetic fixture.
 
 If live LLM evaluation is undertaken, use an explicitly configured permitted
 integration and synthetic content; do not make model access a dependency of
