@@ -13,6 +13,12 @@
 - [Semantic operations](semantic-operations/README.md): Demonstrate explicit
   editing operations, atomic batches, turn ownership, serialized writes,
   and recoverable saves instead of inferring intent from edited snapshots.
+- [Text editing and annotation tracking](text-editing-annotations/README.md)
+  (planned): Explore editor/agent text operations, passage identity, and
+  deterministic annotation updates through a common change model.
+- [Graph representation and navigation](graph-representation/README.md)
+  (planned): Compare LLM-readable fragments and diffs, deep-subtree selection,
+  outlines, paging, and explicit omission/truncation coverage.
 
 ## Storage and editing journal
 
@@ -51,6 +57,26 @@ Atomic batches, durable versions, and advisory branch locks rejected stale and
 unauthorized requests; a sealed turn marker enabled recovery around the separate
 SQL/Dolt commit boundary. This still requires cooperating writers, final graph
 validation, and explicit handling of lost responses.
-**Next:** Exercise semantic merge cases on stable identities, then measure
-manuscript-scale behavior before choosing scoped loading/validation. Deepen
-turn recovery once the deployment and request-retry model are agreed.
+**Next:** Explore text editing/annotations and bounded graph representations
+before agent/UI integration. Semantic merge and manuscript-scale measurements
+remain candidates; deepen recovery once the deployment/retry model is agreed.
+
+### Text editing and annotation tracking (planned)
+
+**Motivation:** Let CodeMirror changes and agent search/replace share precise
+text edits, passage identity rules, and annotation mapping.
+**Learning:** Not yet tested; known edit ranges offer an alternative to
+whole-document matching, but boundary, split/join, and shared-content policies
+remain open.
+**Next:** Test a headless change pipeline through atomic graph operations,
+including edits and annotations spanning passages.
+
+### Graph representation and navigation (planned)
+
+**Motivation:** Let an agent discover and understand bounded graph fragments
+and changes without receiving the entire project.
+**Learning:** Not yet tested; paging, depth/field projection, and budget cutoff
+are distinct. A subtree deep in a DAG also needs explicit root/path context
+and coverage so omitted content is not mistaken for absent data.
+**Next:** Compare structured, textual, and hybrid output through navigation
+and diff tasks, including stable cursors and deep-fragment boundaries.
