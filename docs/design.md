@@ -744,6 +744,81 @@ GET  /nodes/{id}/history?timeline=
 
 **Known risks:** depending on a single vendor for Dolt (mitigated by the Apache 2.0 license and by the Graph API isolating Dolt behind a stable interface); weaker agent consistency over long projects (mitigated by type guides, the linter and turn summaries); bring-in edge cases with structural conflicts (start by surfacing them as conflicts for humans or the agent).
 
+### 15.1 Conditional adoption checklist: Hydrate -> Immer -> Persist
+
+The [Hydrate -> Immer -> Persist spike](../spikes/hydrate-immer-persist/README.md)
+proposes a normalized, JSON-compatible editing state and stable entry-row ids.
+The logical graph is represented by an id-keyed node dictionary with explicit
+references, so the JavaScript state remains a tree suitable for Immer. System
+metadata is separate from user fields.
+
+The proposed storage change is `entry_id` as the primary key of every entry
+row, with `(node_id, key, pos)` retained as a unique location constraint.
+Moving or reordering an occurrence preserves its entry id; copying it creates
+a new id. The spike uses `field_key` for the column named `key` in section 5.2.
+
+**This is an experimental proposal, not an adopted schema or API change.**
+The schema and contracts above have not been rewritten to assume it. If the
+spike's approach is adopted, resolve the following and update the affected
+sections together:
+
+- **Entry identity and lifecycle (sections 3 and 5.1-5.2).** Define node identity
+  versus field/list-occurrence identity, including repeated references and
+  equal scalar values. Set id generation and immutability rules for scalar
+  rows, list headers, and items; specify move, copy, delete/recreate, undo,
+  and cross-timeline behavior. Reconcile the primary key, unique location,
+  column names, indexes, and value constraints with the complete field-type
+  model, not just the spike's subset.
+- **Lossless in-memory representation (sections 4-5 and 13).** Nail down typed
+  field values, explicit references, system/user namespaces, list-item ids,
+  and the boundary between editable content and read-only storage metadata.
+  Preserve empty lists, all supported scalar types, original position keys,
+  and the chosen text/blob representation. Decide whether entry ids are
+  exposed through the public API or remain an internal editing detail.
+- **Snapshot scope and consistency (sections 4, 8, and 13).** Define how a
+  hydration identifies a consistent committed or working-state snapshot.
+  Choose whole-project versus partial hydration, the lifetime of that state,
+  and how refresh/reconnect works. Reconcile this with the existing
+  on-demand agent reads and search model.
+- **Edit-to-storage contract (sections 5, 10, and 13).** Specify typed editing
+  helpers, supported direct edits, before/after comparison by stable ids,
+  and the role of Immer patches. Do not equate array indices with row ids or
+  assume one patch is one SQL statement. Define which unchanged rows and
+  metadata must be preserved and how invalid identity edits are rejected.
+- **Ordering and uniqueness (sections 5.1-5.2).** Set position-key generation,
+  collision handling, length limits, and any rebalancing policy. Define
+  persistence ordering for swaps and moves that would otherwise temporarily
+  violate the unique location constraint, despite having a valid final state.
+  Stable entry ids do not remove these problems.
+- **Stale-state detection and branch routing (sections 4, 8, and 13).** Specify
+  an atomic precondition/checking mechanism that detects both advanced Dolt
+  HEADs and working-state changes without a new Dolt commit. Define branch
+  selection for every connection, retry/reload behavior, and the relationship
+  to turn ownership. Do not rely on a commit-hash comparison alone.
+- **Transaction and turn boundaries (sections 8 and 13).** Define the atomic
+  SQL persistence unit separately from the versioned turn commit, including
+  validation, rollback, working-state durability, abandonment, and failure
+  between transaction completion and the Dolt commit.
+- **Merge and scoped bring-in semantics (sections 9 and 13-14).** Validate
+  competing moves, move-versus-edit, deletion-versus-edit, and independently
+  created fields with different entry ids at the same logical location.
+  Specify application-level graph validation after row-level merging and
+  how occurrence identity behaves across a scoped import. A clean row merge
+  is not proof of a valid story graph; the spike's whole-branch merge tests
+  do not replace the scoped bring-in contract.
+- **Diagnostics and acceptance evidence (sections 12 and 15).** Distinguish
+  deterministic JSON snapshots/text diffs, structural changes, and prose
+  diffs. Require lossless round trips, stable-id moves/copies, repeated-value
+  lists, rollback, stale-state rejection, and meaningful merge tests. Measure
+  whole-project hydration and persistence against the existing performance
+  goals before adopting that loading strategy.
+- **Migration and historical compatibility (section 5.2).** Decide how
+  existing entries acquire ids, how older revisions remain readable, and
+  how branches with different schemas interact. Do not independently assign
+  unrelated ids to corresponding existing rows on each branch. The spike
+  can seed a fresh database; adopting the model requires an explicit migration
+  policy rather than silently rewriting history.
+
 
 ## Contemplated Spikes
 
