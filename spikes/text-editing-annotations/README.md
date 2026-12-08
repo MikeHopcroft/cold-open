@@ -1,6 +1,7 @@
 # Text editing and annotation tracking
 
-**Status: planned experiment; no implementation yet.**
+**Status: stage 1 implemented experiment; stage 2 remains planned.
+Not an adopted application architecture.**
 
 Explore semantic text search/editing operations for both a CodeMirror-based
 editor and agent tools, backed by one precise change model. First establish
@@ -13,6 +14,55 @@ Build on [Semantic operations](../semantic-operations/README.md). The existing
 open questions; this experiment does not adopt answers or change those contracts.
 Coordinate read-view and revision conventions with
 [Graph representation and navigation](../graph-representation/README.md).
+
+## Run stage 1
+
+Requires Node.js 22.18 or newer, npm, and Dolt on `PATH` or an absolute path
+in `DOLT_BIN`. Validated with Node.js 25.6.1, Dolt 2.8.0,
+`@codemirror/state` 6.7.6, and mysql2 3.26.0. From the repository root in PowerShell:
+
+```powershell
+npm.cmd --prefix spikes\dolt-story-tree install
+npm.cmd --prefix spikes\hydrate-immer-persist install
+npm.cmd --prefix spikes\semantic-operations install
+npm.cmd --prefix spikes\text-editing-annotations install
+$env:DOLT_BIN = 'C:\tools\dolt\bin\dolt.exe'
+npm.cmd --prefix spikes\text-editing-annotations test
+npm.cmd --prefix spikes\text-editing-annotations run demo
+```
+
+Omit the environment assignment if Dolt is on `PATH`. Installs use your
+configured registry. The earlier packages must be installed because reused
+helpers resolve their own dependencies. No application dependency is added.
+
+`test` typechecks and runs 21 tests: 14 headless text/annotation tests and seven
+live Dolt integration tests. No Azure/model access or browser is needed.
+`demo` compares equivalent CodeMirror transactions and agent-style literal
+replacements, prints the text and detached-anchor evidence, verifies undo,
+saves through Dolt, and checks the result after server restart.
+
+The demo preserves a fresh `cold-open-text-*` directory under the OS temporary
+directory and prints its path. It contains database `text_edits`, `server.yaml`,
+and `server.log`. Tests use separate servers and remove their fixtures.
+The reused lifecycle helper binds servers to loopback and stops only its own
+child on normal completion, caught errors, or handled interrupts. This synthetic
+local experiment uses passwordless `root`.
+
+To browse a preserved run, use that directory as the working directory and
+start `dolt sql-server --config` with its `server.yaml`. Connect to the configured
+port, database `text_edits`, user `root`, empty password. Stop a manually started
+server yourself.
+
+### Implementation
+
+- [text.ts](text.ts): canonical text changes, headless CodeMirror mapping,
+  literal search/replacement, annotation policy, and local undo receipts.
+- [store.ts](store.ts): logical-view API and atomic semantic-gateway adapter.
+- [fixture.ts](fixture.ts): a dedicated single-document node and small fixture.
+- [text.test.ts](text.test.ts): deterministic text/annotation scenarios.
+- [store.test.ts](store.test.ts): live persistence, rollback, stale/concurrent
+  requests, ownership, local undo, and restart tests.
+- [demo.ts](demo.ts): an assertion-backed editing/undo/save/restart scenario.
 
 ## Motivation and questions
 
@@ -39,7 +89,7 @@ It maps that same document/change model onto multiple passages. Passage
 granularity, split/join identity, and cross-passage anchors are not prerequisites
 for validating the editor/agent change model.
 
-## Proposed architecture
+## Experimental architecture
 
 ```text
 CodeMirror transaction       Agent search/replace or text patch
@@ -77,7 +127,7 @@ network service, and live agent loop are not prerequisites.
 
 ### Candidate operations
 
-Names and exact signatures are experimental:
+The names and signatures remain experimental. The implementation provides:
 
 | Surface | Operation | Intended behavior |
 |---|---|---|
@@ -85,7 +135,7 @@ Names and exact signatures are experimental:
 | Agent discovery | `searchText(scope, query, options)` | Return revision-bound matches with context and explicit result coverage. |
 | Agent edit | `replaceMatch(match, expectedText, replacement)` | Replace one identified match after verifying the base and expected text. |
 | Agent edit | Explicit multi-match replacement | Require an explicit selection or expected match count; never silently replace an ambiguous first match. |
-| Optional adapter | Apply a text patch to a prose view | Convert a validated patch to the same change model, not to arbitrary graph mutation. |
+| Local undo | Restore an edit receipt | Verify current text/anchors match the receipt, then restore both under a fresh gateway version. |
 | Annotation | Create/resolve a range annotation | Capture anchors and what was seen; map existing anchors through accepted changes. |
 
 Start with literal search. Treat fuzzy matching as discovery, not implicit write
@@ -93,7 +143,8 @@ permission. Define search ordering and scope in stage 1; add matching across
 synthetic passage separators in stage 2. A patch must target a specified
 complete text view or bounded text
 slice with sufficient base information; IDs, omission markers, and descriptive
-graph envelopes are not editable prose.
+graph envelopes are not editable prose. A patch adapter is deferred: it is not
+needed to establish the common range-change model.
 
 Return the accepted new version and enough mapping/change information to update
 the editor and explain agent edits. Reuse gateway ownership and serialization;
@@ -101,21 +152,75 @@ do not introduce a second independent writer protocol.
 
 ### Annotation policy
 
-Make these choices explicit through scenarios before adopting a policy:
+The implemented conservative policy was selected for this experiment, not
+adopted as a production contract:
 
-- Do insertions exactly at an annotation boundary belong inside or outside?
-- What happens on partial deletion, complete deletion, replacement of the
-  annotated text, and multiple edits in one transaction?
-- Can an anchor remain positionally valid while its original meaning is no
-  longer applicable? Keep position, attachment state, and text staleness distinct.
-- What does undo restore about the text and annotation anchors? Do not require
-  a full turn-history/undo system to test local change inversion.
+- Ranges are nonempty, half-open UTF-16 ranges. Insertions exactly at the start
+  or end stay outside; insertions strictly inside become part of the range.
+- Partial deletion/replacement retains the surviving anchor and marks it
+  `touched`. A replacement crossing an endpoint clips the anchor to surviving
+  original text; a replacement wholly inside the range remains inside it.
+- If all original range characters are deleted/replaced, detach the anchor
+  (`range: null`), even if the replacement has the same text. Do not select
+  another equal phrase. Coverage by multiple edits counts as full replacement.
+- Attachment (`range` or null), historical range edits (`touched`), document
+  text staleness relative to the source, and `resolved` are distinct concepts.
+  Edits outside the range can change document text without touching its content.
+- Retain the original source version, full seen text, and original range.
+  The original quote is recoverable by slicing that source; detached anchors
+  do not reattach automatically.
+- Undo restores the prior annotation snapshot as well as inverted text edits.
+  It rejects if either current text or annotations differ from the receipt.
+  Undo is a new write with a new concurrency token, not a rewind of that token.
 
 Use deterministic mapping while the change history is known. Keep quote/context
 and historical text useful for recovery and explanation, not as the default
 replacement for known edit mappings. Do not silently relocate a deleted quote
 to another equal phrase. Preserve evidence when an annotation becomes detached
 or requires review.
+
+### Accepted changes and search semantics
+
+- Normalize initial/inserted text and search literals from CRLF or CR to LF.
+  Offsets always refer to the already-normalized original document. Reject
+  lone surrogates and offsets inside a surrogate pair; combining sequences
+  remain addressable by code units, not grapheme clusters.
+- All replacements use original coordinates. Reject overlaps and coincident
+  insertion starts. Adjacent changes follow CodeMirror's canonical change-set
+  representation, not an unretained sequence of UI gestures.
+- Editor transactions must contain exactly the expected base document, not
+  merely one of the same length. Successful results carry accepted canonical
+  changes and inverse text changes in a serializable receipt.
+- Literal matching is case-sensitive, left-to-right, and non-overlapping within
+  the one selected document. A result contains view/version, ranges, expected
+  text, bounded context, exact total count, and `complete`/`limited` coverage.
+  This small baseline scans all matches even when returning a limited prefix;
+  it does not implement search cursors or a search index.
+- `replaceMatch` requires explicit match selection and checks expected text.
+  `replaceAll` requires complete, unchanged search results and an explicit
+  positive expected count. Absent, ambiguous, stale, and incomplete results
+  reject rather than silently selecting the first match.
+
+### Persistence boundary
+
+Stage 1 uses one dedicated `text-document` node, not passage nodes. Its `text`
+field holds prose and its `annotations` text field holds the experimental JSON
+anchor array. This private fixture schema is not the production annotation model.
+Full seen text is duplicated per annotation for simple, self-contained evidence;
+blob/history deduplication and manuscript-scale costs are not addressed.
+
+`TextStore` reads the current view, computes a receipt, then submits text and
+annotation fields together in one existing gateway batch. The gateway rechecks
+turn ownership, branch, status, and expected version under its advisory lock.
+A concurrent write between read and submission rejects instead of committing
+the computed result. SQL failure rolls back both fields and the version.
+After rejection, clients explicitly re-read acknowledged state; no optimistic
+UI state manager or automatic retry is implemented.
+
+This reuses the gateway's cooperating-writer and idle-dedicated-connection
+requirements. Direct SQL or metadata writes bypassing that protocol are
+unsupported. The baseline uses the gateway's full small-graph inspection for
+reads; it is not an optimized scoped document loader.
 
 ### Demonstration and success criteria
 
@@ -136,6 +241,26 @@ and range annotations. Newlines are text at this stage, not storage boundaries.
 
 Record stage 1 findings before choosing the stage 2 representation. Do not
 silently expand stage 1 to resolve the production passage model.
+
+### Findings and limits
+
+- Equivalent headless editor transactions and agent-style replacements produce
+  identical logical text and anchor outcomes, including edits/annotations
+  spanning newlines. No live agent/model was involved in this verification.
+- Known changes permit deterministic position mapping without searching for
+  quotes. Correct mapping still requires an explicit deletion/boundary policy;
+  it cannot decide whether a note's meaning remains appropriate.
+- Net-identical text is not necessarily a no-op for annotations. Replacing an
+  entire quote with equal text detaches it under the selected policy.
+- Inverse text changes alone leave detached anchors detached. Local receipts
+  restore prior annotation state and can be serialized, but they are not a
+  durable undo stack, operation log, or general history protocol. They may
+  contain full text snapshots and should not be treated as cheap at scale.
+- Live tests verify rollback after the text update when an annotation SQL
+  constraint fails, stale/concurrent requests, resolution, ownership, fresh
+  undo versions, and saved data across restart. The demo also restarts.
+- Passage identity, split/join storage mapping, repeated shared-node
+  appearances, full editor UI, model usability, and performance remain untested.
 
 ## Stage 2: passage-storage adapter
 

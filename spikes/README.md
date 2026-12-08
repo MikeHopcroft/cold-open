@@ -14,8 +14,9 @@
   editing operations, atomic batches, turn ownership, serialized writes,
   and recoverable saves instead of inferring intent from edited snapshots.
 - [Text editing and annotation tracking](text-editing-annotations/README.md)
-  (planned): First explore logical-document edits and annotation tracking;
-  follow with a separate passage-storage adapter stage.
+  (stage 1 implemented): Demonstrate logical-document edits, conservative
+  annotation mapping, local undo, and atomic persistence; passage storage
+  remains a separate planned stage.
 - [Graph representation and navigation](graph-representation/README.md)
   (planned): Explore a shared UI/agent comparison structure and LLM-readable
   fragments, deep-subtree selection, paging, and explicit omission coverage.
@@ -64,15 +65,16 @@ validation, and explicit handling of lost responses.
 before agent/UI integration. Semantic merge and manuscript-scale measurements
 remain candidates; deepen recovery once the deployment/retry model is agreed.
 
-### Text editing and annotation tracking (planned)
+### Text editing and annotation tracking
 
 **Motivation:** Let CodeMirror changes and agent search/replace share precise
 text edits and annotation mapping without first settling passage storage.
-**Learning:** Not yet tested; known edit ranges offer an alternative to
-whole-document matching, but boundary, split/join, and shared-content policies
-remain open.
-**Next:** Validate a headless logical-document pipeline first, then separately
-test passage identity, split/join behavior, and cross-passage anchors.
+**Learning:** Headless editor changes and agent-style replacements produced
+equivalent text/anchors. Conservative mapping detaches fully replaced ranges;
+inverse text changes alone do not restore anchors, so local undo retains their
+prior state. Text and anchors persist atomically through the existing gateway.
+**Next:** Review stage 1's policy and adapter findings before testing passage
+identity, split/join behavior, and cross-passage/shared-content storage mapping.
 
 ### Graph representation and navigation (planned)
 

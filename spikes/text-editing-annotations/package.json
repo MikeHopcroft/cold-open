@@ -1,0 +1,21 @@
+{
+  "name": "@cold-open/spike-text-editing-annotations",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "demo": "node demo.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --test text.test.ts store.test.ts"
+  },
+  "dependencies": {
+    "@codemirror/state": "^6.7.6",
+    "mysql2": "^3.15.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}
