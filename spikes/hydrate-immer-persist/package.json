@@ -1,0 +1,23 @@
+{
+  "name": "@cold-open/spike-hydrate-immer-persist",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "demo": "node demo.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --test spike.test.ts"
+  },
+  "dependencies": {
+    "diff": "^8.0.2",
+    "fractional-indexing": "^3.2.0",
+    "immer": "^11.0.0",
+    "mysql2": "^3.15.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

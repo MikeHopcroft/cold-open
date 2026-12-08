@@ -7,5 +7,6 @@
 - [Dolt story tree](dolt-story-tree/README.md): Model a cold-open tree in Dolt
   and demonstrate cloning, branching, modification, commits, session isolation,
   and bounded merge behavior.
-- [Hydrate -> Immer -> Persist](hydrate-immer-persist/README.md): Plan lossless
-  story hydration, in-memory editing, and transactional persistence to Dolt.
+- [Hydrate -> Immer -> Persist](hydrate-immer-persist/README.md): Demonstrate
+  lossless story hydration, Immer edits, stable entry ids, and transactional
+  persistence to Dolt with stale-state rejection.

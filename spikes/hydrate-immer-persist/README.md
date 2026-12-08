@@ -1,6 +1,6 @@
 # Hydrate -> Immer -> Persist
 
-**Status: proposed experiment; not implemented.**
+**Status: implemented experiment; not an adopted application architecture.**
 
 Explore editing an entire story snapshot as JSON-compatible JavaScript state
 with Immer, then persisting the intended changes to Dolt. The aim is to express
@@ -10,6 +10,65 @@ Build on the verified storage behavior in the
 [Dolt story-tree spike](../dolt-story-tree/README.md), informed by the
 [evolving design](../../docs/design.md). This is not a production architecture
 commitment.
+
+## Run
+
+Requires Node.js 22.18 or newer, npm, and Dolt on `PATH` or an absolute path
+in `DOLT_BIN`. Validated with Node.js 25.6.1, Dolt 2.8.0, Immer 11.2.14,
+and mysql2 3.26.0. From the repository root in PowerShell:
+
+```powershell
+npm.cmd --prefix spikes\dolt-story-tree install
+npm.cmd --prefix spikes\hydrate-immer-persist install
+$env:DOLT_BIN = 'C:\tools\dolt\bin\dolt.exe'
+npm.cmd --prefix spikes\hydrate-immer-persist test
+npm.cmd --prefix spikes\hydrate-immer-persist run demo
+```
+
+Omit the environment assignment if Dolt is already on `PATH`. Installs use
+your configured npm registry. The first install is needed because this package
+imports the earlier spike's server and commit helpers; its schema and tests
+are not changed. The new package owns its Immer, fractional-indexing, diff,
+and SQL-client dependencies. No application dependency is added.
+
+`test` typechecks and runs eleven live integration tests. `demo` prints:
+
+- Deterministically serialized before/after story JSON and a unified text diff.
+- Immer's forward and inverse patches.
+- The planned SQL row changes: two value updates, one same-entry move, and one
+  inserted copy. Location changes use an extra temporary-location update
+  internally; the printed plan describes final row changes, not every statement.
+- The actual Dolt commit diff, asserting three modified entries and one added
+  copy. The moved occurrence is a modified row, not a removed/added pair.
+- Initial/edited Dolt commit hashes and a final assertion-success message.
+
+The demo preserves a fresh `cold-open-immer-*` directory under the OS temporary
+directory and prints its path. It contains the `hydration` database,
+`server.yaml`, and `server.log`. Tests use separate servers and remove their
+fixtures. All servers bind to loopback and stop on normal completion, caught
+errors, or handled interrupts, using the earlier spike's lifecycle helper.
+This synthetic local demo uses passwordless `root`, not production credentials.
+
+To browse a preserved run, start `dolt sql-server --config` with its
+`server.yaml`, using that run directory as the working directory. Connect a
+MySQL client to the configured port, database `hydration`, user `root`, empty
+password. Stop that manually started server yourself.
+
+## Implementation
+
+- [model.ts](model.ts): typed normalized state, deterministic JSON, lossless
+  row hydration, and graph/occurrence validation.
+- [fixture.ts](fixture.ts): the stable-entry schema and a six-node story with
+  shared references, an empty list, equal scalar list values, and a user `_id`
+  field. Synthetic fixture ids are fixed; new copies/fields get UUIDs.
+- [edit.ts](edit.ts): Immer recipes, typed text edits, and occurrence moves/copies.
+- [store.ts](store.ts): consistent hydration, position reconciliation, changed-row
+  planning, transactional writes, advisory branch locks, and stale-base checks.
+- [spike.test.ts](spike.test.ts): round trips, field edits, identity-preserving
+  moves/reorders, list swaps/copies, invalid edits, rollback, stale state,
+  concurrent persistence, and branch routing.
+- [demo.ts](demo.ts): readable end-to-end editing and an explicit Dolt commit
+  after SQL persistence.
 
 ## Questions
 
@@ -22,7 +81,7 @@ commitment.
 - How do we reject edits based on a snapshot that is no longer current?
 - Are deterministic JSON snapshots and text diffs useful for inspecting edits?
 
-## Proposed architecture
+## Experimental architecture
 
 ```text
 Consistent Dolt snapshot + base-state metadata
@@ -61,9 +120,9 @@ story, not partial hydration or a large-manuscript performance exercise.
 - Read from one consistent revision or transaction snapshot so hydration
   cannot combine nodes and fields from different moments.
 
-### Stable entry identity and proposed storage
+### Stable entry identity and experimental storage
 
-Implement this proposal in the new experiment, leaving the completed SQL
+This experiment implements the following proposal, leaving the completed SQL
 spike's schema and regression tests unchanged.
 
 The existing SQL spike ([spikes/dolt-story-tree](../dolt-story-tree/README.md))
@@ -79,7 +138,7 @@ For the spike's current string/text/reference/list subset:
 CREATE TABLE entry (
   entry_id   CHAR(36) PRIMARY KEY,
   node_id    CHAR(36) NOT NULL,
-  field_key  VARCHAR(128) NOT NULL,
+  field_key  VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
   pos        VARCHAR(64) COLLATE utf8mb4_bin NOT NULL DEFAULT '',
   type       VARCHAR(8) NOT NULL,
   text_value LONGTEXT NULL,
@@ -121,7 +180,7 @@ the persistence layer reconciles that order with the original storage keys.
   position. Stable ids do not themselves solve ordering-key collisions,
   transient uniqueness violations during reordering, or semantic merge conflicts.
 
-This is a spike design to test, not an adopted replacement for the schema in
+This is an experimental schema, not an adopted replacement for the schema in
 the design document. See its
 [conditional adoption checklist](../../docs/design.md#151-conditional-adoption-checklist-hydrate---immer---persist)
 for decisions and dependent sections to reconcile if the experiment succeeds.
@@ -177,15 +236,68 @@ different purposes.
 
 ## Deliverables and boundaries
 
-Deliver a repeatable assertion-backed demo, focused tests, setup/run
-instructions, and findings about representation, patch translation, and
-limitations. Reuse the earlier spike's fixture and server setup where useful;
-do not introduce a general framework just to share a few helpers.
+The package provides a repeatable assertion-backed demo, focused tests, and
+the implementation described above. It reuses the earlier server/commit helpers
+and node ids, but seeds its own entry schema and fixture.
 
 Raw session isolation and bounded merge mechanics belong in the
 [Dolt story-tree spike](../dolt-story-tree/README.md). This experiment can
 later express those scenarios through the editing interface, without
 replacing their lower-level regression coverage.
+
+## Findings and limitations
+
+- **The representation round-trips the supported subset.** Node ids, entry
+  ids, string/text distinctions, references, empty-list headers, repeated
+  values, and ordering keys survive hydration and unchanged persistence.
+  Nodes live in one dictionary and references carry ids, not native object
+  pointers. System state and a user's `_id` field do not collide. The subset
+  is string/text/reference values and lists of those; null, bool, number,
+  type guides, and external blobs are not implemented.
+- **Arrays are the editing surface, not storage identities.** List occurrences
+  carry `itemId`; scalar/header ids and original positions stay in frozen
+  snapshot metadata. The baseline uses before/after comparisons, not a generic
+  patch-to-SQL compiler. Field keys identify scalar/header slots in this
+  prototype: a field-key rename is removal/creation, not a stable-entry rename.
+- **Moves and copies are distinguishable.** Cross-scene moves update one
+  existing entry; copies insert a new entry targeting the same node. Unaffected
+  rows remain identical. Equal scalar values also remain distinct occurrences.
+- **Ordering reconciliation preserves a longest increasing subset of existing
+  keys** within each list, then uses `fractional-indexing` to fill gaps. Keys
+  are limited to 64 characters. This small prototype uses a quadratic anchor
+  search and does not rebalance exhausted keys. A reorder can have several
+  equally minimal key assignments; it does not infer a unique user-intended
+  move from the final permutation.
+- **Unique locations need a two-phase write.** Changed locations first move to
+  entry-specific reserved `$pending-...` field keys inside the SQL transaction,
+  then to their final locations. This permits list swaps without deleting or
+  changing the identities of moved entries. Reserved keys are rejected in
+  editable state; no temporary location is visible after commit or rollback.
+- **Stale checks include content, not only history.** Under a branch lock,
+  persistence compares the database, branch, Dolt HEAD, and every node/entry row
+  with the frozen base inside a SQL transaction. It rejects an empty intervening
+  Dolt commit, unrelated working edits without a commit, and the wrong branch.
+  Schema is assumed fixed during an editing operation.
+- **Named locks are advisory, not database-wide write exclusion.** Hydration and
+  persistence calls serialize through a server-local lock keyed by database
+  and branch. Two concurrent persistence calls from the same base yield one
+  success and one stale-state rejection, rather than silently merging edits.
+  Direct SQL writes, Dolt commits, and other writers must not race the protected
+  critical section unless they honor the same lock. External changes completed
+  before persistence are detected; arbitrary non-cooperating writers during
+  persistence are not made safe. Use an idle dedicated connection and one
+  operation at a time per connection; this is not a production pool protocol.
+- **Failures are observable and atomic in the tested cases.** Dangling refs,
+  duplicate occurrence ids, and hierarchy cycles are rejected. An injected SQL
+  check-constraint failure after an earlier update rolls back the whole edit;
+  the connection can then perform a valid retry. SQL persistence does not create
+  a Dolt commit. The demo commits explicitly afterward and verifies the state
+  and entry identities again.
+- **JSON diffs are useful debugging evidence, not prose merging.** Object keys
+  are canonicalized and list order is retained. The demo prints Immer patches
+  alongside changed rows so their differing granularity is inspectable. Long
+  prose still occupies a string value; author-facing prose diffs and semantic
+  merge decisions remain separate work.
 
 UI, agents, lazy loading, automatic conflict resolution, production connection
 pools, schema generation, external blob storage, and manuscript-scale

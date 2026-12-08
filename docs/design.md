@@ -822,8 +822,8 @@ sections together:
 
 ## Contemplated Spikes
 
-* Represent tree in Dolt using local dev machine process
-* Hydrate, edit via javascript + immer, commit uses immer to map changes back to DOLT.
+* DONE (spikes/dolt-story-tree): Represent tree in Dolt using local dev machine process
+* CODING (spikes-hydrate-immer-persist): Hydrate, edit via javascript + immer, commit uses immer to map changes back to DOLT.
   * Passage restructuring after text edit
   * Updating annotations
 * Text serialization of diffs in current working set
