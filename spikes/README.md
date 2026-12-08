@@ -10,9 +10,9 @@
 - [Hydrate -> Immer -> Persist](hydrate-immer-persist/README.md): Demonstrate
   lossless story hydration, Immer edits, stable entry ids, and transactional
   persistence to Dolt with stale-state rejection.
-- [Semantic operations](semantic-operations/README.md) (planned): Explore explicit
-  editing operations, atomic batches, turn ownership, and serialized writes
-  instead of inferring intent from arbitrary edited snapshots.
+- [Semantic operations](semantic-operations/README.md): Demonstrate explicit
+  editing operations, atomic batches, turn ownership, serialized writes,
+  and recoverable saves instead of inferring intent from edited snapshots.
 
 ## Storage and editing journal
 
@@ -42,13 +42,15 @@ protects only cooperating writers.
 **Next:** Test whether explicit semantic operations and the single-turn-owner
 model simplify the write path while retaining atomicity and clear failures.
 
-### Semantic operations (planned)
+### Semantic operations
 
 **Motivation:** Carry move/copy/set/delete intent directly rather than infer it
 from final state, and centralize mutations behind a turn-aware gateway.
-**Learning:** Not yet tested; explicit intent does not itself solve concurrency
-or stale requests.
-**Next:** Implement a small TypeScript API with atomic batches, branch-scoped
-serialization, ownership checks, and state versions. Use the results to choose
-between deeper turn-recovery work, semantic merge cases, and manuscript-scale
-measurement.
+**Learning:** Direct operations removed whole-state persistence reconciliation.
+Atomic batches, durable versions, and advisory branch locks rejected stale and
+unauthorized requests; a sealed turn marker enabled recovery around the separate
+SQL/Dolt commit boundary. This still requires cooperating writers, final graph
+validation, and explicit handling of lost responses.
+**Next:** Exercise semantic merge cases on stable identities, then measure
+manuscript-scale behavior before choosing scoped loading/validation. Deepen
+turn recovery once the deployment and request-retry model are agreed.

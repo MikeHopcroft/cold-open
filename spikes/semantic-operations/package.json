@@ -1,0 +1,21 @@
+{
+  "name": "@cold-open/spike-semantic-operations",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "demo": "node demo.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --test spike.test.ts"
+  },
+  "dependencies": {
+    "fractional-indexing": "^3.2.0",
+    "mysql2": "^3.15.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}
