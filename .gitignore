@@ -49,6 +49,9 @@ jspm_packages/
 # Temporarily ignore local editor settings, including SQLTools connections
 /.vscode/settings.json
 
+# Local SQL scratch session
+/Dolt.session.sql
+
 
 # Snowpack dependency directory (https://snowpack.dev/)
 web_modules/

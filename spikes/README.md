@@ -14,11 +14,14 @@
   editing operations, atomic batches, turn ownership, serialized writes,
   and recoverable saves instead of inferring intent from edited snapshots.
 - [Text editing and annotation tracking](text-editing-annotations/README.md)
-  (planned): Explore editor/agent text operations, passage identity, and
-  deterministic annotation updates through a common change model.
+  (planned): First explore logical-document edits and annotation tracking;
+  follow with a separate passage-storage adapter stage.
 - [Graph representation and navigation](graph-representation/README.md)
   (planned): Compare LLM-readable fragments and diffs, deep-subtree selection,
   outlines, paging, and explicit omission/truncation coverage.
+- [Graph history and blame](graph-history/README.md) (planned): Measure
+  node/list/subtree history, recursive historical queries, and row/text
+  attribution against known changes.
 
 ## Storage and editing journal
 
@@ -64,12 +67,12 @@ remain candidates; deepen recovery once the deployment/retry model is agreed.
 ### Text editing and annotation tracking (planned)
 
 **Motivation:** Let CodeMirror changes and agent search/replace share precise
-text edits, passage identity rules, and annotation mapping.
+text edits and annotation mapping without first settling passage storage.
 **Learning:** Not yet tested; known edit ranges offer an alternative to
 whole-document matching, but boundary, split/join, and shared-content policies
 remain open.
-**Next:** Test a headless change pipeline through atomic graph operations,
-including edits and annotations spanning passages.
+**Next:** Validate a headless logical-document pipeline first, then separately
+test passage identity, split/join behavior, and cross-passage anchors.
 
 ### Graph representation and navigation (planned)
 
@@ -80,3 +83,12 @@ are distinct. A subtree deep in a DAG also needs explicit root/path context
 and coverage so omitted content is not mistaken for absent data.
 **Next:** Compare structured, textual, and hybrid output through navigation
 and diff tasks, including stable cursors and deep-fragment boundaries.
+
+### Graph history and blame (planned)
+
+**Motivation:** Establish whether Dolt can provide useful Git-like node,
+subtree, and node-list history and blame at interactive latency.
+**Learning:** Not yet tested; history-table rows, changes, and text attribution
+are not interchangeable, and historical subtree membership needs a policy.
+**Next:** Prove correctness on scripted changes and recursive historical reads,
+then measure equivalent query strategies as graph/history size increases.
