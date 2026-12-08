@@ -39,6 +39,9 @@ Original and cloned Dolt databases
 - Give each run a fresh working directory and avoid modifying existing
   databases. Preserve the resulting databases for inspection and print their
   locations.
+- Publish the original's committed `main` branch to a local file remote, then
+  clone from that remote using SQL. No DoltHub account or network remote is
+  needed.
 - Use two tables: nodes for stable identity and kind, and fields for scalar
   values, references, and ordered list items. Store fields as separate rows
   so unrelated field changes can produce focused diffs.
@@ -84,3 +87,126 @@ merging, external blob storage, and manuscript-scale performance testing.
 Aim for one cohesive implementation commit containing the minimal database
 setup, model, demo, assertions, and run instructions. Chunk the work only if
 setup or data-model findings require a substantial independent experiment.
+
+## Run
+
+Requires Node.js 22.18 or newer, npm, and an installed
+[Dolt binary](https://github.com/dolthub/dolt/releases). Validated on Windows
+with Node.js 25.6.1, Dolt 2.8.0, and mysql2 3.26.0.
+
+From the repository root in PowerShell:
+
+```powershell
+npm.cmd --prefix spikes\dolt-story-tree install
+npm.cmd --prefix spikes\dolt-story-tree test
+```
+
+Installation uses your configured npm registry, including a supply-chain proxy
+if configured. The spike has its own package and dependencies; it does not add
+a database dependency to the application or run as part of the application tests.
+
+The runner looks for `dolt` on `PATH`. To use a binary elsewhere, set its
+absolute path before running:
+
+```powershell
+$env:DOLT_BIN = 'C:\tools\dolt\bin\dolt.exe'
+npm.cmd --prefix spikes\dolt-story-tree test
+```
+
+`test` runs the spike's typecheck, two server-lifecycle tests, and the complete
+assertion-backed demonstration. To run just the demonstration:
+
+```powershell
+npm.cmd --prefix spikes\dolt-story-tree run demo
+```
+
+On other platforms, use `npm` and the platform's path and environment-variable
+syntax. No existing MySQL server is required. Each server binds to an available
+loopback port, and the client verifies a per-start server identifier before
+running the scenario. This local-only demo uses Dolt's default passwordless
+`root` account and synthetic content; it is not a production security setup.
+
+Successful output includes the initial revision, four entry-row changes,
+original and alternate histories, a historical branch revision, and
+`All assertions passed`. Errors produce a nonzero exit code.
+
+Each demo preserves a fresh `cold-open-dolt-*` directory under the OS temporary
+directory, containing `original`, `story_clone`, `file-remote`, `server.yaml`,
+and `server.log`. The path is printed before startup, including on failure.
+Normal completion, caught errors, and handled interrupts stop the spike-owned
+server. Lifecycle tests clean up their own temporary fixtures.
+
+To inspect a preserved run, start `dolt sql-server --config` with the printed
+directory's `server.yaml`, **using that directory as the working directory**.
+The configured port must still be free; change it if necessary. Connect a MySQL
+client to `127.0.0.1` with that port and user `root` (empty password).
+For example:
+
+```sql
+USE story_clone;
+SELECT name, hash FROM dolt_branches;
+CALL DOLT_CHECKOUT('alternate');
+SELECT commit_hash, message FROM dolt_log;
+SELECT * FROM entry ORDER BY node_id, field_key, pos;
+```
+
+Stop that manually started server yourself before deleting its directory.
+
+## Implementation
+
+- [demo.ts](demo.ts): scenario, exact snapshot/diff assertions, and readable output.
+- [story.ts](story.ts): schema, fixture, revision reads, text edits, and transactional
+  beat moves.
+- [runtime.ts](runtime.ts): isolated server startup, readiness, identity check, and
+  shutdown.
+- [runtime.test.ts](runtime.test.ts): missing-executable handling and shutdown after
+  SQL failure, including committed-data verification after restart.
+
+The model deliberately implements only a subset of the exploratory design.
+`node` stores fixed UUID fixture ids and kinds (`$project`, `scene`, `beat`).
+`entry` stores string/text values, references, and reference-list headers/items.
+Its primary key is `(node_id, field_key, pos)`; an empty position is a scalar
+or list header. Ordered children use sparse, binary-collated ASCII keys (`a`,
+`c`), not numeric array indices. Position generation and rebalancing are not
+implemented. Type guides, other scalar types, generic graph validation, and
+UUID generation are omitted.
+
+Reads hydrate nodes and fields into JavaScript objects with explicit `{ ref }`
+references, checking field owners, reference targets, and list headers. Moves
+check beat/scene kinds and membership and use one SQL transaction for removal
+and insertion. The demo deliberately attempts an occupied destination position
+and verifies that the failed insertion rolls back the source deletion. It also
+rejects a missing beat and a missing text field.
+
+## Findings
+
+- **SQL is sufficient for the demonstrated lifecycle.** Schema/data operations,
+  remote publication, cloning, branching, commits, diffs, and historical reads
+  all run through the MySQL connection. Branch checkout is session-scoped;
+  the runner retains one connection rather than assuming a global checkout.
+- **Local cloning needs a suitable remote store.** Attempting to clone the
+  running original's `.dolt/noms` directory failed on Dolt 2.8.0 with
+  `cannot create NBS store for directory containing chunk journal`. Publishing
+  to a file remote with `DOLT_REMOTE` and `DOLT_PUSH`, then using `DOLT_CLONE`,
+  succeeded. The file remote contains the published initial history, not later
+  edits made in the clone.
+- **Field rows give focused diffs.** Renaming the scene and editing prose each
+  modify one row. Moving a beat removes one child-reference row and adds
+  another, without changing node identities or renumbering neighboring items.
+  Dolt does not label these two changes as one semantic move; that interpretation
+  belongs in the application.
+- **Prose is a cell-level change.** The text diff exposes complete before/after
+  values, not an author-friendly line or passage diff. Keeping prose in Dolt
+  makes this example self-contained but does not settle text-storage or merge
+  strategy.
+- **Isolation and history hold for this scenario.** The original database and
+  cloned `main` remain unchanged after alternate-timeline edits. Both snapshots
+  can be reconstructed by commit hash. A third timeline can branch and commit
+  from the initial revision without changing either existing timeline.
+- **Transaction commits and Dolt commits are distinct.** A SQL transaction makes
+  the multi-row move atomic; an explicit Dolt commit records the versioned story
+  state. The lifecycle tests also verify that a committed marker survives server
+  termination after a subsequent SQL error.
+
+These are small, sequential integration results, not evidence about concurrent
+sessions, automatic merges, arbitrary graph invariants, or large manuscripts.
