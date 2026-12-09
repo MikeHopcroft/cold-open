@@ -1,7 +1,8 @@
 # Dolt diff predicate correctness investigation
 
-**Status: reproducible SQL result anomaly on Dolt 2.8.0; upstream diagnosis
-and fix remain open. No upstream issue has been filed by this experiment.**
+**Status: matches upstream dolthub/dolt#12139, fixed by merged PR #12143.
+Our reproduction has not yet been tested against a build containing that fix.
+No upstream issue has been filed by this experiment.**
 
 ## Finding
 
@@ -11,16 +12,44 @@ side-branch edit. This survives fresh connections and server restarts and
 reproduces with one table containing two rows, without our graph schema,
 history adapter, CTE, join, JSON_TABLE, or `AS OF`.
 
-This is strong evidence of a Dolt query-correctness bug, not just an application
-history-policy disagreement. The exact faulty implementation component is not
-established. We have no evidence of persisted data corruption: this investigation
-concerns SELECT results.
+This matches a documented upstream Dolt query-correctness bug, not just an
+application history-policy disagreement. Our experiment has not independently
+verified the upstream source-code diagnosis or correction. We have no evidence
+of persisted data corruption: this investigation concerns SELECT results.
 
 The public [release listing](https://github.com/dolthub/dolt/releases) and latest
 release API both identified **2.8.0** as the latest stable release when checked
 on December 9, 2026. That is already our tested version. No newer stable release
 was available for a second-version comparison; older releases and development
 builds were not tested. A later API request for prior releases was rate-limited.
+
+## Upstream match and available fix
+
+The subsequent issue search found a direct match:
+
+- [dolthub/dolt#12139](https://github.com/dolthub/dolt/issues/12139):
+  "`dolt_diff_` with `to_commit IN (...)` repeats one commit's rows and drops
+  another's when listed commits share a parent."
+- [dolthub/dolt#12143](https://github.com/dolthub/dolt/pull/12143):
+  "Buffer diff partitions directly and lazily iterate `to_commit` and
+  `from_commit` lookups." Merged December 7, 2026; the issue is closed as fixed.
+
+The issue reproduces the same shared-parent/fork behavior on macOS with older
+Dolt releases. It explains that storing child table state under a parent hash
+allows sibling commits to overwrite each other's state. The fix preserves
+individual child-parent diff partitions and covers both indexed lookups and
+full scans. This is the upstream explanation, not a local source-level
+diagnosis.
+
+**Unfiltered scans can also be wrong for other fork histories.** Our unfiltered
+controls passing does not establish that omitting IN is a general workaround.
+The existing optimized history strategy still needs qualification against the
+fixed implementation.
+
+The 2.8.0 release was published December 5, before the December 7 merge.
+The release listing still identifies 2.8.0 as latest stable. Consequently,
+installing the latest stable package would not advance us to the merged fix.
+No duplicate issue or issue draft is needed now.
 
 ## Minimal history and expected answer
 
@@ -172,9 +201,10 @@ With IN:
       index: [dolt_diff_entry.to_commit]
 ```
 
-The explicit parent/child hash join remains present in both plans. This narrows
+The explicit parent/child hash join remains present in both plans. This narrowed
 the suspected area to indexed native diff access/traversal or its integration
-with filter optimization. It does **not** locate a particular source-code bug.
+with filter optimization before the upstream match was found. The plans alone
+do **not** locate a particular source-code bug.
 The smaller no-join reproduction demonstrates that JSON_TABLE and our join
 logic are not necessary for the failure.
 
@@ -191,12 +221,38 @@ query shapes, automatic plans, schema changes, or future versions.
 
 Do not treat optimized remote history as production-proven yet. Keep the
 affected predicate out of the strategy, retain the direct/snapshot oracles,
-and prioritize upstream diagnosis before deepening this dependency.
+and qualify a build containing the upstream fix before deepening this dependency.
 
-The next step is an upstream bug report containing the standalone SQL file,
-Dolt/Node/platform versions, expected three rows versus observed two/four rows,
-and the indexed/unindexed plans. No repository code, credentials, or private
-story data need be shared; the fixture contains only synthetic data. Filing
-or publishing that report is a separate action and has not been performed.
-After a fix is available, rerun the matrix and existing history suite before
-reconsidering the predicate or upgrading the supported version.
+### How to test the fixed implementation (not yet executed)
+
+The lowest-effort option is a future official Windows ZIP release that includes
+the merged fix: extract it alongside 2.8.0 and set `DOLT_BIN` only for the test
+commands. No system-wide installation, PATH replacement, or migration of existing
+story databases is needed.
+
+To test before such a release, the documented
+[source-build route](https://www.dolthub.com/docs/introduction/installation/source/)
+requires cloning Dolt and compiling its Go command. Build a pinned mainline
+revision containing PR #12143, recording the exact commit, to an isolated
+`dolt.exe` with `go build -o ... ./cmd/dolt` from its `go` directory. This avoids
+the default global Go-bin location used by the documentation's `go install`.
+The PR's recorded head is `bf4c65a99ec133673e7001e58825653a77e02a0c`;
+verify the chosen mainline revision contains the merged correction rather than
+assuming any binary labelled 2.8.0 has it.
+
+Go is not on PATH on the current machine, so the source route would first need
+a suitable Go toolchain and dependency downloads. Windows build prerequisites
+and compatibility would need verification at that pinned revision; no build
+success or duration is claimed. An upstream-provided prebuilt artifact with
+verified commit provenance could avoid compilation, but none has been verified
+in this investigation.
+
+Once a suitable binary is available, use it only with the temporary fixtures:
+run the standalone and literal reproductions, the repeated matrix, then the
+ordinary graph-history suite. Compare results with the retained 2.8.0 evidence.
+Passing these cases is a qualification step, not a claim that all history-query
+shapes are correct. If failures remain on the fixed revision, investigate them
+before deciding whether to comment on the existing issue or open a distinct one.
+
+Per the current request, no new binary has been downloaded, installed, compiled,
+or tested; the reproduction has not been converted or an issue drafted.

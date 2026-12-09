@@ -264,8 +264,14 @@ plans. The final repeated matrix found 720 mismatches in 2,400 comparisons;
 unfiltered and first-parent controls matched. That rewrite is **not used**;
 the implementation retains exact parent/child joins and is checked against
 direct diffs and snapshot comparisons, without silently deduplicating results.
-Upstream diagnosis is still needed before treating this query path as
-production-proven.
+The subsequent upstream search found the matching
+[dolthub/dolt#12139](https://github.com/dolthub/dolt/issues/12139), fixed by
+[dolthub/dolt#12143](https://github.com/dolthub/dolt/pull/12143), merged after
+the tested 2.8.0 release. Upstream also identifies incorrect unfiltered fork
+scans, so omitting the predicate is not a general safeguard. Qualification on
+a build containing that fix is pending; no new binary has been installed,
+built, or tested. See the investigation's next steps before treating this query
+path as production-proven.
 
 #### Correctness and request counts
 
