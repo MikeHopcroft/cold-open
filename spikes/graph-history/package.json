@@ -5,6 +5,8 @@
   "engines": { "node": ">=22.18.0" },
   "scripts": {
     "probe": "node probe.ts",
+    "investigate-predicate": "node predicate-investigation.ts",
+    "repro-predicate": "node predicate-repro.ts",
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && node --test history.test.ts",
     "bench": "node bench.ts"

@@ -256,11 +256,16 @@ and are not included below. Plan inspection showed repeated native index
 lookups and a scope semijoin. The tested implementation uses literal fixed-scope
 predicates and window ranking instead.
 
-An additional `to_commit IN (...)` predicate changed merge results on Dolt 2.8.0
-in the tested shapes, including missing or duplicate side-branch changes.
-The probe retains with/without-predicate examples. That rewrite is **not used**;
+An additional `to_commit IN (...)` predicate changed merge results on Dolt 2.8.0,
+including missing or duplicate side-branch changes. The dedicated
+[predicate investigation](PREDICATE-INVESTIGATION.md) now reproduces the anomaly
+with one two-row table, without CTEs or joins, and records the indexed/unindexed
+plans. The final repeated matrix found 720 mismatches in 2,400 comparisons;
+unfiltered and first-parent controls matched. That rewrite is **not used**;
 the implementation retains exact parent/child joins and is checked against
 direct diffs and snapshot comparisons, without silently deduplicating results.
+Upstream diagnosis is still needed before treating this query path as
+production-proven.
 
 #### Correctness and request counts
 

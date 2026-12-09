@@ -27,6 +27,9 @@
   provenance implemented): Verify node/list/subtree history, recursive historical
   queries, ancestry-bound paging, and one-query set-based history; measure warm
   latency and per-request amplification. Text blame is deferred.
+    A [dedicated predicate investigation](graph-history/PREDICATE-INVESTIGATION.md)
+    reproduces missing/duplicate native diff rows with a redundant commit filter
+    on Dolt 2.8.0; upstream diagnosis remains open.
 
 ## Storage and editing journal
 
@@ -108,7 +111,9 @@ Native diff-table joins then reduced that complete-history query to one request
 and about 96 ms locally, with unchanged preparation. Injected per-request waits
 confirmed the benefit; no procedure or derived index was needed. This is not
 a real remote measurement, and preparation/provenance still need attention.
-**Next:** Proceed with bounded graph/diff representations. Before production
+**Next:** Seek upstream diagnosis of the reproduced native diff commit-filter
+anomaly before deepening optimized history dependencies. Bounded representation
+work can proceed independently. Before production
 history access, measure real remote behavior, longer histories, dynamic
 membership, and preparation/provenance costs; line blame and cold/concurrent
 measurements remain open.
