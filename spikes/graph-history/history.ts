@@ -7,7 +7,7 @@ export type Scope =
   | { kind: 'nodes'; ids: readonly string[] }
   | { kind: 'fixed-subtree'; rootId: string; revision?: string }
   | { kind: 'historical-subtree'; rootId: string };
-export type Strategy = 'diff' | 'snapshots';
+export type Strategy = 'diff' | 'snapshots' | 'set';
 export interface Commit {
   hash: string;
   parents: string[];
@@ -65,6 +65,7 @@ type DiffRow = RowDataPacket
   & { [K in keyof EntryRow as `from_${K}`]: EntryRow[K] | null }
   & { [K in keyof EntryRow as `to_${K}`]: EntryRow[K] | null }
   & { from_id: string | null; to_id: string | null; from_kind: string | null; to_kind: string | null };
+type SetRow = DiffRow & { ordinal: number; row_table: 'node' | 'entry' };
 
 function uuid(id: string): void {
   assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, 'Expected a UUID.');
@@ -254,7 +255,7 @@ export class HistoryReader {
   }
 
   async changes(
-    before: string, after: string, ids: readonly string[], includeIncoming: boolean, strategy: Strategy,
+    before: string, after: string, ids: readonly string[], includeIncoming: boolean, strategy: Exclude<Strategy, 'set'>,
   ): Promise<Change[]> {
     if (ids.length === 0) return [];
     if (strategy === 'snapshots') {
@@ -321,6 +322,7 @@ export class HistoryReader {
     let offset = options.cursor?.offset ?? 0;
     if (options.cursor) assert.equal(options.cursor.binding, prepared.binding, 'Cursor belongs to another query.');
     assert(Number.isSafeInteger(offset) && offset >= 0 && offset <= prepared.commits.length, 'Invalid cursor offset.');
+    if (options.strategy === 'set') return this.setPage(prepared, offset, size, scanLimit);
     const items: HistoryItem[] = [];
     let scannedCommits = 0;
     while (offset < prepared.commits.length && items.length < size && scannedCommits < scanLimit) {
@@ -346,6 +348,11 @@ export class HistoryReader {
   }
 
   async all(prepared: PreparedHistory, strategy: Strategy = 'diff'): Promise<HistoryItem[]> {
+    if (strategy === 'set') {
+      return (await this.page(prepared, {
+        strategy, size: Math.max(1, prepared.commits.length), scanLimit: Math.max(1, prepared.commits.length),
+      })).items;
+    }
     const items: HistoryItem[] = [];
     let cursor: Cursor | undefined;
     do {
@@ -354,6 +361,111 @@ export class HistoryReader {
       cursor = page.next ?? undefined;
     } while (cursor);
     return items;
+  }
+
+  private async setPage(prepared: PreparedHistory, offset: number, size: number, scanLimit: number): Promise<Page> {
+    const end = Math.min(prepared.commits.length, offset + scanLimit);
+    const pairs = prepared.commits.slice(offset, end).flatMap((commit, index) => {
+      const parent = commit.parents[0];
+      return parent ? [{ ordinal: offset + index, child: commit.hash, parent }] : [];
+    });
+    const items: HistoryItem[] = [];
+    if (pairs.length) {
+      const parameters: unknown[] = [JSON.stringify(pairs)];
+      let selection = '';
+      if (prepared.fixedIds === null) {
+        assert(prepared.scope.kind === 'historical-subtree');
+        selection = `revisions AS (
+          SELECT child AS hash FROM pairs UNION SELECT parent AS hash FROM pairs
+        ), membership(revision, id) AS (
+          SELECT h.commit_hash, h.id FROM dolt_history_node AS OF ? h
+          JOIN revisions r ON r.hash = h.commit_hash WHERE h.id = ?
+          UNION DISTINCT
+          SELECT m.revision, e.ref_id FROM membership m
+          JOIN dolt_history_entry AS OF ? e ON e.commit_hash = m.revision AND e.node_id = m.id
+          JOIN dolt_history_node AS OF ? n ON n.commit_hash = m.revision AND n.id = e.ref_id
+          WHERE e.field_key = 'children' AND e.type = 'ref'
+        ), selected AS (
+          SELECT DISTINCT p.ordinal, m.id FROM pairs p
+          JOIN membership m ON m.revision = p.child OR m.revision = p.parent
+        )`;
+        parameters.push(prepared.tip, prepared.scope.rootId, prepared.tip, prepared.tip);
+      }
+      const columns = ['id', 'kind', 'entry_id', 'node_id', 'field_key', 'pos', 'type', 'text_value', 'ref_id'];
+      const projection = (table: 'node' | 'entry') => columns.flatMap((column) =>
+        (['from', 'to'] as const).map((prefix) => {
+          const present = table === 'node' ? column === 'id' || column === 'kind' : column !== 'id' && column !== 'kind';
+          return `${present ? `d.${prefix}_${column}` : 'NULL'} AS ${prefix}_${column}`;
+        })).join(', ');
+      const incoming = prepared.includeIncomingChildren ? `
+        OR (d.from_field_key = 'children' AND d.from_type = 'ref' AND d.from_ref_id = s.id)
+        OR (d.to_field_key = 'children' AND d.to_type = 'ref' AND d.to_ref_id = s.id)` : '';
+      const predicate = (table: 'node' | 'entry'): { sql: string; values: unknown[] } => {
+        const key = table === 'node' ? 'id' : 'node_id';
+        if (prepared.fixedIds !== null) {
+          let sql = `(d.from_${key} IN (?) OR d.to_${key} IN (?)`;
+          const values: unknown[] = [prepared.fixedIds, prepared.fixedIds];
+          if (table === 'entry' && prepared.includeIncomingChildren) {
+            sql += ` OR (d.from_field_key = 'children' AND d.from_type = 'ref' AND d.from_ref_id IN (?))
+              OR (d.to_field_key = 'children' AND d.to_type = 'ref' AND d.to_ref_id IN (?))`;
+            values.push(prepared.fixedIds, prepared.fixedIds);
+          }
+          return { sql: `${sql})`, values };
+        }
+        return {
+          sql: `EXISTS (SELECT 1 FROM selected s WHERE s.ordinal = p.ordinal
+            AND (d.from_${key} = s.id OR d.to_${key} = s.id ${table === 'entry' ? incoming : ''}))`,
+          values: [],
+        };
+      };
+      const nodes = predicate('node');
+      const entries = predicate('entry');
+      const rows = await this.query<SetRow>(`WITH RECURSIVE pairs AS (
+        SELECT ordinal, child, parent FROM JSON_TABLE(?, '$[*]' COLUMNS(
+          ordinal INT PATH '$.ordinal', child CHAR(32) PATH '$.child', parent CHAR(32) PATH '$.parent'
+        )) p
+      ), ${selection ? `${selection},` : ''} changes AS (
+        SELECT p.ordinal, 'node' AS row_table, ${projection('node')}
+        FROM pairs p JOIN dolt_diff_node AS OF ? d
+          ON d.to_commit = p.child AND d.from_commit = p.parent
+        WHERE ${nodes.sql}
+        UNION ALL
+        SELECT p.ordinal, 'entry' AS row_table, ${projection('entry')}
+        FROM pairs p JOIN dolt_diff_entry AS OF ? d
+          ON d.to_commit = p.child AND d.from_commit = p.parent
+        WHERE ${entries.sql}
+      ), ranked AS (
+        SELECT changes.*, DENSE_RANK() OVER (ORDER BY ordinal) AS change_rank FROM changes
+      )
+      SELECT * FROM ranked WHERE change_rank <= ?
+      ORDER BY ordinal, row_table`, [
+        ...parameters, prepared.tip, ...nodes.values,
+        prepared.tip, ...entries.values, size,
+      ]);
+      const byOrdinal = new Map<number, Change[]>();
+      for (const row of rows) {
+        const changes = byOrdinal.get(row.ordinal) ?? [];
+        changes.push(row.row_table === 'node'
+          ? nodeChange(diffNode(row, 'from'), diffNode(row, 'to'))
+          : entryChange(diffEntry(row, 'from'), diffEntry(row, 'to')));
+        byOrdinal.set(row.ordinal, changes);
+      }
+      for (const [ordinal, changes] of byOrdinal) {
+        assert(ordinal >= offset && ordinal < end, 'Diff ordinal must belong to the requested window.');
+        const commit = prepared.commits[ordinal];
+        const baseline = commit?.parents[0];
+        assert(commit && baseline);
+        items.push({ commit, baseline, changes: ordered(changes) });
+      }
+    }
+    const last = items.at(-1);
+    const consumed = items.length === size && last
+      ? prepared.commits.findIndex(({ hash }) => hash === last.commit.hash) + 1 : end;
+    const next = consumed < prepared.commits.length ? { binding: prepared.binding, offset: consumed } : null;
+    return {
+      tip: prepared.tip, items, next, coverage: next ? 'more' : 'complete',
+      scannedCommits: consumed - offset,
+    };
   }
 
   async provenance(prepared: PreparedHistory, entryId: string): Promise<{

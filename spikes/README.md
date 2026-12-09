@@ -25,7 +25,8 @@
   fragments, deep-subtree selection, paging, and explicit omission coverage.
 - [Graph history and blame](graph-history/README.md) (scoped history and row
   provenance implemented): Verify node/list/subtree history, recursive historical
-  queries, and ancestry-bound paging; measure warm latency. Text blame is deferred.
+  queries, ancestry-bound paging, and one-query set-based history; measure warm
+  latency and per-request amplification. Text blame is deferred.
 
 ## Storage and editing journal
 
@@ -103,6 +104,11 @@ tables include unchanged snapshot rows. Fixed versus historical membership and
 incoming occurrence changes need explicit policies. Row/content/location
 provenance differ. Warm 1,000-edit leaf history took about one second with 2,004
 SQL calls; bounded pages were faster, but remote latency remains untested.
-**Next:** Explore bounded graph/diff representations. Before production history
-access, investigate fewer-round-trip query shapes and longer histories; line
-blame, scaled historical membership, and cold/remote measurements remain open.
+Native diff-table joins then reduced that complete-history query to one request
+and about 96 ms locally, with unchanged preparation. Injected per-request waits
+confirmed the benefit; no procedure or derived index was needed. This is not
+a real remote measurement, and preparation/provenance still need attention.
+**Next:** Proceed with bounded graph/diff representations. Before production
+history access, measure real remote behavior, longer histories, dynamic
+membership, and preparation/provenance costs; line blame and cold/concurrent
+measurements remain open.

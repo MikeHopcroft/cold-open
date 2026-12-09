@@ -1,7 +1,7 @@
 # Graph history and blame
 
-**Status: scoped history and row-provenance experiment implemented.
-Text-line blame and cold/remote performance remain deferred.
+**Status: scoped history, row provenance, and set-based round-trip reduction
+implemented. Text-line blame and real cold/remote performance remain deferred.
 Not an adopted application architecture.**
 
 Investigate the feasibility and latency of Git-like history and blame for a
@@ -49,7 +49,8 @@ retained-storage measurements. Failures print the server-log path before cleanup
 
 - [history.ts](history.ts): committed-revision pinning, ID-only recursive CTE,
   ancestry traversal, scoped parent/child diffs, independently read snapshot
-  comparison, bounded scan pages, and stable-entry provenance.
+  comparison, one-query native diff-table strategy, bounded scan pages, and
+  stable-entry provenance.
 - [fixture.ts](fixture.ts): scripted deep-root DAG with shared content, edits,
   repeated values, renames, occurrence moves/reorders/copies, removal/deletion.
 - [history.test.ts](history.test.ts): live assertions against exact expected
@@ -59,8 +60,9 @@ retained-storage measurements. Failures print the server-log path before cleanup
   prints its error explicitly; it is not silently replaced by another strategy.
 - [bench.ts](bench.ts): deterministic graph/history generation, expected-history
   assertions, warm measurements, SQL round trips, result counts/serialized sizes,
-  versions, hardware, and client RSS. JSON results go to standard output,
-  alongside server lifecycle messages.
+  MySQL protocol bytes, injected per-request waits, versions, hardware, and
+  client RSS. JSON results go to standard output, alongside server lifecycle
+  messages; measurement progress goes to standard error.
 
 The public experimental entry points are `HistoryReader.prepare(request)`,
 `page(prepared, options)`, `all(prepared, strategy)`, and
@@ -82,6 +84,12 @@ Cursors bind tip, scope, membership revision, ancestry, and incoming-reference
 policy; a newly prepared moving branch rejects the old cursor. Retaining the
 original prepared query continues its pinned history. This is a local prototype,
 not an authenticated/persistent network cursor service.
+
+`page(prepared, { strategy: 'set' })` opts into the native set-based strategy.
+`all(prepared, 'set')` requests complete history in one SQL command; the default
+remains the original `diff` baseline for comparison. No optimized call silently
+falls back to per-commit SQL. See the round-trip findings below for preparation
+cost, logical scan limits, and remaining remote-access limitations.
 
 ## Observed findings
 
@@ -203,6 +211,159 @@ Before extrapolating to tens of thousands of turns, compare fewer-round-trip
 native/batched query shapes and investigate commit filtering. Consider a
 derived per-commit change index only if those measurements justify it; no
 production cache/index is introduced here.
+
+### Round-trip reduction: follow-up plan and outcome
+
+The 2,004 SQL calls above are **sequential client/server round trips**, not just
+internal SQL operations. An additional 5/20/50 ms network RTT would add roughly
+10/40/100 seconds to that complete-history baseline, before accounting for
+bandwidth and server load. A measured ten-result leaf page also needs 80 trips.
+These are arithmetic illustrations, not remote-server measurements. The
+current loop is a correctness baseline, not a remote-access design.
+
+The follow-up plan was to test set-based composition first, then a bounded
+server-side procedure if needed, and only then consider a derived index.
+Preserve the existing exact results, ancestry, scope, and cursor contracts.
+Measure protocol requests and bytes as well as local execution, and expose
+round-trip amplification with added waits rather than claiming a real remote
+deployment. The set-based route worked, so no procedure or index was introduced.
+
+#### Verified query shapes
+
+- A derived-table reference inside `DOLT_DIFF` failed with `table not found: p`.
+  The lateral form failed with `only literal values supported` for `p.parent`.
+  These failures concern the table function, not recursive CTEs in general.
+- Native `dolt_diff_node` and `dolt_diff_entry` system tables join successfully
+  to parent/child pairs. A recursive ancestry CTE works in the small probe.
+  The implemented strategy instead feeds the already prepared, ordered pairs
+  through `JSON_TABLE`, preserving both first/all-parent ordering and avoiding
+  another ancestry traversal in the query.
+- Both diff sources use `AS OF` the pinned tip. Join on **both** `to_commit`
+  and `from_commit`, not just child hash, so merge comparisons retain the
+  first-parent baseline. The explicit pair list excludes unrelated branches
+  and working changes.
+- Fixed scopes use literal node/owner predicates on both row images. Historical
+  membership uses a recursive `(revision, id)` CTE over the native history
+  snapshots at the requested pair endpoints. Snapshot rows are useful for
+  membership, not a substitute for native change rows.
+- Union node/entry differences into one projection and use `DENSE_RANK` on
+  the prepared commit ordinal to page **commits**, retaining all of a selected
+  commit's changed rows. Decode through the existing shared change helpers.
+
+One successful query does not imply a good plan. Initial scope-join/self-join
+forms were too slow on the larger fixture; those benchmark runs were stopped
+and are not included below. Plan inspection showed repeated native index
+lookups and a scope semijoin. The tested implementation uses literal fixed-scope
+predicates and window ranking instead.
+
+An additional `to_commit IN (...)` predicate changed merge results on Dolt 2.8.0
+in the tested shapes, including missing or duplicate side-branch changes.
+The probe retains with/without-predicate examples. That rewrite is **not used**;
+the implementation retains exact parent/child joins and is checked against
+direct diffs and snapshot comparisons, without silently deduplicating results.
+
+#### Correctness and request counts
+
+The expanded live suite passes 10 tests, including the parent test and nine
+subtests. It checks set/direct/snapshot equality for node/list scopes, moves,
+renames, copies, deletions, fixed/historical membership, first/all-parent
+merges, and unrelated branches. It also checks:
+
+- One SQL request for complete nontrivial set-based history.
+- Root-only history returns no changes without a diff query.
+- Collecting every page with scan windows of 1, 5, and 100 skips/duplicates
+  no commits. Sparse pages and query-bound cursors retain their semantics.
+- Pinned queries exclude working edits and remain unchanged after branch
+  advancement; a newly prepared branch rejects the previous cursor.
+- Historical membership agrees on an 80-node-deep path. This is correctness
+  evidence, not a latency result for deep dynamic membership.
+
+The set strategy makes **one MySQL request per nonempty comparison window**,
+and one for an explicit complete-history request. Preparation still takes
+three requests for explicit IDs and normally five for a tip-resolved subtree.
+It eagerly loads full ancestry. Provenance is unchanged and still uses
+per-commit entry comparisons; it is not optimized by selecting set-based history.
+
+`scannedCommits` reports logical cursor consumption, as in the original API.
+The SQL strategy may evaluate the rest of the requested window before selecting
+the first matching page, and native diff tables can traverse history beyond
+that window internally. Neither `scanLimit` nor a short page is a bound on
+server CPU/I/O. An explicit complete-history call is not a bounded page.
+
+#### Follow-up measurements
+
+Same three profiles, hardware, one warm-up, and three measured local samples
+as above. The following **p50 / p95 milliseconds** are from the follow-up run,
+including the same assertions/result construction/serialization:
+
+| Operation | `default` | `long` | `wide` |
+|---|---:|---:|---:|
+| Leaf first page, direct baseline | 32.4 / 34.6 | 41.2 / 47.6 | 34.0 / 38.5 |
+| Leaf first page, set | 50.2 / 50.9 | 78.5 / 86.9 | 91.9 / 92.3 |
+| Complete leaf history, direct baseline | 194.4 / 197.1 | 984.1 / 1,023.9 | 274.4 / 306.1 |
+| Complete leaf history, set | 48.9 / 50.9 | 96.5 / 97.8 | 90.5 / 90.6 |
+| Complete small fixed subtree, set | 52.4 / 52.7 | 97.4 / 110.5 | 105.3 / 109.4 |
+| Whole-graph first page, set | 139.3 / 140.7 | 174.2 / 176.7 | 293.2 / 297.2 |
+| Complete whole-graph history, set | 548.7 / 570.2 | 653.7 / 660.2 | 1,334.2 / 1,377.4 |
+
+The complete 1,000-edit leaf query drops from **2,004 requests to one** and from
+about 984 ms to 96 ms locally, excluding unchanged preparation (about 10.5 ms).
+Local first pages can be slower with set queries because of extra server work;
+the advantage is not universally lower local execution time.
+
+A dedicated measured connection uses an ordinary Node TCP socket so the
+benchmark records actual MySQL protocol bytes read/written per operation, not
+just serialized API results. For complete leaf history in `long`:
+
+| Strategy | Requests | MySQL bytes sent | MySQL bytes received |
+|---|---:|---:|---:|
+| Direct | 2,004 | 461,922 | 2,867,137 |
+| Set | 1 | 115,095 | 596,460 |
+
+The same API result is returned. Fewer repeated result-set headers also reduce
+response bytes. Preparation adds 183,154 received bytes in this profile.
+Socket counters exclude connection setup, TLS (not used here), TCP/IP framing,
+and retransmissions. One MySQL command can still stream many TCP packets.
+The `wide` complete whole-graph set result receives about 20.8 MB: bandwidth
+and response size remain important even with one request.
+
+The injected-delay cases request a 20 ms client-side wait before each SQL call;
+Windows timers overshot, so the benchmark also records the **actual summed
+wait** per sample. This models serial request-latency amplification only,
+not a remote network, bandwidth limits, TLS, or server load.
+
+| Prepare + ten-result leaf page, p50 | Direct (83 requests) | Set (4 requests) |
+|---|---:|---:|
+| `default` | 2,579 ms | 170 ms |
+| `long` | 2,585 ms | 199 ms |
+| `wide` | 2,586 ms | 216 ms |
+
+Actual inserted waits total roughly 2.47-2.52 seconds for the direct pages
+and 0.11-0.12 seconds for set pages. A separate **single sample, no warm-up**
+of complete `default` history took 12,601 ms direct versus 84 ms set, with
+12,129 ms versus 34 ms of actual inserted wait. These are not measurements of
+a 20 ms RTT network or statistically meaningful tail estimates.
+
+#### Next steps after round-trip reduction
+
+The prototype resolves the per-commit protocol-request problem for scoped
+history, without a procedure or derived change index. It does not yet establish
+production remote latency or scaling to an author-year of history.
+
+1. Keep the explicit set strategy and baseline available while evaluating
+   real remote/TLS latency, larger histories, query cancellation, and response
+   budgets. The wide whole-graph first page already exceeds the provisional
+   200 ms local budget. Investigate pruning/selection plans before introducing
+   a derived index.
+2. Measure historical-membership queries separately. Their recursive snapshot
+   work can be expensive; the deep historical correctness subtest took about
+   5.7 seconds including fixture work and both strategies. The table above
+   covers **fixed scopes**, not that case or scaled all-parent histories.
+3. Reduce or cache revision-bound preparation if measurements justify it,
+   and consider the same native-table technique for entry provenance. Neither
+   eager ancestry loading nor provenance's request amplification is solved here.
+4. Bounded representation work can now proceed against this read model.
+   Line-level blame and cold/concurrent load tests remain separate follow-ons.
 
 Remaining work includes line/range text blame (especially repeated/moved lines),
 performance of historical-membership and all-parent queries at scale, structural

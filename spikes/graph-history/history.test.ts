@@ -23,6 +23,9 @@ test('scoped history, recursive historical selection, paging, provenance and mer
       const changes = await reader.all(prepared);
       assert.deepEqual(names(changes), ['final', 'kind', 'outside', 'rename', 'edit', 'Seed stable-entry story']);
       assert.deepEqual(changes, await reader.all(prepared, 'snapshots'));
+      const startTrips = reader.roundTrips;
+      assert.deepEqual(changes, await reader.all(prepared, 'set'));
+      assert.equal(reader.roundTrips - startTrips, 1, 'Complete set-based history must use one request.');
       assert.equal(changes[1]?.changes[0]?.table, 'node');
       const rename = changes.find(({ commit }) => commit.message === 'rename')?.changes[0];
       assert(rename && rename.table === 'entry');
@@ -35,6 +38,7 @@ test('scoped history, recursive historical selection, paging, provenance and mer
       assert.deepEqual(names(await reader.all(incoming)), [
         'final', 'kind', 'return', 'outside', 'leave', 'reorder', 'rename', 'edit', 'Seed stable-entry story',
       ]);
+      assert.deepEqual(await reader.all(incoming, 'set'), await reader.all(incoming));
     });
 
     await t.test('recursive scope is pinned, deep, shared-node deduplicated and agrees with adjacency traversal', async () => {
@@ -72,8 +76,11 @@ test('scoped history, recursive historical selection, paging, provenance and mer
       assert(names(historicalChanges).includes('delete'));
       assert.deepEqual(fixedChanges, await reader.all(fixed, 'snapshots'));
       assert.deepEqual(historicalChanges, await reader.all(historical, 'snapshots'));
+      assert.deepEqual(fixedChanges, await reader.all(fixed, 'set'));
+      assert.deepEqual(historicalChanges, await reader.all(historical, 'set'));
       const deleted = await prepare({ kind: 'nodes', ids: [extra.transient] });
       assert.deepEqual(names(await reader.all(deleted)), ['delete', 'remove', 'create']);
+      assert.deepEqual(await reader.all(deleted, 'set'), await reader.all(deleted));
       await assert.rejects(prepare({ kind: 'fixed-subtree', rootId: extra.transient }), /Root is absent/);
     });
 
@@ -89,6 +96,7 @@ test('scoped history, recursive historical selection, paging, provenance and mer
         assert.equal(change(name, boatOccurrence)?.locationChanged, true);
       }
       assert.deepEqual(all, await reader.all(prepared, 'snapshots'));
+      assert.deepEqual(all, await reader.all(prepared, 'set'));
     });
 
     await t.test('version-bound pagination covers empty scan pages and rejects another query cursor', async () => {
@@ -105,6 +113,16 @@ test('scoped history, recursive historical selection, paging, provenance and mer
       }
       assert(emptyPages > 0);
       assert.deepEqual(collected, expected);
+      for (const scanLimit of [1, 5, 100]) {
+        const setItems: HistoryItem[] = [];
+        let setPage = await reader.page(prepared, { size: 2, scanLimit, strategy: 'set' });
+        while (true) {
+          setItems.push(...setPage.items);
+          if (!setPage.next) break;
+          setPage = await reader.page(prepared, { cursor: setPage.next, size: 2, scanLimit, strategy: 'set' });
+        }
+        assert.deepEqual(setItems, expected);
+      }
       const cursor = (await reader.page(prepared, { size: 1 })).next;
       assert(cursor);
       const other = await prepare({ kind: 'nodes', ids: [ids.key] });
@@ -113,10 +131,16 @@ test('scoped history, recursive historical selection, paging, provenance and mer
       await assert.rejects(reader.page(prepared, { size: 0 }), /positive integer/);
       await db.query("UPDATE entry SET text_value = 'Later.' WHERE entry_id = ?", [boatText]);
       assert.deepEqual(await reader.all(prepared), expected, 'Working changes must not appear as commits.');
+      assert.deepEqual(await reader.all(prepared, 'set'), expected);
       await commitStory(db, 'Advance branch');
       assert.deepEqual(await reader.all(prepared), expected);
+      assert.deepEqual(await reader.all(prepared, 'set'), expected);
       const advanced = await reader.prepare({ tip: 'main', scope: { kind: 'nodes', ids: [ids.boat] } });
       await assert.rejects(reader.page(advanced, { cursor }), /another query/);
+      const empty = await prepare({ kind: 'nodes', ids: [ids.boat] }, `${at('seed')}~1`);
+      const startTrips = reader.roundTrips;
+      assert.deepEqual(await reader.all(empty, 'set'), []);
+      assert.equal(reader.roundTrips - startTrips, 0, 'Root-only history has no revision pairs to compare.');
     });
 
     await t.test('row, content and location provenance differ; native row blame is not text blame', async () => {
@@ -170,6 +194,8 @@ test('scoped history, recursive historical selection, paging, provenance and mer
       await db.query('INSERT INTO entry (entry_id, node_id, field_key, pos, type, ref_id) VALUES ?', [rows]);
       const deep = await commitStory(db, 'Deep path');
       assert.equal((await reader.subtree(deep, id(0))).length, count);
+      const historical = await prepare({ kind: 'historical-subtree', rootId: id(0) }, deep);
+      assert.deepEqual(await reader.all(historical, 'set'), await reader.all(historical));
       // Invalid hierarchy injected directly to probe traversal safety, not an accepted edit.
       await db.query(`INSERT INTO entry (entry_id, node_id, field_key, pos, type, ref_id)
         VALUES (?, ?, 'children', 'a', 'ref', ?)`,
@@ -204,8 +230,11 @@ test('scoped history, recursive historical selection, paging, provenance and mer
       assert(names(allChanges).includes('Side edit'));
       assert.equal(new Set(allChanges.map(({ commit }) => commit.hash)).size, allChanges.length);
       assert.deepEqual(allChanges, await reader.all(all, 'snapshots'));
+      assert.deepEqual(allChanges, await reader.all(all, 'set'));
+      assert.deepEqual(firstChanges, await reader.all(first, 'set'));
       const pinnedMain = await prepare({ kind: 'nodes', ids: [ids.key] }, main);
       assert(!names(await reader.all(pinnedMain)).includes('Side edit'));
+      assert.deepEqual(await reader.all(pinnedMain, 'set'), await reader.all(pinnedMain));
     });
   });
 });
