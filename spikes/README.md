@@ -21,8 +21,9 @@
   annotation mapping, local undo, and atomic persistence; passage semantics
   and storage optimization are deferred appendix ideas.
 - [Graph representation and navigation](graph-representation/README.md)
-  (planned): Explore a shared UI/agent comparison structure and LLM-readable
-  fragments, deep-subtree selection, paging, and explicit omission coverage.
+  (local baseline implemented): Demonstrate bounded graph reads, revision-bound
+  paging, explicit coverage, and one identity-aware endpoint comparison with
+  client/prose and agent adapters. Live LLM evaluation remains pending.
 - [Graph history and blame](graph-history/README.md) (scoped history and row
   provenance implemented): Verify node/list/subtree history, recursive historical
   queries, ancestry-bound paging, and one-query set-based history; measure warm
@@ -88,16 +89,22 @@ is needed. This excluded annotation evidence and is not a production bound.
 storage optimization as separate appendix ideas. Test graph history next,
 revisiting text storage only for measured costs or concrete product needs.
 
-### Graph representation and navigation (planned)
+### Graph representation and navigation
 
 **Motivation:** Let an agent discover and understand bounded graph fragments
 and let both client and agent present changes from one structured comparison.
-**Learning:** Not yet tested; paging, depth/field projection, and budget cutoff
-are distinct. A subtree deep in a DAG also needs explicit root/path context
-and coverage so omitted content is not mistaken for absent data.
-**Next:** Test UI and agent renderers of net revision differences, then compare
-structured/textual output through navigation tasks. Keep precise edit-time
-annotation mapping separate from diff presentation and optional operation logs.
+**Learning:** Eighteen deterministic tests and a local demo verified separate
+paging, projection and whole-response byte limits; selected-path context; and
+shared/cyclic/missing references. One endpoint comparison feeds client text-diff
+inputs and agent output without inventing copy/move intent. Pinned lazy handles
+retain old prose and locations. On the small fixture the structured diff was
+5,609 bytes versus an 860-byte id-keyed raw patch; JSON-lines/hybrid wrappers
+were slightly larger than JSON. This establishes correctness, not a winning
+agent notation. Reads still materialize the full requested work before paging.
+**Next:** Review coverage/verbosity tradeoffs and run the documented reader tasks
+when model access is available. Production snapshot retention and larger-data
+measurements remain open. Keep precise annotation mapping separate from
+endpoint presentation; this spike did not require Dolt history qualification.
 
 ### Graph history and blame
 

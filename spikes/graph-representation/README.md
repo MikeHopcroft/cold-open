@@ -1,6 +1,11 @@
 # Graph representation and navigation
 
-**Status: planned experiment; no implementation yet.**
+**Status: local read/comparison baseline implemented and deterministically tested.
+Live reader/LLM evaluation and production integration remain pending.**
+
+For a concrete introduction, see the [worked-example walkthrough](WALKTHROUGH.md):
+the synthetic play before/after editing, actual agent payloads for each encoding,
+and the shared comparison/client text-diff data.
 
 Explore bounded, LLM-readable representations of graph fragments, outlines,
 deep subtrees/subgraphs, and graph diffs. Establish one structured comparison
@@ -12,6 +17,173 @@ prose-view conventions with
 [Text editing and annotation tracking](../text-editing-annotations/README.md).
 The [design's Graph API](../../docs/design.md#13-graph-api-shared-by-client-and-agent)
 is context, not a commitment to a particular tool-output format.
+
+## Running the local experiment
+
+Requires Node >=22.18.0. No Dolt server, credentials, Azure integration, or model
+access is needed. From the repository root on Windows:
+
+```powershell
+npm.cmd --prefix spikes\graph-representation install
+npm.cmd --prefix spikes\graph-representation test
+npm.cmd --prefix spikes\graph-representation run demo
+```
+
+The test command typechecks first; **18 tests passed**. The assertion-backed
+demo prints the actual agent serialization and reproducible size measurements.
+It operates on synthetic content and does not change a database.
+
+## Implemented contract
+
+- [read.ts](read.ts) constructs an immutable-by-API snapshot from the existing
+  normalized node/entry model. Its revision hashes the supplied version, root,
+  and deterministic content: reusing a working-version label cannot silently
+  reuse cursors for different content. Returned rows/images are copies.
+- `tree` supports node selection or a validated hierarchy occurrence path,
+  relative depth, selected fields, bounded selected-path breadcrumbs, multiple
+  roots, and explicit followed reference fields. Hierarchy-only is the default.
+  Visits preserve occurrence ids and paths; shared content expands once, and
+  shared, cycle, missing, external, and depth-limited cases are distinguished.
+- `project` reads selected fields; `list` pages an individual ordered list;
+  `search` produces case-sensitive, nonoverlapping literal matches over a
+  hierarchy subtree. Search matches are not presented as children. List
+  projections expose counts and separate-collection handles, never pretend
+  that an unexpanded list is empty.
+- `text` reads a full string/text value or an explicitly marked UTF-16 slice
+  through a revision-bound entry handle. Previews disclose their length and
+  completeness; previews, snippets, and slice boundaries preserve surrogate
+  pairs. Search rejects literals containing unpaired surrogates.
+- Every paged response contains `query`, `revisions`, `collection`, `selection`,
+  `items`, and `coverage: { state, total, next }`. Cursors bind revision(s),
+  selection, projection, and deterministic ordering. Page size and byte budget
+  may change during continuation. Offset cursors are not security capabilities.
+  Continuing an old snapshot works; using its cursor on an edited snapshot fails.
+- Byte limits cover the whole serialized JSON response, including metadata and
+  continuation. Items are never partially emitted. If even the envelope or one
+  complete item cannot fit, the call throws an explicit refinement/budget error.
+  A budget-cut page carries a usable cursor, not a sliced JSON string.
+
+[compare.ts](compare.ts) computes one serializable **net endpoint comparison**.
+Choose explicit node ids or subtree membership fixed at before, fixed at after,
+or their union. An explicit incoming-hierarchy-reference flag determines whether
+outside owners' occurrences pointing into the selection participate.
+
+The page exposes both revisions and the scope/membership policy. Its facts are:
+
+| Fact | Returned evidence |
+|---|---|
+| Node | Added, removed, or kind changed; before/after identity and historical label. |
+| Entry | Stable id, field/occurrence role, typed before/after value, owner/key and historical label. |
+| Order | Before/after occurrence-id order previews and revision-bound list handles for the rest. |
+| Prose | Typed bounded previews and before/after text handles, not escaped patch paths to interpret. |
+
+Both endpoint locations remain available when an occurrence crosses the selected
+subtree boundary. An occurrence disappearing does not imply its target node was
+deleted. A new reference is only reported as added, not as proof of a copy source.
+Order changes are not translated into an invented sequence of move commands.
+Position-key maintenance with unchanged logical order produces no author-facing
+change. Equal endpoints say nothing about intermediate annotation-affecting edits.
+Full text is compared even when a change is beyond an identical preview.
+
+[render.ts](render.ts) provides independent consumers of those same facts:
+
+- The client adapter groups structural changes and prose pairs, preserving
+  coverage, historical locations, and pinned handles. `openTextPair` supplies
+  before/after strings for a text-diff component; larger text requires explicit
+  slice reads. This is a headless adapter, not an installed graphical diff view.
+- The agent adapter emits a generated envelope and JSON-quoted fact lines.
+  Stored values remain data, not generated explanatory prose. It checks its
+  own complete rendered byte size and rejects oversized output; callers must
+  request a smaller page rather than assume the JSON cap includes adapter text.
+- Compact JSON and a hybrid structured-data-plus-guidance envelope are measured
+  alongside that JSON-lines text form. No custom terse graph grammar or
+  natural-language summarizer has been selected.
+
+## Observed results
+
+[fixture.ts](fixture.ts) starts with 31 nodes and 74 entries, including a shared
+beat, repeated values/references, a non-hierarchy cycle, long prose and a
+25-item child list. Endpoints include a prose edit/key rename, title change,
+cross-subtree occurrence relocation, new reference, reorder and node deletion.
+Tests add missing targets, Unicode boundaries, new nodes/kind changes, long
+text changes beyond the preview, net-zero endpoints and position maintenance.
+
+[demo.ts](demo.ts) performs outline -> literal match -> selected deep subtree ->
+prose slice, then presents one comparison through both adapters:
+
+| Measurement | Result |
+|---|---:|
+| Navigation logical reads | 4 |
+| Outline / search / deep fragment / prose slice | 5,291 / 601 / 3,845 / 178 bytes |
+| Navigation total / normalized full snapshot | 9,915 / 12,614 bytes |
+| Comparison facts | 10 |
+| Structured JSON | 5,609 bytes |
+| Agent JSON-lines text | 5,699 bytes |
+| Hybrid envelope | 5,703 bytes |
+| Raw normalized-JSON patch | 11 operations; 860 bytes |
+| Opened before/after prose pair | 158 bytes |
+
+These are actual UTF-8 bytes; character counts happen to equal bytes for the
+ASCII demo. They are **not token counts, network round trips or latency results**.
+The navigation path is scripted using known hierarchy handles, not discovered
+by an LLM; the four logical reads exclude comparison and text-pair retrieval.
+The read layer already holds the full snapshot in memory.
+
+The raw patch uses deterministic **id-keyed** normalized JSON, not a deliberately
+noisy positional array baseline. It is substantially smaller here, but lacks
+historical labels, semantic grouping, revision-bound lazy reads and coverage.
+Consumers would have to infer those separately. Position maintenance generates
+raw patch operations while the identity-aware result stays empty. This does
+not establish that structured facts are always worth their size overhead.
+
+**Learning:** One comparison can serve both consumers without parsing each
+other's output or recovering meaning from JSON patch strings. Coverage,
+occurrence identity and pinned lazy reads are necessary parts of that contract,
+not incidental renderer details. The current text/hybrid wrappers do not reduce
+size, and these deterministic checks establish no model-comprehension advantage.
+
+### Reproducible reader tasks, not yet LLM-scored
+
+Use the demo's fixed before/after fixtures and identical budgets across formats:
+
+| Task | Expected evidence / forbidden inference |
+|---|---|
+| Find the old door sentence | `arrival-body`, before revision, literal `Fog at the door.`; not the later prose. |
+| Locate the relocated shared beat occurrence | `arrival-shared`: Arrival -> Discovery; target `shared` still exists. |
+| Explain the added reference | `new-reference` targets `shared`; cannot identify an original copy command/source. |
+| Explain the prose and title changes | `arrival-body` changed value and key; `arrival-title` changed value, not key. |
+| Explain the removed beat | `doomed` is absent after; its old label is `An old note`. |
+| Explain the long list order | Preview is limited; retrieve both pinned lists before claiming full order. |
+| Refine a bounded outline | A depth-limited or paged result cannot establish that omitted descendants are absent. |
+
+Tests check those underlying facts and adapters, not whether a model answers
+these prompts correctly. Future evaluation needs repeated fresh conversations,
+held-out fixtures and explicitly configured permitted model access.
+
+## Limits and next step
+
+This is a small local representation experiment, not a production Graph API.
+Search, traversal, comparison and exact totals materialize results before
+paging, with repeated scans. Output bytes are bounded; server CPU, memory and
+time are not. Snapshot retention/handle resolution is in-process; no durable
+historical-read service, authorization, expiry or authenticated cursor exists.
+Diagnostic reads permit missing targets/cycles and are not write validation.
+
+Traversal uses first-visit content expansion across all selected roots. A later
+shared occurrence does not get a fresh depth allowance; select it in another
+query to expand further. Breadcrumbs describe the selected hierarchy path,
+not all parents. Following non-hierarchy fields can produce traversal paths
+that are not valid hierarchy-selection paths; their node read handles remain
+usable for refinement.
+
+Next, review the contract/verbosity tradeoff, then evaluate the fixed reader
+tasks when model access is available before choosing an agent notation. Integrate
+with real snapshot retention and measure larger data only if the contract is
+useful. No production design was adopted, no new passage identity was added,
+and no affected Dolt native-history query or fixed-version build was needed.
+
+The remaining sections preserve the broader experiment questions and evaluation
+agenda; they are not claims that live agent evaluation has occurred.
 
 ## Motivation and questions
 
