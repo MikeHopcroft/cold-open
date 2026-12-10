@@ -24,6 +24,9 @@
   (local baseline implemented): Demonstrate bounded graph reads, revision-bound
   paging, explicit coverage, and one identity-aware endpoint comparison with
   client/prose and agent adapters. Live LLM evaluation remains pending.
+- [Git-native collaborative authoring](git-authoring/README.md) (planned):
+  Exercise author/agent turns with native files and Git, passage annotations,
+  edited proposal fragments, concurrent contributions and history reuse.
 - [Graph history and blame](graph-history/README.md) (scoped history and row
   provenance implemented): Verify node/list/subtree history, recursive historical
   queries, ancestry-bound paging, and one-query set-based history; measure warm
@@ -105,6 +108,19 @@ agent notation. Reads still materialize the full requested work before paging.
 when model access is available. Production snapshot retention and larger-data
 measurements remain open. Keep precise annotation mapping separate from
 endpoint presentation; this spike did not require Dolt history qualification.
+
+### Git-native collaborative authoring (planned)
+
+**Motivation:** Test the familiar files/Git/coding-agent workflow as the baseline,
+adding author-oriented editing, annotations, proposal fragments and type guides
+rather than reproducing Git's experience through a database API.
+**Learning:** Not yet implemented. Stable annotation/history references and
+semantic integration remain service responsibilities with either backend;
+the planned scenarios will test their actual cost on Git.
+**Next:** Start with a readable play, an author turn that edits/moves/deletes
+and annotates, and an agent turn that explores the native diff and addresses
+the linked annotation. Continue through edited proposals, concurrent worktrees,
+turn history, merges and cherry-picks in isolated local fixture repositories.
 
 ### Graph history and blame
 
