@@ -1,12 +1,14 @@
 # cold-open
 
-An experimental workspace for creative writers and AI collaborators, bringing
-drafts, research, notes, and conversations together, with history that makes it
-safe to explore new directions.
+**Experimental — not ready for writing projects.**
 
-**Early development:** this release provides a CLI that serves an introductory
-React page locally. Writing and AI collaboration features are not implemented.
-See the [evolving design](docs/design.md) for ideas, not a committed roadmap.
+cold-open is an early prototype for a writing workspace. This version only
+provides a CLI and local web server that display a development-status page.
+There is no editor, project storage, or AI integration. It does not create or
+save documents.
+
+Installing and running it lets you check that the CLI and local web server work.
+See the [design notes](docs/design.md) for ideas, not a committed roadmap.
 
 ## Run locally
 

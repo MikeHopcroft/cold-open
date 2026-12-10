@@ -94,7 +94,7 @@ test('the packed package installs and runs outside the repository', { timeout: 1
   assert(asset);
   const javascript = await fetch(new URL(asset, url));
   assert.equal(javascript.status, 200);
-  assert.match(await javascript.text(), /Early development/);
+  assert.match(await javascript.text(), /not ready for writing projects/);
 
   const occupied = spawnSync(process.execPath, [cli, '--port', new URL(url).port], {
     cwd: directory, encoding: 'utf8', timeout: 10_000,

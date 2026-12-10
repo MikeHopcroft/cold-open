@@ -1,7 +1,7 @@
 {
   "name": "cold-open",
   "version": "0.0.1",
-  "description": "An experimental workspace for creative writers and AI collaborators.",
+  "description": "An experimental writing-workspace prototype. Currently only serves a local development-status page.",
   "type": "module",
   "license": "MIT",
   "repository": {
