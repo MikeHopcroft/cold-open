@@ -27,6 +27,10 @@
 - [Git-native collaborative authoring](git-authoring/README.md) (planned):
   Exercise author/agent turns with native files and Git, passage annotations,
   edited proposal fragments, concurrent contributions and history reuse.
+- [Browser-local Git authoring](browser-git-authoring/README.md) (design only):
+  Explore one structural JSON with external text, semantic paths, API-only
+  mutations, browser-local Git, and exclusive author/agent turns without
+  per-turn workspaces. Implementation and recovery guarantees remain untested.
 - [Graph history and blame](graph-history/README.md) (scoped history and row
   provenance implemented): Verify node/list/subtree history, recursive historical
   queries, ancestry-bound paging, and one-query set-based history; measure warm

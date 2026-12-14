@@ -1,0 +1,317 @@
+# Browser-local Git authoring
+
+**Status: planned experiment. This README records the proposed design only.
+No implementation, dependencies, browser filesystem, runner, or tests have
+been added. These choices are a spike baseline, not an adopted architecture.**
+
+Explore a creative-authoring SPA in which the author and agent take turns
+editing one browser-local project through a shared structural API. Use
+isomorphic-git for version control and investigate LightningFS for browser
+storage. Keep a readable hierarchy and ordinary text diffs without exposing
+an unrestricted shell or requiring a server-side Git checkout.
+
+This is distinct from the existing
+[Git-native collaborative authoring proposal](../git-authoring/README.md),
+which starts with the Git CLI, native files, and concurrent worktrees. This
+proposal starts with browser-local storage, API-only mutations, and exclusive
+turn ownership. It does not replace that experiment or the
+[broader design discussion](../../docs/design.md).
+
+## Motivation and boundaries
+
+The desired experience is analogous to VS Code, Git, and a coding agent, but
+presented through a creative-writing interface: a project outline, rendered
+Markdown, editing, annotations, conversation, history, and agent assistance.
+The agent should guide or perform substantial work such as type-guide
+authoring, migrations, and merge resolution.
+
+Normalized node/edge storage can obscure the hierarchy and make raw diffs
+difficult for an agent to interpret. Conversely, unrestricted filesystem and
+shell access complicate a multi-user server. This proposal keeps hierarchical
+documents and Git while putting all project mutations behind an API.
+
+The existing Earnest
+[structural JSON mockup](../earnest/mockups/structural-json/project.json)
+and its [documentation](../earnest/mockups/structural-json/README.md) are the
+starting fixture. Do not modify those fixtures merely to document this plan.
+
+## Project representation
+
+- One root structural JSON document contains the complete manuscript
+  hierarchy and the ordering of its collections.
+- Short values and small subordinate objects remain inline. A text field
+  may instead contain `{"$file": "..."}` pointing to a UTF-8 text file.
+- Large scene text will normally be external, avoiding JSON escaping and
+  preserving ordinary multiline text search, replacement, and diffs.
+- The expectation is that structural JSON may be around 100 KB or less;
+  this is a hypothesis to measure, not a limit or established result.
+- Stable node identity is separate from semantic address, display title,
+  narrative position, and Git object identity.
+- Arrays preserve author-defined order. Serialization must not alphabetize
+  scenes or otherwise reorder narrative content.
+- Use deterministic indentation, line endings, escaping, and object-field
+  ordering so unrelated content does not change during serialization.
+
+Illustrative text reference:
+
+```json
+{
+  "$id": "25c96788-3df6-4aa7-a532-ccc5064303e8",
+  "title": "I.1 - Cucumber Sandwiches and Marriage",
+  "text": {
+    "$file": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text"
+  }
+}
+```
+
+This fragment is illustrative, not a complete schema. Define the reference
+base and encoding precisely before implementation. The example uses a
+project-root-relative logical path; portable serialized paths use `/`
+regardless of the host operating system.
+
+### References and collection growth
+
+Do not initially implement arbitrary externalization of structural subtrees.
+Two narrower reference uses remain candidates:
+
+- The conversation collection may live in a separate JSON document, with a
+  reference from the root. Turn text payloads may themselves use `$file`.
+- Annotations may use `$ref` to target nodes or fields, including inline
+  content that has no physical file.
+
+Specify external-document references separately from logical node/field
+references; they must not be ambiguous or cause an annotation target to be
+recursively embedded. The exact `$ref` shape is not yet chosen.
+
+Resolved or obsolete annotations can be removed from the current collection.
+Committed history retains their previous versions; annotations need not
+accumulate indefinitely in the active project.
+
+## Logical addresses, slugs, and identity
+
+A logical address follows field names and semantic child names, not array
+indices. For example:
+
+```text
+script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text
+```
+
+List fields contribute named path steps. Children within the same collection
+must have unique names, while their narrative order is recorded explicitly
+in JSON. If a dictionary is used, do not rely solely on JSON object-member
+order; settle the ordered collection representation before implementation.
+Numbers appearing in a title or slug are descriptive, not position keys.
+
+The API generates initial semantic names from names or titles. It must define
+normalization, reserved names, unnamed-node behavior, case sensitivity, path
+escaping, and portable collision rules. Reject anything that cannot be
+converted unambiguously to a logical address. Project paths must not grant
+access to Git internals or escape the project content namespace.
+
+Changing a title normally preserves its slug. Provide an explicit slug
+freshening operation or an optional parameter that requests freshening as
+part of an edit. A freshened address is generated and collision-checked by
+the API, not chosen through uncontrolled filesystem edits.
+
+Retain an immutable UUID per node. UUIDv4 is a sufficient starting choice;
+UUIDv7 is not shorter. Both are 128 bits and normally have 36-character
+hyphenated representations. Agents should generally address nodes through
+readable paths and receive IDs from tools, not manufacture or transcribe
+identities. Moves and renames preserve identity; copies receive new identity.
+
+## Shared structural API
+
+The authoring client and agent inspect the project and effect changes through
+the same API. No caller edits structural JSON using shell replacement,
+unvalidated raw file writes, or an alternate mutation channel.
+
+Candidate operations include:
+
+```text
+read(path)
+set(path, value, expectedRevision)
+replace(path, expectedText, replacement)
+move(source, destination)
+rename(path, newName)
+freshenSlug(path)
+externalize(path)
+inline(path)
+```
+
+These are illustrative contracts, not implemented signatures. Text placement
+and migrations can eventually be guided by type guides, but the spike does
+not yet require automatic size-based or end-of-turn repackaging.
+
+Each mutation should:
+
+1. Check ownership and stale-state preconditions.
+2. Plan the final JSON, logical namespace, file changes, and reference updates.
+3. Validate the complete plan, including collisions, before writing.
+4. Execute without interleaving another mutation.
+5. Validate completion and establish a recoverable successful checkpoint.
+6. Report failures explicitly rather than returning partial success.
+
+### Renaming and moving
+
+Renaming a semantic key/address segment also renames its corresponding file
+or folder hierarchy and updates affected references. Inline nodes have
+virtual logical folders even when no directory exists on disk.
+
+Validate against the final namespace, not independent intermediate names.
+Sibling swaps such as `A <-> B` may require collision-free temporary paths;
+case-only renames require similar care. Keep temporary paths internal and
+include them in recovery planning. Reject plans whose final state collides.
+
+A parent rename is expected to produce a small JSON edit and potentially
+many file renames. Relocating an inline subtree can produce a larger textual
+JSON diff; that does not make the structural operation ambiguous.
+
+## Annotations
+
+Annotations identify a target node and field, a readable logical path, and
+a text range. The path may resolve to inline text rather than a physical
+file. Stable identity allows the same target to be recognized across
+renames, moves, and divergent timelines.
+
+The API updates impacted target paths and ranges during known structural
+and text edits. Specify range units, boundary behavior, and the text revision
+against which a range was recorded. After merges or ambiguous replacements,
+preserve uncertainty explicitly rather than silently attaching to another
+passage. Quote/context anchoring is a candidate recovery aid, not yet a
+settled algorithm.
+
+Historical annotations resolve against the historical project revision.
+Removing an active annotation does not rewrite committed history.
+
+## Browser runtime, persistence, and remote sync
+
+Initially both authoring and agent-directed project operations run against
+the same browser workspace. Investigate LightningFS as the browser filesystem
+and place Git/project work in a Web Worker to avoid blocking rendering.
+Agent inference, credentials, and runtime integration still need a separate
+design; browser-local tool execution does not imply embedding provider secrets
+in browser code.
+
+The service may provide an authenticated, repository-scoped Git CORS proxy
+to a GitHub repository. The proxy transports Git operations; it is not itself
+a backup of unpushed edits. GitHub authentication and repository access need
+validation before remote integration.
+
+Distinguish these user-visible guarantees:
+
+- Saved locally: browser storage has persisted the edits.
+- Checkpointed: a local Git commit records a completed turn or explicit save.
+- Backed up remotely: the relevant commits have successfully been pushed.
+
+Browser quota exhaustion, eviction, tab termination, and clearing site data
+must not be hidden behind a misleading "saved remotely" indication.
+
+An agent workspace on an Azure network drive is a possible later alternative,
+not part of this initial browser-only model. A drive is a storage substrate,
+not an ownership or synchronization protocol.
+
+## Recovery within a turn
+
+The API is the sole mutator of its project filesystem. Preflight planning
+handles predictable errors, but an exception, quota failure, or browser
+termination can still interrupt a multi-file operation.
+
+Staging after each successful operation is a candidate recovery checkpoint.
+However, a failed operation may have created untracked files, and an
+interrupted multi-file staging sequence may leave a valid but partially
+updated index. Restoring tracked files from that index is not sufficient.
+The primary concern is partial application state, not Git repository
+corruption.
+
+Before implementation, select and verify a recovery mechanism that:
+
+- Identifies the last fully successful operation checkpoint independently of
+  a potentially half-updated index.
+- Records the exact affected paths, including new and temporary paths.
+- Restores only in-scope changes without losing prior successful operations.
+- Survives process termination, not merely caught exceptions.
+- Prevents turn commits while recovery is outstanding.
+
+A durable operation record and a saved Git tree are candidates. Do not assume
+isomorphic-git or LightningFS provides a transaction across working files,
+annotations, and index updates. Recovery records serve operational recovery,
+not a second source of user-facing historical diffs.
+
+## Turn ownership, branches, and workspaces
+
+### Initial ownership model
+
+- One browser workspace has one active timeline branch.
+- The author and agent alternate exclusive write ownership.
+- Ownership is enforced at the API boundary, not just by disabled UI controls.
+- Mutations are serialized; ownership transfer rejects stale requests from
+  the preceding owner.
+- Initially one tab owns the workspace. Other tabs must be read-only or
+  explicitly acquire ownership.
+- No branch or worktree is required for each ordinary turn.
+
+A workspace tracks its current branch, owner, turn-start commit, working
+files, and last successful recovery checkpoint.
+
+### Completing and handing off a turn
+
+1. Stop accepting edits from the outgoing owner.
+2. Flush pending editor operations.
+3. Validate the project and complete its recovery checkpoint.
+4. Commit the completed turn on the active timeline branch.
+5. Give the incoming owner the new baseline and preceding turn's Git diff.
+
+Creating an explicit save/checkpoint and handing ownership to the agent are
+different actions. A save can leave the author as owner. An interrupted or
+failed completion must not silently transfer ownership or report a commit.
+The exact crash/retry protocol around commit creation and ownership transfer
+remains to be verified.
+
+### Alternatives and merges
+
+Branches represent intentional alternatives: exploring another direction,
+continuing from an earlier turn, or preserving work before integration.
+Before switching branches, commit, explicitly preserve, or discard pending
+work. Do not silently carry dirty state across timelines.
+
+Merges run under exclusive ownership from a recoverable starting point.
+Resolve text conflicts and validate the resulting JSON, identities,
+addresses, collection ordering, and references before committing. A clean
+text merge is not proof of a valid project. Concurrent independent workspaces
+and automatic background integration are outside the initial scope.
+
+## Diffs and agent context
+
+Use ordinary Git changes and endpoint diffs as the initial source of
+"what changed during the preceding turn," supplemented by its conversation
+and summary. Do not reconstruct history by replaying or collapsing API calls.
+
+Git infers renames from snapshots; delete/add presentation is acceptable when
+similarity detection does not identify a rename. Stable node IDs and context
+help explain these cases. No custom semantic diff engine is required initially.
+Any future enhanced view can compare committed snapshots rather than require
+a complete historical operation log.
+
+## Questions for a later implementation spike
+
+Do not implement these as part of this documentation task.
+
+- Establish exact schemas for named ordered collections, `$file`, logical
+  `$ref`, and the separately stored conversation.
+- Verify isomorphic-git/LightningFS recovery, locking, index, and multi-tab
+  behavior rather than assume native Git filesystem guarantees.
+- Measure retained storage and processing for repeated small text edits:
+  Git compatibility and packfile support alone do not prove useful delta
+  compression or acceptable browser quota use.
+- Measure full-outline reads, focused edits, and large structural moves with
+  the complete Earnest fixture.
+- Exercise sibling swaps, case-only renames, slug collisions, subtree moves,
+  and inline/external text migration without content or identity loss.
+- Exercise annotation mapping, obsolete-note removal, historical access,
+  and ambiguity after merges.
+- Inject failures during file writes, JSON/reference updates, staging,
+  commit creation, and handoff; recover to a complete successful state.
+- Verify preceding-turn diffs, branching from history, merge conflicts,
+  post-merge validation, and explicit local-versus-remote save status.
+- Resolve browser agent integration and scoped GitHub proxy authentication
+  before attempting hosted or credentialed evaluation.
