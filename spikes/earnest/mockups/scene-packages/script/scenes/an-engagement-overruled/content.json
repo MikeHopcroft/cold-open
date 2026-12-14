@@ -1,0 +1,21 @@
+{
+  "$id": "ca642216-9ee6-4630-a237-3ca195bffe10",
+  "title": "I.5 - An Engagement Overruled",
+  "beats": [
+    {
+      "$id": "3b734882-7854-48db-8e85-d208597b92c7",
+      "text": "Lady Bracknell orders Jack to rise, while Gwendolen tries to defend their private moment."
+    },
+    {
+      "$id": "45bad25c-cf72-4285-8070-6293d5a350e4",
+      "text": "Gwendolen announces the engagement, but her mother asserts that only parents may arrange it."
+    },
+    {
+      "$id": "8eb45bd8-f2e2-465d-b135-83b7c643b9ba",
+      "text": "Lady Bracknell sends Gwendolen to the carriage so that she can question Jack alone; the lovers exchange covert kisses."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

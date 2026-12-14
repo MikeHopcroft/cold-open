@@ -1,0 +1,29 @@
+{
+  "$id": "44960dfe-980f-444c-af90-b45eff4c08ac",
+  "title": "III.2 - Explanations and Self-sacrifice",
+  "beats": [
+    {
+      "$id": "53478a30-f7a8-4ad3-b861-14be43a7be53",
+      "text": "Cecily agrees to silence, but Jack and Algernon's whistling quickly provokes the women into questioning them."
+    },
+    {
+      "$id": "69e90a62-2b34-487c-988a-e3af57a7307a",
+      "text": "Algernon explains that he impersonated Ernest to meet Cecily, and Jack endorses Gwendolen's romantic explanation of his fiction."
+    },
+    {
+      "$id": "dd2f24e3-0131-4805-b83a-39d0cbc3150f",
+      "text": "The women accept the style of the explanations despite their doubts about the truth."
+    },
+    {
+      "$id": "2f014d24-1ea8-4264-8ecd-61c5eba8a5f5",
+      "text": "Speaking together, they identify the men's Christian names as the remaining barrier."
+    },
+    {
+      "$id": "633a6923-07c1-42a5-b6ec-a50de0d2f445",
+      "text": "The promised christenings transform deceit into apparent self-sacrifice, and both couples embrace."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

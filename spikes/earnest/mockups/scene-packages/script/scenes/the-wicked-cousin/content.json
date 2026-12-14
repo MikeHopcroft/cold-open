@@ -1,0 +1,29 @@
+{
+  "$id": "0537493f-ad22-4a52-b730-fe1eb7b0418a",
+  "title": "II.4 - The Wicked Cousin",
+  "beats": [
+    {
+      "$id": "23b4681f-c5ec-4397-b2e4-e639332fea51",
+      "text": "Algernon presents himself as cousin Ernest; Cecily challenges his denial of the wickedness that attracted her."
+    },
+    {
+      "$id": "99510d36-3aa7-4ad9-803e-1579293142c5",
+      "text": "Their discussion of Jack's absence reveals that Jack has threatened Ernest with emigration to Australia."
+    },
+    {
+      "$id": "2408bfb8-553c-4d34-a0d6-318bec7a499d",
+      "text": "Algernon turns the prospect of reform into an opportunity to court Cecily."
+    },
+    {
+      "$id": "6677bce5-3826-4385-80f1-c2f353c296b9",
+      "text": "Hunger leads to an invitation indoors, delayed while Cecily cuts him a pink rose."
+    },
+    {
+      "$id": "69fb9c1f-a562-4f90-bf18-afe96e993a28",
+      "text": "Their flirtation grows more direct as Algernon praises Cecily's beauty and welcomes its dangers."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

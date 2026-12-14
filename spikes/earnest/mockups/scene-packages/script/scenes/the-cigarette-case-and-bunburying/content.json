@@ -1,0 +1,33 @@
+{
+  "$id": "7f0e0c9e-eafb-4feb-ab56-037f38041435",
+  "title": "I.2 - The Cigarette Case and Bunburying",
+  "beats": [
+    {
+      "$id": "6b94a063-5c14-41f2-ae4c-20c0cf344b2c",
+      "text": "Jack arrives as Ernest and declares his intention to propose to Gwendolen; Algernon challenges his romantic expectations."
+    },
+    {
+      "$id": "f3f4e71f-a96d-4bab-85b9-e4ce5194e5c7",
+      "text": "Algernon withholds his consent and uses Jack's cigarette case to demand an explanation of Cecily."
+    },
+    {
+      "$id": "e8327db5-5edc-4255-b640-5c13289f0ace",
+      "text": "The inscription exposes Jack's two names, defeating his claim that Cecily is his aunt."
+    },
+    {
+      "$id": "c3d9e79d-9ac0-4e48-a4dd-747da174fe0d",
+      "text": "Jack admits that Cecily is his ward and that his invented brother Ernest lets him escape his duties in the country."
+    },
+    {
+      "$id": "fa4d340a-f101-4290-9229-1fc49bdbb1c0",
+      "text": "Algernon reveals his own fictitious invalid, Bunbury, and welcomes Jack as a fellow Bunburyist."
+    },
+    {
+      "$id": "11674091-c128-4e19-b625-28c6a9188880",
+      "text": "Jack proposes retiring Ernest, while Algernon offers to distract Lady Bracknell in exchange for dinner."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

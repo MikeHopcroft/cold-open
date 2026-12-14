@@ -1,0 +1,25 @@
+{
+  "$id": "0103b853-645d-4f6c-a91c-d4ea3ca02285",
+  "title": "II.9 - The Unwelcome Guest",
+  "beats": [
+    {
+      "$id": "460fa13a-ef8c-415b-9650-da8367ff18c7",
+      "text": "Jack orders Algernon to leave, only to learn from Merriman that his extensive luggage has already been unpacked."
+    },
+    {
+      "$id": "364dc3a2-2fb9-4abb-953e-ff66c6f29e5e",
+      "text": "Jack orders the dog-cart while Algernon claims the privileges of a guest and declares his admiration for Cecily."
+    },
+    {
+      "$id": "b870d7ee-eeb4-4e4b-b3b3-972b2aec4bb1",
+      "text": "Algernon makes Jack's mourning clothes an excuse to remain until Jack changes."
+    },
+    {
+      "$id": "525e4117-c806-4ffa-9746-5dfcea628528",
+      "text": "Jack insists on the four-five train and goes indoors, declaring the Bunburying expedition a failure."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

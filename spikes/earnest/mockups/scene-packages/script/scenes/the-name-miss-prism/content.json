@@ -1,0 +1,25 @@
+{
+  "$id": "98fd23ee-0443-4368-951a-800156235bce",
+  "title": "III.4 - The Name Miss Prism",
+  "beats": [
+    {
+      "$id": "308bf201-9f21-482f-aa23-6c6e83822bc9",
+      "text": "Chasuble arrives ready for the christenings, shocking Lady Bracknell with the prospect of adult baptism."
+    },
+    {
+      "$id": "8edb9c02-2775-47c6-a7c3-c73c98901b85",
+      "text": "Lady Bracknell forbids Algernon's ceremony, and Jack concedes that baptism now seems of little practical use."
+    },
+    {
+      "$id": "ee3caf7d-c219-4322-ae79-459cc1cb8cea",
+      "text": "Chasuble's mention of Miss Prism waiting in the vestry arrests Lady Bracknell's departure."
+    },
+    {
+      "$id": "93212bbb-862d-48fe-8506-e8025a28eb65",
+      "text": "She questions him about the governess and demands to see her just as Miss Prism approaches."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

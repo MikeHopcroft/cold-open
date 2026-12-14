@@ -1,0 +1,25 @@
+{
+  "$id": "c5966bee-d33b-46bc-b33a-86ee4ea899a6",
+  "title": "II.8 - A Forced Reconciliation",
+  "beats": [
+    {
+      "$id": "4cbe7803-34ad-4b39-88b5-b362f764fd7f",
+      "text": "Algernon enters hand in hand with Cecily and greets the furious Jack as Brother John."
+    },
+    {
+      "$id": "49416e85-96be-4ea5-a21a-dda6015d49b2",
+      "text": "He performs repentance while Cecily defends his supposed kindness to the invalid Bunbury."
+    },
+    {
+      "$id": "8a73ef19-e83d-4d37-970a-e836735eb4d2",
+      "text": "Cecily makes her forgiveness conditional on a handshake, forcing Jack to accept Algernon's hand."
+    },
+    {
+      "$id": "473a951a-9b75-47f4-9d46-abac1a66df82",
+      "text": "Chasuble and Cecily celebrate the reconciliation, then leave with Miss Prism so the men can be alone."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

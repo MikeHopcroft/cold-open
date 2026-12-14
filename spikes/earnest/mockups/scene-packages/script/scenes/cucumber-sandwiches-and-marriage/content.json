@@ -1,0 +1,25 @@
+{
+  "$id": "25c96788-3df6-4aa7-a532-ccc5064303e8",
+  "title": "I.1 - Cucumber Sandwiches and Marriage",
+  "beats": [
+    {
+      "$id": "34dadb89-298b-4194-be0d-1cf64b5441e1",
+      "text": "Algernon prizes the expression of his piano playing over accuracy; Lane refuses to judge it."
+    },
+    {
+      "$id": "c53d45e3-6a8f-441d-bfcc-eddcf9f17342",
+      "text": "While preparing for Lady Bracknell's tea, Algernon questions Lane about the champagne consumed at dinner."
+    },
+    {
+      "$id": "530943b6-1b5b-4f36-bc2e-47d647413e21",
+      "text": "Lane's account of his own marriage unsettles Algernon's assumptions about respectability."
+    },
+    {
+      "$id": "08eaedda-07fd-4438-9285-036d5f6df7a2",
+      "text": "Algernon dismisses Lane, then blames the lower orders for failing to provide a moral example."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

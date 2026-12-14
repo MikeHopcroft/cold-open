@@ -1,0 +1,27 @@
+{
+  "$id": "9ff6dd82-316d-4304-af55-1ccc3d539834",
+  "title": "Act III",
+  "scenes": [
+    {
+      "$ref": "../scenes/dignified-silence/content.json"
+    },
+    {
+      "$ref": "../scenes/explanations-and-self-sacrifice/content.json"
+    },
+    {
+      "$ref": "../scenes/fortune-guardianship-and-a-standoff/content.json"
+    },
+    {
+      "$ref": "../scenes/the-name-miss-prism/content.json"
+    },
+    {
+      "$ref": "../scenes/where-is-that-baby/content.json"
+    },
+    {
+      "$ref": "../scenes/trunks-overhead/content.json"
+    },
+    {
+      "$ref": "../scenes/ernest-john-moncrieff/content.json"
+    }
+  ]
+}

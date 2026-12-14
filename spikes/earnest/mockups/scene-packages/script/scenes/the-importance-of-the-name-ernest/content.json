@@ -1,0 +1,29 @@
+{
+  "$id": "444b56fb-ad04-4567-97b7-54bcc5d299c9",
+  "title": "I.4 - The Importance of the Name Ernest",
+  "beats": [
+    {
+      "$id": "b44e568c-88f4-4203-bb6a-6d97c9bcbb10",
+      "text": "Gwendolen cuts through Jack's small talk and encourages him to declare himself."
+    },
+    {
+      "$id": "3329e26a-b7b7-4b59-944a-c5cde06bc204",
+      "text": "She admits her love but explains that the name Ernest is the foundation of her ideal."
+    },
+    {
+      "$id": "3d435f3c-8d6f-4cc2-a363-678187b13c0f",
+      "text": "Jack tests the name Jack and discovers that Gwendolen rejects it, prompting thoughts of a christening."
+    },
+    {
+      "$id": "51093de5-0408-4ac1-b4cf-f2f843219a45",
+      "text": "Gwendolen insists on a formal proposal; Jack kneels, and she accepts."
+    },
+    {
+      "$id": "9724bb23-f42c-4f73-9edd-778627e4d81f",
+      "text": "Their celebration is interrupted by Lady Bracknell's return."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

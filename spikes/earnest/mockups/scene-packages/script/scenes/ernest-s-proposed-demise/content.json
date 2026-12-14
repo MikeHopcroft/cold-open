@@ -1,0 +1,29 @@
+{
+  "$id": "ba7e2c21-ce1b-44ab-8a0c-685ef93b7df5",
+  "title": "I.7 - Ernest's Proposed Demise",
+  "beats": [
+    {
+      "$id": "34d01cc5-68ce-459f-a9fb-b3354d91852a",
+      "text": "Algernon's Wedding March mocks Jack's frustration over Lady Bracknell's refusal."
+    },
+    {
+      "$id": "901b323d-e76a-4fdc-8436-650f81ddf719",
+      "text": "Jack confirms that Gwendolen accepted him but admits he has not told her about his double identity."
+    },
+    {
+      "$id": "294329cb-e6cc-4641-952b-4c8ef980348d",
+      "text": "The men settle on a severe chill in Paris as the cause of the invented Ernest's death."
+    },
+    {
+      "$id": "b83edf66-557f-490e-8076-8687a593c542",
+      "text": "Jack's description of Cecily as pretty and eighteen intensifies Algernon's wish to meet her."
+    },
+    {
+      "$id": "eb0b152b-ad9e-47ff-b9f0-ad5c0d2926ad",
+      "text": "Jack refuses an introduction, and the men drift into an inconclusive argument about their evening's entertainment."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

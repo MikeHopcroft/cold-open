@@ -1,0 +1,25 @@
+{
+  "$id": "5d1b999c-4ecb-4a6b-8649-88a587b8b20f",
+  "title": "II.1 - Lessons, Diaries, and a Lost Novel",
+  "beats": [
+    {
+      "$id": "554dbb32-67dd-4920-9181-0636b3181382",
+      "text": "Miss Prism calls Cecily away from the flowers to her German lesson and praises Jack's sense of duty."
+    },
+    {
+      "$id": "7c4a1411-9489-488e-9454-7f98675439ad",
+      "text": "Cecily counters her guardian's gravity with curiosity about his supposedly wicked brother."
+    },
+    {
+      "$id": "82b32f05-7e82-42c7-bc6a-5311e61bd6d9",
+      "text": "Miss Prism tries to stop Cecily writing in her diary, prompting an argument about memory and fiction."
+    },
+    {
+      "$id": "9c82a267-7cf4-4c6d-9444-b58a74d4da79",
+      "text": "Miss Prism reveals that she wrote and lost a three-volume novel; Chasuble's approach interrupts the lesson."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

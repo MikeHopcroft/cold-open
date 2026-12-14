@@ -1,0 +1,21 @@
+{
+  "$id": "a34f50e0-72d9-4f0e-b5eb-5f2b8126205c",
+  "title": "III.1 - Dignified Silence",
+  "beats": [
+    {
+      "$id": "23bb55a0-6c6f-45dd-8f62-f1355c601795",
+      "text": "At the window, Gwendolen and Cecily try to interpret the men's failure to follow them."
+    },
+    {
+      "$id": "684cbdc7-4ce2-493a-980e-e208030999a8",
+      "text": "Cecily treats their muffin-eating as possible repentance, but their apparent indifference frustrates both women."
+    },
+    {
+      "$id": "e3cc97f2-6c1b-4b9b-8494-bd1d4a1ae36c",
+      "text": "As the men approach, Gwendolen proposes a dignified silence."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "$id": "062de641-c523-497b-bb88-b148ca1a8bf8",
+  "title": "II.12 - Ernest Becomes Uncle Jack",
+  "beats": [
+    {
+      "$id": "58060a99-c155-4e12-9b26-e275c87d8ff8",
+      "text": "Jack arrives, and Gwendolen greets him as Ernest but withholds her kiss until he answers her question."
+    },
+    {
+      "$id": "4223c8aa-760d-4224-aa22-8766e50a1086",
+      "text": "He denies any engagement to Cecily, apparently vindicating Gwendolen."
+    },
+    {
+      "$id": "916a704e-2f24-40cb-90d2-85ea7bdefaa1",
+      "text": "Cecily identifies him as her guardian, John Worthing, exposing his false name to Gwendolen."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

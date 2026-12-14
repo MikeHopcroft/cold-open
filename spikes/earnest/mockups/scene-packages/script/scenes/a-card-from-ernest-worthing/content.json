@@ -1,0 +1,21 @@
+{
+  "$id": "146834c7-9d7d-4e85-9e54-e2756f2c915c",
+  "title": "II.3 - A Card from Ernest Worthing",
+  "beats": [
+    {
+      "$id": "f8f1402d-387d-4e33-8b0a-0353ec77f5e9",
+      "text": "Left alone, Cecily rejects the books that structure her lessons."
+    },
+    {
+      "$id": "e28212ec-a495-4596-a86f-ff00ebbc1b4b",
+      "text": "Merriman announces Ernest Worthing's arrival with luggage, and Cecily identifies him as Jack's brother."
+    },
+    {
+      "$id": "d42b6d95-7cdd-4909-a4d4-322eb2409981",
+      "text": "She arranges a room and a private meeting, anticipating her first encounter with a wicked man."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

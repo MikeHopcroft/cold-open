@@ -1,0 +1,9 @@
+{
+  "$id": "d1034c65-3051-4643-80e8-65d491cba601",
+  "script": {
+    "$ref": "./script/content.json"
+  },
+  "transcript": [],
+  "fragments": [],
+  "annotations": []
+}

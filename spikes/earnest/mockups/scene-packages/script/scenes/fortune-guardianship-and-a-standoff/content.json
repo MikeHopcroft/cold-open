@@ -1,0 +1,37 @@
+{
+  "$id": "1227e487-82d4-44f4-828c-04fbca42f3bd",
+  "title": "III.3 - Fortune, Guardianship, and a Standoff",
+  "beats": [
+    {
+      "$id": "b76d5a44-a191-4e33-ae41-7fb823ac6f3a",
+      "text": "Merriman announces Lady Bracknell, whose arrival interrupts the reconciled couples and renews her ban on Jack and Gwendolen's engagement."
+    },
+    {
+      "$id": "bc00ee90-4018-4126-87f1-19ed54ddfbdf",
+      "text": "Questioned about Bunbury, Algernon improvises his death and struggles to explain how he was exploded."
+    },
+    {
+      "$id": "2eaa2e5b-68e0-4b98-9df6-f0086d71f3ea",
+      "text": "Lady Bracknell investigates Cecily's family and credentials as a prospective wife for Algernon."
+    },
+    {
+      "$id": "d96447f8-0082-4042-98cc-8d051ef95265",
+      "text": "News of Cecily's hundred and thirty thousand pounds wins Lady Bracknell's enthusiastic consent."
+    },
+    {
+      "$id": "201d44cb-0584-49c1-a900-161225d0bf5b",
+      "text": "Jack exercises his guardianship to block the marriage, citing Algernon's deception and conduct as a guest."
+    },
+    {
+      "$id": "f38867ac-8c32-4a0b-9b16-32e5444f93d3",
+      "text": "The provision keeping Cecily under guardianship until thirty-five defeats a quick escape from Jack's authority."
+    },
+    {
+      "$id": "40ab80a0-e139-48e3-9682-f39b10d4c706",
+      "text": "Jack offers consent only in exchange for permission to marry Gwendolen; Lady Bracknell refuses and prepares to leave."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

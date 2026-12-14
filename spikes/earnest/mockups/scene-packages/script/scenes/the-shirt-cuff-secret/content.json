@@ -1,0 +1,21 @@
+{
+  "$id": "408387ae-5f57-4b45-a188-055da7f41874",
+  "title": "I.10 - The Shirt-cuff Secret",
+  "beats": [
+    {
+      "$id": "1a06c980-9f0d-403b-8da5-669a74a3e2d8",
+      "text": "Jack returns praising Gwendolen, but Algernon's laughter unsettles him."
+    },
+    {
+      "$id": "1f4b999d-b167-4aad-b2de-3b438edb996e",
+      "text": "Algernon masks his amusement as concern for Bunbury, and Jack warns that the fiction will cause trouble."
+    },
+    {
+      "$id": "b44ee4a7-2114-4c40-9a75-013d657c505b",
+      "text": "After Jack leaves, Algernon rereads the address on his cuff and smiles as the act ends."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

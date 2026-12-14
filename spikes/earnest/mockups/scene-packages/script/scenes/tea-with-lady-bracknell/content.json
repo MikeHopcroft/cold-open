@@ -1,0 +1,29 @@
+{
+  "$id": "914f8acd-2a2a-4863-b2d8-47f765642fc9",
+  "title": "I.3 - Tea with Lady Bracknell",
+  "beats": [
+    {
+      "$id": "b733a5cc-893b-4dce-b5ea-9c6f9984157d",
+      "text": "Lady Bracknell and Gwendolen arrive; Jack and Gwendolen draw together despite her mother's cold reception of him."
+    },
+    {
+      "$id": "c82c834c-64b7-4f53-95ee-72091f88facb",
+      "text": "Lady Bracknell requests cucumber sandwiches, and Lane protects Algernon with an invented shortage of cucumbers."
+    },
+    {
+      "$id": "ade66839-94d2-4c50-bb02-d270b3a9cbc9",
+      "text": "Algernon invokes Bunbury's illness to escape Lady Bracknell's dinner."
+    },
+    {
+      "$id": "4a573c2f-e31e-42a2-887f-7621b833988f",
+      "text": "Lady Bracknell demands that Bunbury regulate his health around her social calendar."
+    },
+    {
+      "$id": "7dbf62ec-a7c6-43be-83f6-a1494826e57a",
+      "text": "Algernon draws Lady Bracknell into the music-room, leaving Gwendolen behind with Jack."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

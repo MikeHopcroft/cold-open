@@ -1,0 +1,29 @@
+{
+  "$id": "423cd815-084a-43f2-83c2-c29cd726db01",
+  "title": "II.6 - Mourning and a Christening",
+  "beats": [
+    {
+      "$id": "04998046-69b8-47e7-a06d-7c70cefc2c3e",
+      "text": "Jack returns unexpectedly in deep mourning and announces his brother Ernest's death."
+    },
+    {
+      "$id": "bc03a16b-e9cd-43de-8e7f-331bf6bd37ea",
+      "text": "He supplies the story of a severe chill in Paris, receiving sympathy from Chasuble and moral judgment from Miss Prism."
+    },
+    {
+      "$id": "4059da04-2b52-4d79-b0d7-e9e163dd2818",
+      "text": "Chasuble's offer of a memorial allusion in his adaptable sermon reminds Jack of christenings."
+    },
+    {
+      "$id": "ae03641e-049e-446f-9da8-5c80f4beea50",
+      "text": "Jack asks to be christened himself, claiming uncertainty about any earlier baptism."
+    },
+    {
+      "$id": "bd630891-b2a2-4414-83cd-b35afe57c109",
+      "text": "He avoids a ceremony alongside infant twins and secures an appointment for half-past five."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

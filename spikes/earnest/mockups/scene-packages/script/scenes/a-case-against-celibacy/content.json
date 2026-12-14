@@ -1,0 +1,21 @@
+{
+  "$id": "4ed7e886-286f-4bcb-9c8e-faa06a4e309b",
+  "title": "II.5 - A Case against Celibacy",
+  "beats": [
+    {
+      "$id": "290b1532-5868-40e3-9600-a157b7c608d1",
+      "text": "Cecily and Algernon go indoors as Miss Prism and Chasuble return to the garden."
+    },
+    {
+      "$id": "f8e329b7-e194-4b28-9b60-b20acc2e4d6a",
+      "text": "Miss Prism urges Chasuble to marry; he defends celibacy by invoking the Primitive Church."
+    },
+    {
+      "$id": "be90d562-230f-48b1-90e2-66df388477eb",
+      "text": "She recasts unmarried men as public temptations and argues for mature women before they notice Cecily's absence."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

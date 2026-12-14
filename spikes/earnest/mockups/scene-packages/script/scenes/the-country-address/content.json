@@ -1,0 +1,25 @@
+{
+  "$id": "ee436066-1bfc-438f-9d57-39ea2c74cb22",
+  "title": "I.8 - The Country Address",
+  "beats": [
+    {
+      "$id": "ef136b11-40c4-4551-95f6-355450278e36",
+      "text": "Gwendolen returns and orders Algernon to turn away so that she can speak to Jack."
+    },
+    {
+      "$id": "5bbd037d-904d-4508-9e19-f891f9ced932",
+      "text": "She pledges lasting devotion despite her mother's opposition and asks for Jack's country address."
+    },
+    {
+      "$id": "3f542716-1289-45b8-b53b-83dd7326123e",
+      "text": "Algernon secretly records the address on his shirt-cuff and consults the Railway Guide."
+    },
+    {
+      "$id": "679b11ce-d426-417e-b7c6-5710fb78ce9b",
+      "text": "Gwendolen promises to write daily, and Jack escorts her to her carriage."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

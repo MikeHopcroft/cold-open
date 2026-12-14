@@ -1,0 +1,36 @@
+{
+  "$id": "085472e8-67ed-4536-ac3b-0ceccb3a68f0",
+  "title": "Act I",
+  "scenes": [
+    {
+      "$ref": "../scenes/cucumber-sandwiches-and-marriage/content.json"
+    },
+    {
+      "$ref": "../scenes/the-cigarette-case-and-bunburying/content.json"
+    },
+    {
+      "$ref": "../scenes/tea-with-lady-bracknell/content.json"
+    },
+    {
+      "$ref": "../scenes/the-importance-of-the-name-ernest/content.json"
+    },
+    {
+      "$ref": "../scenes/an-engagement-overruled/content.json"
+    },
+    {
+      "$ref": "../scenes/the-hand-bag-interview/content.json"
+    },
+    {
+      "$ref": "../scenes/ernest-s-proposed-demise/content.json"
+    },
+    {
+      "$ref": "../scenes/the-country-address/content.json"
+    },
+    {
+      "$ref": "../scenes/packing-for-bunbury/content.json"
+    },
+    {
+      "$ref": "../scenes/the-shirt-cuff-secret/content.json"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "$id": "6e0e3cc1-cd98-438f-b773-461a07b0fce9",
+  "title": "III.7 - Ernest John Moncrieff",
+  "beats": [
+    {
+      "$id": "fd9ffbe6-c503-49c9-b174-6e543eee3848",
+      "text": "Gwendolen savors the suspense as Jack returns with the black leather hand-bag."
+    },
+    {
+      "$id": "c7cc4b79-4b44-4607-b737-37a81e5d1254",
+      "text": "Miss Prism identifies the bag by its damage, stain, and initials, confirming Jack's connection to the lost baby."
+    },
+    {
+      "$id": "e0935d07-50e2-4b93-b3be-9885f6b5f3cc",
+      "text": "Jack mistakes Miss Prism for his mother; she rejects the claim and directs him to Lady Bracknell."
+    },
+    {
+      "$id": "d880bf30-e6b9-41f7-8f7f-356e02db042b",
+      "text": "Lady Bracknell reveals that Jack is her sister's son and Algernon's elder brother, supplying the family he lacked."
+    },
+    {
+      "$id": "3dd91f9f-b0a3-428f-bf3d-6e9d5c8167d8",
+      "text": "Gwendolen's insistence on the name Ernest sends Jack in search of his father's Christian name."
+    },
+    {
+      "$id": "7565e3e8-d4ec-4948-a339-88efcebf7c4a",
+      "text": "The Army Lists identify the General as Ernest John, establishing that Jack really is Ernest."
+    },
+    {
+      "$id": "cc11094f-e9ff-4a13-949c-477f394cb9a7",
+      "text": "The lovers reconcile, Chasuble and Miss Prism embrace, and Jack closes the play by declaring the importance of being earnest."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

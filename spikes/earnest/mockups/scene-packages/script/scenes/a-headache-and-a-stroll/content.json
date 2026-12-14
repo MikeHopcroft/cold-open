@@ -1,0 +1,21 @@
+{
+  "$id": "9c95ada5-096c-4064-ad9a-000a0fdb70dd",
+  "title": "II.2 - A Headache and a Stroll",
+  "beats": [
+    {
+      "$id": "b9dacd71-778c-48fc-a4d4-126554f90828",
+      "text": "Chasuble arrives, and Cecily invents a headache for Miss Prism to encourage a private walk."
+    },
+    {
+      "$id": "48501b26-007c-45ba-a2cb-07a436b9883b",
+      "text": "Chasuble's compliments to Miss Prism reveal affection that he hurriedly disguises as classical and natural metaphors."
+    },
+    {
+      "$id": "02e00bf5-c15d-4670-90dd-f7961ec6fd2d",
+      "text": "Miss Prism adopts the headache as an excuse to leave with him, assigning Political Economy to Cecily."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

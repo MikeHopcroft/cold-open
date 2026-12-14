@@ -1,0 +1,21 @@
+{
+  "$id": "a000e674-c8d8-4fcd-9d95-7a361214d5a7",
+  "title": "III.6 - Trunks Overhead",
+  "beats": [
+    {
+      "$id": "87ed350d-e95b-4871-81c4-33220b45b538",
+      "text": "Chasuble asks what Jack's departure means, but Lady Bracknell refuses to entertain an extraordinary coincidence."
+    },
+    {
+      "$id": "e7c96c9d-550c-47b7-be81-6cc652c0c444",
+      "text": "The company hears trunks being thrown about upstairs and comments on Jack's agitation."
+    },
+    {
+      "$id": "04246700-1304-4ab1-8d68-ea2e44427ebf",
+      "text": "The noise stops and redoubles, testing Lady Bracknell's patience as she demands a conclusion."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

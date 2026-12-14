@@ -1,0 +1,29 @@
+{
+  "$id": "8bd92a8d-177e-4506-891b-3c984714402c",
+  "title": "II.14 - Recriminations and Muffins",
+  "beats": [
+    {
+      "$id": "8956cc9c-d287-4da5-b47b-a13c1a00fe75",
+      "text": "Jack condemns Algernon's Bunburying, and each man blames the other for deceiving the woman he loves."
+    },
+    {
+      "$id": "dd04daef-fc88-4785-b7a3-931cd2427df6",
+      "text": "Algernon turns to muffins for consolation, provoking Jack into a struggle over food and hospitality."
+    },
+    {
+      "$id": "bd69ae79-1369-4e09-aaf0-252605470bc4",
+      "text": "Algernon reveals his christening appointment, and Jack counters that he has already booked an earlier one under the same name."
+    },
+    {
+      "$id": "e87cfd78-cc0b-475e-8344-ad9ddbeadb2a",
+      "text": "They dispute whose claim to a new baptism is stronger and whether the ceremony might be dangerous."
+    },
+    {
+      "$id": "eed82c2a-de27-4093-b521-527d53bda28d",
+      "text": "Jack repeatedly orders Algernon to leave, but Algernon keeps eating as the act ends."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

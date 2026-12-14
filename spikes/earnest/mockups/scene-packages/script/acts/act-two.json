@@ -1,0 +1,48 @@
+{
+  "$id": "0845329f-c447-4b72-bb94-3ad8d08b0916",
+  "title": "Act II",
+  "scenes": [
+    {
+      "$ref": "../scenes/lessons-diaries-and-a-lost-novel/content.json"
+    },
+    {
+      "$ref": "../scenes/a-headache-and-a-stroll/content.json"
+    },
+    {
+      "$ref": "../scenes/a-card-from-ernest-worthing/content.json"
+    },
+    {
+      "$ref": "../scenes/the-wicked-cousin/content.json"
+    },
+    {
+      "$ref": "../scenes/a-case-against-celibacy/content.json"
+    },
+    {
+      "$ref": "../scenes/mourning-and-a-christening/content.json"
+    },
+    {
+      "$ref": "../scenes/the-brother-in-the-dining-room/content.json"
+    },
+    {
+      "$ref": "../scenes/a-forced-reconciliation/content.json"
+    },
+    {
+      "$ref": "../scenes/the-unwelcome-guest/content.json"
+    },
+    {
+      "$ref": "../scenes/an-engagement-already-written/content.json"
+    },
+    {
+      "$ref": "../scenes/rival-ernests-at-tea/content.json"
+    },
+    {
+      "$ref": "../scenes/ernest-becomes-uncle-jack/content.json"
+    },
+    {
+      "$ref": "../scenes/neither-man-is-ernest/content.json"
+    },
+    {
+      "$ref": "../scenes/recriminations-and-muffins/content.json"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "$id": "fbc91938-cad1-48a3-b97d-2e13e5d570bd",
+  "title": "III.5 - Where Is That Baby?",
+  "beats": [
+    {
+      "$id": "2c013643-d0c8-445e-b753-3a800883ba0f",
+      "text": "Miss Prism enters expecting Chasuble and recoils at Lady Bracknell's accusing stare."
+    },
+    {
+      "$id": "a9cdf565-3d7e-49ba-ad56-6dc0779be643",
+      "text": "Lady Bracknell confronts her about a baby who vanished twenty-eight years earlier, leaving a novel in its perambulator."
+    },
+    {
+      "$id": "f58e02f0-669f-461b-a348-d24f96e7ee87",
+      "text": "Miss Prism confesses that she exchanged the baby and her manuscript, putting the infant in a hand-bag."
+    },
+    {
+      "$id": "3398680a-c533-419d-9735-1c5aabed4275",
+      "text": "Jack presses her until she identifies the cloak-room at Victoria Station on the Brighton line."
+    },
+    {
+      "$id": "edebc8fa-95a0-49dd-ace3-2732392f2bc2",
+      "text": "Recognizing the connection to his own discovery, Jack rushes upstairs while Gwendolen promises to wait."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "$id": "60593061-c845-4402-b5e7-f2be59d7cc2f",
+  "title": "II.7 - The Brother in the Dining-room",
+  "beats": [
+    {
+      "$id": "623ea19f-44bd-49fa-91c5-9c538676dcb9",
+      "text": "Cecily greets Jack and criticizes the mourning clothes that the others regard so solemnly."
+    },
+    {
+      "$id": "079d0692-5584-4461-8041-fa499fca9e8e",
+      "text": "She announces that Ernest is in the dining-room, contradicting Jack's report of his death."
+    },
+    {
+      "$id": "416412ce-32c0-4eb8-ac63-93d24736bfa2",
+      "text": "Jack denies having a brother, but Cecily interprets this as cruelty and runs to fetch the visitor."
+    },
+    {
+      "$id": "a0dff856-e4a9-4fee-ad7c-e5e11cd3d3fa",
+      "text": "Chasuble welcomes the apparent reprieve while Miss Prism and Jack struggle with its implications."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

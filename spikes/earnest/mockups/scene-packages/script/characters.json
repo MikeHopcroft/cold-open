@@ -1,0 +1,47 @@
+[
+  {
+    "$id": "a158b9ce-da1b-490d-8e84-16198b31b5a3",
+    "name": "John Worthing, J.P.",
+    "description": "Known as Jack in the country and Ernest in town; Cecily Cardew's guardian."
+  },
+  {
+    "$id": "39e5a073-e30c-4edf-acc0-fb089ec2005c",
+    "name": "Algernon Moncrieff",
+    "description": "Jack's friend; Gwendolen's cousin and Lady Bracknell's nephew."
+  },
+  {
+    "$id": "53d071bc-8aaf-40b3-8bc2-d0af338990f6",
+    "name": "Rev. Canon Chasuble, D.D.",
+    "description": "Rector of Jack's parish."
+  },
+  {
+    "$id": "7820be36-eb8e-42b5-a6f4-37a04a49bd64",
+    "name": "Merriman",
+    "description": "Butler at the Manor House."
+  },
+  {
+    "$id": "96dcb53b-900a-4257-8010-748e8c6da7a8",
+    "name": "Lane",
+    "description": "Algernon's manservant."
+  },
+  {
+    "$id": "bbb4959a-f3b7-4cb4-8d7d-b8dad3dd1e00",
+    "name": "Lady Bracknell",
+    "description": "Gwendolen's mother and Algernon's aunt."
+  },
+  {
+    "$id": "4128ebdb-1ea1-45e9-9b9f-25ca2375a08e",
+    "name": "Hon. Gwendolen Fairfax",
+    "description": "Lady Bracknell's daughter; in love with Jack, whom she knows as Ernest."
+  },
+  {
+    "$id": "1c6417ad-09d1-4f05-b1c5-ffcf581580f1",
+    "name": "Cecily Cardew",
+    "description": "Jack's eighteen-year-old ward."
+  },
+  {
+    "$id": "e00ffee6-b060-4168-8a92-8662b2490820",
+    "name": "Miss Prism",
+    "description": "Cecily's governess."
+  }
+]

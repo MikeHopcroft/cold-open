@@ -13,6 +13,24 @@ every servant entrance or exit. Each scene's `beats` contains several editorial
 summaries of its dramatic progression, not quotations or additional dialogue.
 Character descriptions are also editorial.
 
+## Alternative file-layout mockups
+
+Two complete, static representations of the same project are available for
+inspection:
+
+- [One structural JSON with external text](./mockups/structural-json/README.md):
+  start at its [project.json](./mockups/structural-json/project.json).
+- [Scene-centered packages](./mockups/scene-packages/README.md):
+  start at its [project.json](./mockups/scene-packages/project.json), or compare
+  the first scene's
+  [metadata](./mockups/scene-packages/script/scenes/cucumber-sandwiches-and-marriage/content.json)
+  and [text](./mockups/scene-packages/script/scenes/cucumber-sandwiches-and-marriage/draft.txt).
+
+Both preserve all content and order, add the same stable identities, and
+keep the non-script arrays empty. They illustrate packaging only; no editing
+or merge spike is implemented, and the original project and types are unchanged.
+Each mockup's README explains its reference syntax and tradeoffs.
+
 ## Text and boundaries
 
 Scene `text` is taken from

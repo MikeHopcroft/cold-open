@@ -1,0 +1,33 @@
+{
+  "$id": "02bab2d5-7492-46f4-8c86-13399579f4de",
+  "title": "II.10 - An Engagement Already Written",
+  "beats": [
+    {
+      "$id": "c78b50b0-23d5-44d3-9dc6-c99fe7c2cb6f",
+      "text": "Algernon privately declares his visit a success because he loves Cecily; her return gives him a chance to stay."
+    },
+    {
+      "$id": "1a2c1df6-117f-4866-9df1-2bcf010709b6",
+      "text": "Cecily delays the dog-cart while Algernon declares his love for her to record in her diary."
+    },
+    {
+      "$id": "11f3be2c-2343-444b-835e-2e7504ee8474",
+      "text": "He dismisses the waiting carriage and proposes, only to learn that Cecily considers them already engaged."
+    },
+    {
+      "$id": "44ed2e22-6610-4fb1-97c2-c1c86effcdb6",
+      "text": "Cecily recounts the imaginary courtship, purchased ring, self-written letters, and temporary breach that preceded their meeting."
+    },
+    {
+      "$id": "e43ab81f-7e94-4f55-8da7-84f623bd932a",
+      "text": "Their actual romance falters when Cecily reveals her devotion to the name Ernest and rejects the alternative Algernon."
+    },
+    {
+      "$id": "cd8832d4-27a0-4ce0-903a-b90d03c5d2de",
+      "text": "Algernon rushes off to arrange a christening, promising a swift return."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

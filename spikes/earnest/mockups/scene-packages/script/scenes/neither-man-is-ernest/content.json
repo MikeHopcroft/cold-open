@@ -1,0 +1,29 @@
+{
+  "$id": "bf89f701-0d63-4e81-b637-a81319e62253",
+  "title": "II.13 - Neither Man Is Ernest",
+  "beats": [
+    {
+      "$id": "eea989b1-52a4-4ebe-b8a6-f83022346e22",
+      "text": "Algernon arrives and denies being engaged to Gwendolen, reassuring Cecily long enough to kiss her."
+    },
+    {
+      "$id": "9c8a3d43-821b-424f-bb8a-0a7266a828f5",
+      "text": "Gwendolen identifies him as Algernon Moncrieff, exposing the second imposture."
+    },
+    {
+      "$id": "f3e899ed-1c51-4792-863a-77c72c6bc01c",
+      "text": "The women abandon their rivalry and unite as fellow victims of deception."
+    },
+    {
+      "$id": "7ec725ee-a159-49c1-a310-0906536b1711",
+      "text": "Asked to produce the real Ernest, Jack admits that he has no brother at all."
+    },
+    {
+      "$id": "d545a4bd-f40e-43ef-865e-ade605f55a29",
+      "text": "Gwendolen and Cecily conclude that neither engagement can stand and retreat into the house."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

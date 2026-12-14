@@ -1,0 +1,33 @@
+{
+  "$id": "4fddc25d-4e46-4142-b250-b2983c0ff443",
+  "title": "II.11 - Rival Ernests at Tea",
+  "beats": [
+    {
+      "$id": "d85dc494-027d-45a3-8125-c57edb3bad7f",
+      "text": "Cecily prepares to record Algernon's proposal, then receives Merriman's announcement of Miss Fairfax."
+    },
+    {
+      "$id": "7addb9bc-3887-41fb-902d-802e5ffb3c06",
+      "text": "Cecily and Gwendolen declare immediate friendship, but Gwendolen grows uneasy on learning that Cecily is Mr. Worthing's ward."
+    },
+    {
+      "$id": "6a7b911d-d03a-4884-be20-c7d02ce1fdc5",
+      "text": "The distinction between Jack and Ernest briefly reassures Gwendolen until Cecily announces her engagement to Ernest."
+    },
+    {
+      "$id": "f67fcd2f-4a4e-413c-8d20-652422c20f54",
+      "text": "Both women produce diaries to defend their rival claims, and polite disagreement becomes open hostility."
+    },
+    {
+      "$id": "ea66bba5-37a3-41c8-b744-bc3e8b4f9128",
+      "text": "The servants' arrival forces the quarrel into barbed small talk over tea."
+    },
+    {
+      "$id": "6fa23dff-1b62-4d3c-9631-7c1938bf57e4",
+      "text": "Cecily deliberately serves sugar and cake against Gwendolen's wishes, provoking a renewed confrontation."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

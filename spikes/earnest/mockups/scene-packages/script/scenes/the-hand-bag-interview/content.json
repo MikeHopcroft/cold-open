@@ -1,0 +1,29 @@
+{
+  "$id": "79322078-8652-4c9d-9674-2ded9678c1d7",
+  "title": "I.6 - The Hand-bag Interview",
+  "beats": [
+    {
+      "$id": "dda0d772-2429-4d86-9ea4-746582520fd7",
+      "text": "Lady Bracknell assesses Jack's eligibility, approving his smoking, age, and professed ignorance."
+    },
+    {
+      "$id": "f0dd5e93-3f52-44cb-a005-758ae0b700f9",
+      "text": "His investment income, property, and politics largely satisfy her social requirements."
+    },
+    {
+      "$id": "21ad1ade-a941-45fe-84a9-f2070faa862d",
+      "text": "Questions about his parents force Jack to reveal that Thomas Cardew found him as an infant in a hand-bag."
+    },
+    {
+      "$id": "c1b99912-10af-4c2c-a75c-6e5890a88bf0",
+      "text": "The discovery's location at Victoria Station turns Lady Bracknell's approval into outrage."
+    },
+    {
+      "$id": "6a226ad7-4a58-4a97-b812-89c991f0f856",
+      "text": "She demands that Jack acquire a parent and leaves after refusing to let Gwendolen marry a man of unknown origin."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}

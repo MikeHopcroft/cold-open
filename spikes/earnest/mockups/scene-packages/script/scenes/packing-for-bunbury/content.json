@@ -1,0 +1,21 @@
+{
+  "$id": "2962678a-c6b8-490d-b8fc-87fd671fbacb",
+  "title": "I.9 - Packing for Bunbury",
+  "beats": [
+    {
+      "$id": "404399fd-8fe8-490a-a16e-6bd8b971fc7a",
+      "text": "Algernon tears up the letters Lane presents, apparently disposing of his bills."
+    },
+    {
+      "$id": "4ec64831-dfbe-4d91-9f16-50771c9e9007",
+      "text": "Over sherry, he announces that he will go Bunburying tomorrow and orders Lane to pack for the trip."
+    },
+    {
+      "$id": "de14194f-261e-4c28-9bc4-c2fb9b9ac3a0",
+      "text": "Lane's pessimistic forecast of the weather meets Algernon's criticism with unruffled service."
+    }
+  ],
+  "text": {
+    "$file": "./draft.txt"
+  }
+}
