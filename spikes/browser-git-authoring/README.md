@@ -4,6 +4,10 @@
 No implementation, dependencies, browser filesystem, runner, or tests have
 been added. These choices are a spike baseline, not an adopted architecture.**
 
+The [progressive exploration plan](plan.md) starts with Node, isomorphic-git,
+and a real temporary filesystem before Azure agent or browser integration.
+It draws on the completed CodeMirror text-editing and annotation exercise.
+
 Explore a creative-authoring SPA in which the author and agent take turns
 editing one browser-local project through a shared structural API. Use
 isomorphic-git for version control and investigate LightningFS for browser
