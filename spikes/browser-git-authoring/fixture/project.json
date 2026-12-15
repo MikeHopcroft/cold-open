@@ -36,7 +36,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text"
+              "$file": "text.txt"
             },
             "title": "I.1 - Cucumber Sandwiches and Marriage"
           },
@@ -76,7 +76,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-2-the-cigarette-case-and-bunburying/text"
+              "$file": "text.txt"
             },
             "title": "I.2 - The Cigarette Case and Bunburying"
           },
@@ -111,7 +111,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-3-tea-with-lady-bracknell/text"
+              "$file": "text.txt"
             },
             "title": "I.3 - Tea with Lady Bracknell"
           },
@@ -146,7 +146,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-4-the-importance-of-the-name-ernest/text"
+              "$file": "text.txt"
             },
             "title": "I.4 - The Importance of the Name Ernest"
           },
@@ -171,7 +171,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-5-an-engagement-overruled/text"
+              "$file": "text.txt"
             },
             "title": "I.5 - An Engagement Overruled"
           },
@@ -206,7 +206,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-6-the-hand-bag-interview/text"
+              "$file": "text.txt"
             },
             "title": "I.6 - The Hand-bag Interview"
           },
@@ -241,7 +241,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-7-ernest-s-proposed-demise/text"
+              "$file": "text.txt"
             },
             "title": "I.7 - Ernest's Proposed Demise"
           },
@@ -271,7 +271,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-8-the-country-address/text"
+              "$file": "text.txt"
             },
             "title": "I.8 - The Country Address"
           },
@@ -296,7 +296,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-9-packing-for-bunbury/text"
+              "$file": "text.txt"
             },
             "title": "I.9 - Packing for Bunbury"
           },
@@ -321,7 +321,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-i/scenes/i-10-the-shirt-cuff-secret/text"
+              "$file": "text.txt"
             },
             "title": "I.10 - The Shirt-cuff Secret"
           }
@@ -358,7 +358,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-1-lessons-diaries-and-a-lost-novel/text"
+              "$file": "text.txt"
             },
             "title": "II.1 - Lessons, Diaries, and a Lost Novel"
           },
@@ -383,7 +383,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-2-a-headache-and-a-stroll/text"
+              "$file": "text.txt"
             },
             "title": "II.2 - A Headache and a Stroll"
           },
@@ -408,7 +408,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-3-a-card-from-ernest-worthing/text"
+              "$file": "text.txt"
             },
             "title": "II.3 - A Card from Ernest Worthing"
           },
@@ -443,7 +443,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-4-the-wicked-cousin/text"
+              "$file": "text.txt"
             },
             "title": "II.4 - The Wicked Cousin"
           },
@@ -468,7 +468,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-5-a-case-against-celibacy/text"
+              "$file": "text.txt"
             },
             "title": "II.5 - A Case against Celibacy"
           },
@@ -503,7 +503,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-6-mourning-and-a-christening/text"
+              "$file": "text.txt"
             },
             "title": "II.6 - Mourning and a Christening"
           },
@@ -533,7 +533,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-7-the-brother-in-the-dining-room/text"
+              "$file": "text.txt"
             },
             "title": "II.7 - The Brother in the Dining-room"
           },
@@ -563,7 +563,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-8-a-forced-reconciliation/text"
+              "$file": "text.txt"
             },
             "title": "II.8 - A Forced Reconciliation"
           },
@@ -593,7 +593,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-9-the-unwelcome-guest/text"
+              "$file": "text.txt"
             },
             "title": "II.9 - The Unwelcome Guest"
           },
@@ -633,7 +633,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-10-an-engagement-already-written/text"
+              "$file": "text.txt"
             },
             "title": "II.10 - An Engagement Already Written"
           },
@@ -673,7 +673,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-11-rival-ernests-at-tea/text"
+              "$file": "text.txt"
             },
             "title": "II.11 - Rival Ernests at Tea"
           },
@@ -698,7 +698,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-12-ernest-becomes-uncle-jack/text"
+              "$file": "text.txt"
             },
             "title": "II.12 - Ernest Becomes Uncle Jack"
           },
@@ -733,7 +733,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-13-neither-man-is-ernest/text"
+              "$file": "text.txt"
             },
             "title": "II.13 - Neither Man Is Ernest"
           },
@@ -768,7 +768,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-ii/scenes/ii-14-recriminations-and-muffins/text"
+              "$file": "text.txt"
             },
             "title": "II.14 - Recriminations and Muffins"
           }
@@ -800,7 +800,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-iii/scenes/iii-1-dignified-silence/text"
+              "$file": "text.txt"
             },
             "title": "III.1 - Dignified Silence"
           },
@@ -835,7 +835,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-iii/scenes/iii-2-explanations-and-self-sacrifice/text"
+              "$file": "text.txt"
             },
             "title": "III.2 - Explanations and Self-sacrifice"
           },
@@ -880,7 +880,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-iii/scenes/iii-3-fortune-guardianship-and-a-standoff/text"
+              "$file": "text.txt"
             },
             "title": "III.3 - Fortune, Guardianship, and a Standoff"
           },
@@ -910,7 +910,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-iii/scenes/iii-4-the-name-miss-prism/text"
+              "$file": "text.txt"
             },
             "title": "III.4 - The Name Miss Prism"
           },
@@ -945,7 +945,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-iii/scenes/iii-5-where-is-that-baby/text"
+              "$file": "text.txt"
             },
             "title": "III.5 - Where Is That Baby?"
           },
@@ -970,7 +970,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-iii/scenes/iii-6-trunks-overhead/text"
+              "$file": "text.txt"
             },
             "title": "III.6 - Trunks Overhead"
           },
@@ -1015,7 +1015,7 @@
               }
             ],
             "text": {
-              "$file": "script/acts/act-iii/scenes/iii-7-ernest-john-moncrieff/text"
+              "$file": "text.txt"
             },
             "title": "III.7 - Ernest John Moncrieff"
           }

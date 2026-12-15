@@ -17,7 +17,7 @@ than a complete authoring platform or general-purpose Git abstraction.
 [canonical fixture](fixture/project.json), and [focused checks](fixture.test.ts).
 The selected representation is ordered arrays with `$id` and `$slug`.
 All 182 existing UUIDs and the original content/order are preserved; structural
-JSON is 54,794 bytes with 31 external scene text files. Three focused checks
+JSON is 53,180 bytes with 31 external scene `text.txt` files. Five focused checks
 and strict TypeScript checking pass. Annotation semantics are specified from
 the prior CodeMirror exercise, not reimplemented. No Git repository, editing
 API, or extra dependencies were introduced.
@@ -34,7 +34,8 @@ Resolve:
 - Ordered collections with unique semantic child names and stable UUIDs.
 - Logical address syntax, slug normalization, reserved names, and collision
   handling. Slugs must not derive their meaning from array position.
-- `$file` base resolution and the physical paths derived from logical paths.
+- `$file` basenames relative to their owning logical object, with field-based
+  `.txt`/`.md` names and physical folders derived from logical paths.
 - Logical annotation references versus any external conversation reference.
 - Explicit slug freshening, independent of ordinary title edits.
 - Annotation targets, source text versions, coordinates, and lifecycle.

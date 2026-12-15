@@ -29,7 +29,7 @@ already determined by their field locations.
       "title": "I.1 - Cucumber Sandwiches and Marriage",
       "beats": [],
       "text": {
-        "$file": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text"
+        "$file": "text.txt"
       }
     }
   ]
@@ -39,7 +39,7 @@ already determined by their field locations.
 The example omits the real scene's beats for brevity; the fixture retains them.
 Character names, titles, and other text fields may be inline strings or text
 file references. The initial fixture externalizes only the 31 scene `text`
-fields. All 137 beats remain inline objects with `$id`, `$slug`, and `text`.
+fields as `text.txt`. All 137 beats remain inline objects with `$id`, `$slug`, and `text`.
 Descriptions, title strings, and beat text are unchanged.
 
 Version 1 keeps `transcript` and `fragments` empty. Their populated schemas,
@@ -64,16 +64,38 @@ script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text
 
 An inline field still has a logical address, but no physical file.
 `{"$file": "..."}` is a text value, not a node, and has exactly that one key.
-Its path is relative to the project root (the directory containing
-`project.json`), uses `/`, and equals that text field's complete logical address.
-The referenced UTF-8 file has no automatically appended extension.
+Its value is a filename relative to the containing logical object, not the
+physical JSON document. The filename must be the owning field name followed
+by `.txt` or `.md`; no directory components or other extensions are allowed.
+For example:
+
+| Logical field address | `$file` | Physical path relative to project root |
+| --- | --- | --- |
+| `script/acts/act-i/scenes/cucumber/text` | `text.txt` | `script/acts/act-i/scenes/cucumber/text.txt` |
+| `script/acts/act-i/scenes/cucumber/notes` | `notes.md` | `script/acts/act-i/scenes/cucumber/notes.md` |
+| `treatment` | `treatment.md` | `treatment.md` |
+| `annotations/check-name/source/text` | `text.txt` | `annotations/check-name/source/text.txt` |
+
+Use `.txt` for plain text and `.md` for Markdown. Markdown is the default for
+newly authored prose, notes, and conversation bodies when Markdown rendering
+is intended. The existing Earnest source remains plain text: renaming its
+files does not convert the play to Markdown. The extension records format;
+hydration returns the exact text rather than rendering or rewriting it.
+
+Logical addresses do not include extensions and remain unchanged when text
+is externalized, inlined, or its format changes. Moving or renaming an ancestor
+relocates the physical files but does not change their `$file` basenames.
 Only one field owns a given external file; file references do not alias text.
+Inline and external fields on the same object cannot share the same field name.
 
 Allow only lowercase ASCII field/address segments and slugs matching
 `[a-z][a-z0-9]*(?:-[a-z0-9]+)*`, with a maximum of 64 characters per segment.
 Reject empty segments, leading/trailing separators, `.`, `..`, backslashes,
 absolute paths, and URL or percent-escape interpretations. This deliberately
 uses a restricted address alphabet rather than adding an escaping convention.
+Physical text filenames append the allowed extension to that valid field
+segment; the dot is not part of a logical address segment. References such
+as `./text.txt`, `../text.txt`, or `other/text.txt` are rejected, not normalized.
 
 Reserve case-insensitive Windows device names (`con`, `prn`, `aux`, `nul`,
 `com0` through `com9`, and `lpt0` through `lpt9`) and the segments `project`
@@ -176,8 +198,9 @@ source: { version, text, from, to }
   concurrency revision. It is not a Git history rewind.
 
 An annotation is itself a named node in the ordered `annotations` array.
-Its `body` and `source.text` can use their own address-derived text files if
-needed. These source records are inline owned data, not separate nodes.
+Its `body` can use `{"$file": "body.md"}` relative to the annotation's logical
+folder, and `source.text` can use `{"$file": "text.txt"}` relative to its
+`source` folder. These source records are inline owned data, not separate nodes.
 Removing resolved/obsolete annotations is allowed; commits retain old versions.
 This stage defines the representation; it adds no new mapping implementation.
 
@@ -197,6 +220,7 @@ node --test spikes\browser-git-authoring\fixture.test.ts
 
 The checks cover the typed shape, complete source reconstruction, unchanged
 UUID ownership, sibling slug uniqueness, canonical serialization, namespace
-integrity, exact owned text files, and LF/Unicode constraints. They do not
+integrity, exact owned text files, relative filename resolution and rejection,
+and LF/Unicode constraints. They do not
 establish runtime validation of arbitrary projects, edit/recovery semantics,
 Git storage performance, or browser behavior.

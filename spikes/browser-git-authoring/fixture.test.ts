@@ -20,6 +20,16 @@ function validSegment(value: unknown): asserts value is string {
     `Invalid logical address segment: ${String(value)}`);
 }
 
+function textFilePath(fieldPath: string, filename: unknown): string {
+  const steps = fieldPath.split('/');
+  steps.forEach(validSegment);
+  const field = steps.pop();
+  assert(field);
+  assert(filename === `${field}.txt` || filename === `${field}.md`,
+    `Expected ${field}.txt or ${field}.md at ${fieldPath}`);
+  return [...steps, filename].join('/');
+}
+
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value === null || typeof value !== 'object') return value;
@@ -75,11 +85,10 @@ async function hydrate(value: unknown, path: string, evidence: Evidence): Promis
   record(value);
   if ('$file' in value) {
     assert.deepEqual(Object.keys(value), ['$file']);
-    assert.equal(value.$file, path, 'Text file must equal its owning field address.');
-    assert(!evidence.textFiles.has(path), 'Text files cannot have multiple owners.');
-    evidence.textFiles.add(path);
-    path.split('/').forEach(validSegment);
-    const file = resolve(root, ...path.split('/'));
+    const textPath = textFilePath(path, value.$file);
+    assert(!evidence.textFiles.has(textPath), 'Text files cannot have multiple owners.');
+    evidence.textFiles.add(textPath);
+    const file = resolve(root, ...textPath.split('/'));
     assert(relative(root, file) && !relative(root, file).startsWith('..'));
     const bytes = await readFile(file);
     const text = bytes.toString('utf8');
@@ -116,6 +125,27 @@ function mockupIdentity(value: unknown, identities: Map<string, string>): void {
     Object.values(value).forEach((child) => mockupIdentity(child, identities));
   }
 }
+
+test('text filenames resolve from their owning logical object, including root and nested fields', () => {
+  const scene = 'script/acts/act-i/scenes/cucumber-sandwiches';
+  assert.equal(textFilePath(`${scene}/text`, 'text.txt'), `${scene}/text.txt`);
+  assert.equal(textFilePath(`${scene}/notes`, 'notes.md'), `${scene}/notes.md`);
+  assert.equal(textFilePath('treatment', 'treatment.md'), 'treatment.md');
+  assert.equal(textFilePath('annotations/check-name/source/text', 'text.txt'),
+    'annotations/check-name/source/text.txt');
+  const moved = 'script/acts/act-ii/scenes/renamed-scene/text';
+  assert.equal(textFilePath(moved, 'text.txt'), 'script/acts/act-ii/scenes/renamed-scene/text.txt');
+});
+
+test('text references reject arbitrary paths, mismatched fields, and unsupported extensions', () => {
+  for (const filename of [
+    'text', 'text.json', 'text.TXT', 'notes.txt', '../text.txt', './text.txt',
+    '/text.txt', 'C:\\text.txt', 'nested/text.txt', 'nested\\text.txt',
+    'script/acts/act-i/text.txt', 'text%2etxt', null,
+  ]) {
+    assert.throws(() => textFilePath('script/acts/act-i/text', filename), /Expected text.txt or text.md/);
+  }
+});
 
 test('canonical fixture is lossless, uniquely addressed, and preserves every existing node identity', async () => {
   const project = await json(join(root, 'project.json'));

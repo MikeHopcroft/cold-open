@@ -23,7 +23,7 @@ Run from the repository root with its existing Node/TypeScript tooling:
 node --test spikes\browser-git-authoring\fixture.test.ts
 ```
 
-Three focused checks pass. The fixture contains 54,794 bytes of structural
+Five focused checks pass. The fixture contains 53,180 bytes of structural
 JSON and 31 scene text files, with 182 preserved node identities, 31 scenes,
 and 137 unchanged beats. All manuscript content and ordering reconstruct
 exactly to the original Earnest project. Source assets and mockups are unchanged,
@@ -92,14 +92,19 @@ Illustrative text reference:
   "$slug": "i-1-cucumber-sandwiches-and-marriage",
   "title": "I.1 - Cucumber Sandwiches and Marriage",
   "text": {
-    "$file": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text"
+    "$file": "text.txt"
   }
 }
 ```
 
 This fragment is illustrative, not a complete schema. The [stage 1 contract](schema.md)
-defines project-root-relative text references and UTF-8/LF encoding. Portable
-serialized paths use `/` regardless of the host operating system.
+defines owning-logical-object-relative filenames and UTF-8/LF encoding.
+The example resolves to
+`script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text.txt`.
+Only field-based `.txt` and `.md` basenames are allowed: plain-text Earnest
+scenes use `text.txt`, while Markdown notes could use `notes.md`. Portable
+logical paths use `/` regardless of the host operating system. Moving an
+ancestor does not require changing descendant `$file` values.
 
 ### References and collection growth
 

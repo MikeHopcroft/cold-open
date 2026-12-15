@@ -7,7 +7,7 @@ export interface NamedNode extends Identity {
 }
 
 export interface FileReference {
-  readonly $file: string;
+  readonly $file: `${string}.txt` | `${string}.md`;
 }
 
 export type TextValue = string | FileReference;
