@@ -1,6 +1,6 @@
 # Progressive exploration plan
 
-**Status: plan only. No spike implementation is authorized by this document.**
+**Status: stage 1 complete. Later stages remain planned and are not implemented.**
 
 Implement the [design](README.md) progressively, starting with a Node CLI and
 the real filesystem. Use isomorphic-git as a library, not the Git executable.
@@ -12,6 +12,15 @@ evidence. Implement only the operations needed by the next scenario, rather
 than a complete authoring platform or general-purpose Git abstraction.
 
 ## 1. Settle the schema and reorganize the Earnest fixture once
+
+**Completed:** [schema contract](schema.md), [TypeScript shapes](schema.ts),
+[canonical fixture](fixture/project.json), and [focused checks](fixture.test.ts).
+The selected representation is ordered arrays with `$id` and `$slug`.
+All 182 existing UUIDs and the original content/order are preserved; structural
+JSON is 54,794 bytes with 31 external scene text files. Three focused checks
+and strict TypeScript checking pass. Annotation semantics are specified from
+the prior CodeMirror exercise, not reimplemented. No Git repository, editing
+API, or extra dependencies were introduced.
 
 Start from the existing
 [structural JSON mockup](../earnest/mockups/structural-json/project.json)

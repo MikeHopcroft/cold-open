@@ -1,12 +1,40 @@
 # Browser-local Git authoring
 
-**Status: planned experiment. This README records the proposed design only.
-No implementation, dependencies, browser filesystem, runner, or tests have
-been added. These choices are a spike baseline, not an adopted architecture.**
+**Status: stage 1 complete: schema, canonical Earnest fixture, and focused
+validation tests. Repository creation, editing APIs, Git integration, browser
+storage, and agent integration are not implemented. These choices are a spike
+baseline, not an adopted architecture.**
 
 The [progressive exploration plan](plan.md) starts with Node, isomorphic-git,
 and a real temporary filesystem before Azure agent or browser integration.
 It draws on the completed CodeMirror text-editing and annotation exercise.
+
+## Stage 1 artifacts and validation
+
+- [Schema contract](schema.md) and [TypeScript shapes](schema.ts).
+- [Canonical project](fixture/project.json): ordered arrays with `$id` and
+  `$slug`, preserving the existing mockup's UUIDs.
+- [Fixture checks](fixture.test.ts): lossless source reconstruction, reference
+  and identity checks, canonical formatting, and TypeScript shape validation.
+
+Run from the repository root with its existing Node/TypeScript tooling:
+
+```powershell
+node --test spikes\browser-git-authoring\fixture.test.ts
+```
+
+Three focused checks pass. The fixture contains 54,794 bytes of structural
+JSON and 31 scene text files, with 182 preserved node identities, 31 scenes,
+and 137 unchanged beats. All manuscript content and ordering reconstruct
+exactly to the original Earnest project. Source assets and mockups are unchanged,
+and no nested Git repository or additional dependencies were created.
+
+The annotation contract draws on the previous CodeMirror experiment; no new
+annotation mapper is implemented or validated here. Populated conversation and
+fragment schemas, external conversation storage, and runtime validation of
+arbitrary edited projects remain deferred.
+
+## Proposed architecture
 
 Explore a creative-authoring SPA in which the author and agent take turns
 editing one browser-local project through a shared structural API. Use
@@ -61,6 +89,7 @@ Illustrative text reference:
 ```json
 {
   "$id": "25c96788-3df6-4aa7-a532-ccc5064303e8",
+  "$slug": "i-1-cucumber-sandwiches-and-marriage",
   "title": "I.1 - Cucumber Sandwiches and Marriage",
   "text": {
     "$file": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text"
@@ -68,10 +97,9 @@ Illustrative text reference:
 }
 ```
 
-This fragment is illustrative, not a complete schema. Define the reference
-base and encoding precisely before implementation. The example uses a
-project-root-relative logical path; portable serialized paths use `/`
-regardless of the host operating system.
+This fragment is illustrative, not a complete schema. The [stage 1 contract](schema.md)
+defines project-root-relative text references and UTF-8/LF encoding. Portable
+serialized paths use `/` regardless of the host operating system.
 
 ### References and collection growth
 
@@ -83,9 +111,11 @@ Two narrower reference uses remain candidates:
 - Annotations may use `$ref` to target nodes or fields, including inline
   content that has no physical file.
 
-Specify external-document references separately from logical node/field
-references; they must not be ambiguous or cause an annotation target to be
-recursively embedded. The exact `$ref` shape is not yet chosen.
+The [stage 1 contract](schema.md#logical-references) defines logical `$ref`
+targets using node identity, path, and an optional text-field name. They do
+not load external documents or recursively embed their targets. External
+conversation references remain deferred; version 1 keeps the conversation
+and fragment arrays empty.
 
 Resolved or obsolete annotations can be removed from the current collection.
 Committed history retains their previous versions; annotations need not
@@ -100,15 +130,14 @@ indices. For example:
 script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text
 ```
 
-List fields contribute named path steps. Children within the same collection
-must have unique names, while their narrative order is recorded explicitly
-in JSON. If a dictionary is used, do not rely solely on JSON object-member
-order; settle the ordered collection representation before implementation.
-Numbers appearing in a title or slug are descriptive, not position keys.
+List fields contribute named path steps. Collections are ordered arrays of
+nodes carrying `$id` and `$slug`; sibling slugs are unique. Array order defines
+narrative order. Numbers appearing in a title or slug are descriptive, not
+position keys.
 
-The API generates initial semantic names from names or titles. It must define
-normalization, reserved names, unnamed-node behavior, case sensitivity, path
-escaping, and portable collision rules. Reject anything that cannot be
+The [schema contract](schema.md#logical-addresses-and-file-references) defines
+slug generation, restricted address segments, reserved names, and collision
+rules. The future API must enforce these and reject anything that cannot be
 converted unambiguously to a logical address. Project paths must not grant
 access to Git internals or escape the project content namespace.
 
@@ -177,12 +206,13 @@ a text range. The path may resolve to inline text rather than a physical
 file. Stable identity allows the same target to be recognized across
 renames, moves, and divergent timelines.
 
-The API updates impacted target paths and ranges during known structural
-and text edits. Specify range units, boundary behavior, and the text revision
-against which a range was recorded. After merges or ambiguous replacements,
-preserve uncertainty explicitly rather than silently attaching to another
-passage. Quote/context anchoring is a candidate recovery aid, not yet a
-settled algorithm.
+The future API updates impacted target paths and ranges during known structural
+and text edits. The [annotation contract](schema.md#annotation-contract) adopts
+LF-normalized text, half-open UTF-16 ranges, retained source evidence, and
+conservative detachment semantics from the CodeMirror exercise. After merges
+or ambiguous replacements, preserve uncertainty explicitly rather than
+silently attaching to another passage. No new mapping algorithm is implemented
+in stage 1.
 
 Historical annotations resolve against the historical project revision.
 Removing an active annotation does not rewrite committed history.
@@ -296,12 +326,12 @@ help explain these cases. No custom semantic diff engine is required initially.
 Any future enhanced view can compare committed snapshots rather than require
 a complete historical operation log.
 
-## Questions for a later implementation spike
+## Questions for later implementation stages
 
 Do not implement these as part of this documentation task.
 
-- Establish exact schemas for named ordered collections, `$file`, logical
-  `$ref`, and the separately stored conversation.
+- Extend the stage 1 schema when populated conversations/fragments and
+  separately stored conversation documents are needed.
 - Verify isomorphic-git/LightningFS recovery, locking, index, and multi-tab
   behavior rather than assume native Git filesystem guarantees.
 - Measure retained storage and processing for repeated small text edits:

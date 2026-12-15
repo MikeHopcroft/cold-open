@@ -1,0 +1,202 @@
+# Canonical fixture format, version 1
+
+**Stage 1 contract for this spike, not the application schema.** The TypeScript
+shapes are in [schema.ts](schema.ts); the complete initial project is
+[fixture/project.json](fixture/project.json). No repository or editing API is
+implemented in this stage.
+
+## Nodes and ordered collections
+
+The root has `$format: "browser-git-authoring/1"` and one inline `script`.
+Every node has an immutable `$id`, serialized as a lowercase, hyphenated UUIDv4.
+Retain the existing mockup identities rather than assigning new ones.
+
+Collections are ordered arrays of nodes, not dictionaries plus order lists.
+Every member has a `$slug` unique within that array. Array order is the sole
+narrative order; neither filenames, UUIDs, nor embedded title numbers define it.
+The root and singular `script` node do not need slugs: their addresses are
+already determined by their field locations.
+
+```json
+{
+  "$id": "085472e8-67ed-4536-ac3b-0ceccb3a68f0",
+  "$slug": "act-i",
+  "title": "Act I",
+  "scenes": [
+    {
+      "$id": "25c96788-3df6-4aa7-a532-ccc5064303e8",
+      "$slug": "i-1-cucumber-sandwiches-and-marriage",
+      "title": "I.1 - Cucumber Sandwiches and Marriage",
+      "beats": [],
+      "text": {
+        "$file": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text"
+      }
+    }
+  ]
+}
+```
+
+The example omits the real scene's beats for brevity; the fixture retains them.
+Character names, titles, and other text fields may be inline strings or text
+file references. The initial fixture externalizes only the 31 scene `text`
+fields. All 137 beats remain inline objects with `$id`, `$slug`, and `text`.
+Descriptions, title strings, and beat text are unchanged.
+
+Version 1 keeps `transcript` and `fragments` empty. Their populated schemas,
+including conversation-file externalization, are deferred until the turn
+scenario needs them. Do not overload the logical `$ref` syntax below to load
+an external JSON document. `annotations` has a defined shape but is empty in
+the initial fixture.
+
+## Logical addresses and file references
+
+The root address is the empty string. A singular object field appends its field
+name; an array appends its field name and the selected child's `$slug`.
+An individual text field appends its field name. For example:
+
+```text
+script
+script/acts/act-i
+script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage
+script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/beats/algernon-prizes-the-expression-of-his-piano-playing
+script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text
+```
+
+An inline field still has a logical address, but no physical file.
+`{"$file": "..."}` is a text value, not a node, and has exactly that one key.
+Its path is relative to the project root (the directory containing
+`project.json`), uses `/`, and equals that text field's complete logical address.
+The referenced UTF-8 file has no automatically appended extension.
+Only one field owns a given external file; file references do not alias text.
+
+Allow only lowercase ASCII field/address segments and slugs matching
+`[a-z][a-z0-9]*(?:-[a-z0-9]+)*`, with a maximum of 64 characters per segment.
+Reject empty segments, leading/trailing separators, `.`, `..`, backslashes,
+absolute paths, and URL or percent-escape interpretations. This deliberately
+uses a restricted address alphabet rather than adding an escaping convention.
+
+Reserve case-insensitive Windows device names (`con`, `prn`, `aux`, `nul`,
+`com0` through `com9`, and `lpt0` through `lpt9`) and the segments `project`
+and `project-json`. The root `project.json`, `.git`, and future service-owned
+metadata are not author-addressable content. Schema metadata keys beginning
+with `$` are not logical address steps.
+
+Reject filesystem namespace collisions as well as duplicate sibling slugs:
+a file cannot also be a directory or an ancestor of another file. Host path
+length limits remain an explicit filesystem-adapter error, not permission to
+silently truncate or relocate files.
+
+### Slug creation and freshening
+
+For initial suggestions, normalize the source title/name/text with Unicode
+NFKD, remove combining marks, lowercase, replace each run outside `a-z0-9`
+with `-`, and trim separators. Take the longest sequence of complete words
+fitting 64 characters; reject a first word that cannot fit. A result that
+does not start with a letter, is reserved, is empty, or collides is an explicit
+error requiring a supplied alternative. Do not append position indexes or
+silently disambiguate.
+
+The one-time fixture conversion uses titles/names for acts, scenes, and
+characters, and the first eight words of each beat for concise beat slugs.
+All initial suggestions satisfy the rules without collision overrides.
+This editorial choice is not a requirement for every future beat.
+
+Persist slugs. Changing text or title does not regenerate them. Explicit
+freshening proposes a new slug using the same rules and plans all affected
+paths/references. Moves and renames preserve UUIDs; copies get new UUIDs.
+Swaps validate the final namespace and may use internal temporary paths.
+No naming, rename, or migration API is implemented in stage 1.
+
+## Logical references
+
+References identify their node independently of its current address. They do
+not externalize, hydrate, or recursively embed that node.
+
+```json
+{
+  "$ref": {
+    "nodeId": "25c96788-3df6-4aa7-a532-ccc5064303e8",
+    "field": "text",
+    "path": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text"
+  }
+}
+```
+
+For a node reference, omit `field` and let `path` address the node. For a text
+reference, `field` names one directly owned text field and `path` includes that
+field. The readable path must agree with the identity and field; it is not an
+alternative target if the UUID lookup fails. A stale combination is an error
+unless it is explicitly retained as detached annotation evidence.
+
+The API will update paths during known moves and renames. Resolve historical
+references in their historical project snapshot, not against today's tree.
+Reference resolution and migration behavior are contracts for later stages.
+
+## Annotation contract
+
+Adapt the proven
+[CodeMirror experiment](../text-editing-annotations/README.md#annotation-policy)
+and [text types](../text-editing-annotations/text.ts), not its Dolt adapter.
+The stored annotation adds node metadata and an explicit text-field target:
+
+```text
+$id, $slug
+target: logical text reference
+body: inline string or external text
+resolved: boolean
+range: { from, to } | null
+touched: boolean
+source: { version, text, from, to }
+```
+
+- Store LF-normalized, well-formed Unicode. Do not trim whitespace or apply
+  Unicode normalization to manuscript text.
+- Ranges are nonempty, half-open UTF-16 code-unit offsets into the normalized
+  text. Reject offsets splitting surrogate pairs; do not treat code units as
+  grapheme clusters.
+- Retain the full normalized source text and original source range. Its
+  `version` is `sha256:` followed by the lowercase SHA-256 hex of its UTF-8
+  bytes, not a commit ID or logical document identity.
+- The source version documents what was seen. Future edit requests must also
+  check the workspace revision to reject stale requests, even if text bytes
+  have since returned to an earlier value.
+- Boundary insertions stay outside; strictly interior insertions join the
+  anchor. Partial replacement clips to surviving original text and sets
+  `touched`. Full replacement of original anchored characters detaches it,
+  even when replacement text is identical.
+- A detached annotation has `range: null` and `touched: true`. It retains the
+  target identity and last known path as evidence; target deletion also
+  detaches. Reusing the old path for a different node must not retarget it.
+- `resolved`, `touched`, text staleness, and attachment are separate facts.
+  Staleness can be derived by comparing source and current text hashes.
+- Known edits use deterministic change mapping. Detached annotations never
+  relocate automatically to another equal phrase. Unknown merge mappings
+  require explicit review or detachment, not guessed attachment.
+- Local undo restores annotation state as well as text, under a fresh
+  concurrency revision. It is not a Git history rewind.
+
+An annotation is itself a named node in the ordered `annotations` array.
+Its `body` and `source.text` can use their own address-derived text files if
+needed. These source records are inline owned data, not separate nodes.
+Removing resolved/obsolete annotations is allowed; commits retain old versions.
+This stage defines the representation; it adds no new mapping implementation.
+
+## Serialization and fixture evidence
+
+Serialize UTF-8 JSON with two-space indentation, LF newlines, and a final
+newline. Write reserved node metadata first (`$format` on the root, `$id`,
+then `$slug` on collection members); sort ordinary object fields
+lexicographically. Do not sort arrays. Text files preserve the original field
+bytes, including whether the field has a final newline.
+
+Run the focused checks from the repository root:
+
+```powershell
+node --test spikes\browser-git-authoring\fixture.test.ts
+```
+
+The checks cover the typed shape, complete source reconstruction, unchanged
+UUID ownership, sibling slug uniqueness, canonical serialization, namespace
+integrity, exact owned text files, and LF/Unicode constraints. They do not
+establish runtime validation of arbitrary projects, edit/recovery semantics,
+Git storage performance, or browser behavior.
