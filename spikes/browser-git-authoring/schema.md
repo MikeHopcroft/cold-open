@@ -1,20 +1,18 @@
-# Canonical fixture format, version 1
+# Canonical fixture format, version 2
 
 **Stage 1 contract for this spike, not the application schema.** The TypeScript
 shapes are in [schema.ts](schema.ts); the complete initial project is
 [fixture/project.json](fixture/project.json). No repository or editing API is
 implemented in this stage.
 
-**Storage layout revised for stage 3:** external text is now stored by owning
-node identity rather than by logical path; see
-[physical storage](#physical-storage-by-identity). The fixture, serializer
-checks, and fixture tests still use the original logical-path layout.
-Migrating them is the first stage 3 task and changes `$format` to
-`browser-git-authoring/2`.
+**Version 2** changes only the physical layout: external text is stored by
+owning node identity rather than by logical path; see
+[physical storage](#physical-storage-by-identity). Content, identities,
+logical addresses, and `$file` values are unchanged from version 1.
 
 ## Nodes and ordered collections
 
-The root has `$format: "browser-git-authoring/1"` and one inline `script`.
+The root has `$format: "browser-git-authoring/2"` and one inline `script`.
 Every node has an immutable `$id`, serialized as a lowercase, hyphenated UUIDv4.
 Retain the existing mockup identities rather than assigning new ones.
 
@@ -49,7 +47,7 @@ file references. The initial fixture externalizes only the 31 scene `text`
 fields as `text.txt`. All 137 beats remain inline objects with `$id`, `$slug`, and `text`.
 Descriptions, title strings, and beat text are unchanged.
 
-Version 1 keeps `transcript` and `fragments` empty. Their populated schemas,
+The fixture keeps `transcript` and `fragments` empty. Their populated schemas,
 including conversation-file externalization, are deferred until the turn
 scenario needs them. Do not overload the logical `$ref` syntax below to load
 an external JSON document. `annotations` has a defined shape but is empty in
@@ -306,9 +304,8 @@ node --test spikes\browser-git-authoring\fixture.test.ts
 
 The checks cover the typed shape, complete source reconstruction, unchanged
 UUID ownership, sibling slug uniqueness, canonical serialization, namespace
-integrity, exact owned text files, relative filename resolution and rejection,
-and LF/Unicode constraints. Until the identity-layout migration, filename
-resolution is checked against the original logical-path layout. They do not
+integrity, exact owned text files, identity-keyed filename resolution and
+rejection, and LF/Unicode constraints. They do not
 establish runtime validation of arbitrary projects, edit/recovery semantics,
 Git storage performance, or browser behavior.
 

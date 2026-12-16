@@ -178,11 +178,10 @@ truncate slugs.
 
 ### Before implementation
 
-1. Migrate the fixture to [identity-keyed storage](schema.md#physical-storage-by-identity):
-   move the 31 scene text files to `files/<shard>/<scene $id>/text.txt`, update the
-   fixture checks' filename resolution, and set `$format` to
-   `browser-git-authoring/2`. Repository creation copies the fixture as is
-   and needs no change.
+1. **Done:** the fixture uses [identity-keyed storage](schema.md#physical-storage-by-identity).
+   The 31 scene text files live at `files/<shard>/<scene $id>/text.txt`, the
+   fixture checks resolve filenames from owner identity, and `$format` is
+   `browser-git-authoring/2`. Repository creation copies the fixture as is.
 2. Implement the write and recovery mechanism, a write-ahead journal, for a
    batch that changes `project.json` and several text files:
    1. Write each new file's content to the Git object store as a blob.

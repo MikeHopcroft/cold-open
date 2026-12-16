@@ -138,6 +138,19 @@ Memory results do not establish disk durability, browser quota handling, or cras
 recovery. Retained disk repositories still require manual removal after process
 exit; cross-session reclamation remains out of scope.
 
+## Stage 3: exploration and editing API (in progress)
+
+The draft [API contract](api.md) and the
+[plan's prerequisites and build order](plan.md#3-implement-a-small-exploration-and-editing-api)
+define this stage.
+
+- **Done:** the fixture uses [identity-keyed storage](schema.md#physical-storage-by-identity)
+  (`$format` `browser-git-authoring/2`). The 31 scene text files moved from
+  logical paths to `files/<shard>/<scene $id>/text.txt`, across 30 shard
+  folders, with content and identities unchanged. Fixture and workspace tests
+  pass.
+- **Next:** the in-memory project model and whole-project validator.
+
 ## Proposed architecture
 
 Explore a creative-authoring SPA in which the author and agent take turns
@@ -224,7 +237,7 @@ Two narrower reference uses remain candidates:
 The [stage 1 contract](schema.md#logical-references) defines logical `$ref`
 targets using node identity, path, and an optional text-field name. They do
 not load external documents or recursively embed their targets. External
-conversation references remain deferred; version 1 keeps the conversation
+conversation references remain deferred; the fixture keeps the conversation
 and fragment arrays empty.
 
 Resolved or obsolete annotations can be removed from the current collection.

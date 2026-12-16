@@ -21,14 +21,15 @@ function validSegment(value: unknown): asserts value is string {
     `Invalid logical address segment: ${String(value)}`);
 }
 
-function textFilePath(fieldPath: string, filename: unknown): string {
+function textFilePath(ownerId: string, fieldPath: string, filename: unknown): string {
+  assert(uuid.test(ownerId), `Invalid owner identity: ${ownerId}`);
   const steps = fieldPath.split('/');
   steps.forEach(validSegment);
   const field = steps.pop();
   assert(field);
   assert(filename === `${field}.txt` || filename === `${field}.md`,
     `Expected ${field}.txt or ${field}.md at ${fieldPath}`);
-  return [...steps, filename].join('/');
+  return ['files', ownerId.slice(0, 2), ownerId, ...steps, filename].join('/');
 }
 
 async function json(file: string): Promise<unknown> {
@@ -54,7 +55,13 @@ interface Evidence {
   readonly textFiles: Set<string>;
 }
 
-async function hydrate(value: unknown, path: string, evidence: Evidence): Promise<unknown> {
+// The nearest enclosing node and the field path relative to it.
+interface Owner {
+  readonly id: string;
+  readonly fieldPath: readonly string[];
+}
+
+async function hydrate(value: unknown, path: string, owner: Owner | null, evidence: Evidence): Promise<unknown> {
   if (typeof value === 'string') {
     assert(!value.includes('\r') && !/[\uD800-\uDFFF]/u.test(value), `Invalid stored text at ${path}`);
     return value;
@@ -68,14 +75,15 @@ async function hydrate(value: unknown, path: string, evidence: Evidence): Promis
       assert(!names.has(child.$slug), `Duplicate sibling slug at ${path}`);
       names.add(child.$slug);
       assert('$id' in child, 'Every collection member must be a named node.');
-      result.push(await hydrate(child, `${path}/${child.$slug}`, evidence));
+      result.push(await hydrate(child, `${path}/${child.$slug}`, null, evidence));
     }
     return result;
   }
   record(value);
   if ('$file' in value) {
     assert.deepEqual(Object.keys(value), ['$file']);
-    const textPath = textFilePath(path, value.$file);
+    assert(owner, `File reference without an owning node at ${path}`);
+    const textPath = textFilePath(owner.id, owner.fieldPath.join('/'), value.$file);
     assert(!evidence.textFiles.has(textPath), 'Text files cannot have multiple owners.');
     evidence.textFiles.add(textPath);
     const file = resolve(root, ...textPath.split('/'));
@@ -96,7 +104,8 @@ async function hydrate(value: unknown, path: string, evidence: Evidence): Promis
       continue;
     }
     validSegment(field);
-    result[field] = await hydrate(child, path ? `${path}/${field}` : field, evidence);
+    result[field] = await hydrate(child, path ? `${path}/${field}` : field,
+      { id: value.$id, fieldPath: [field] }, evidence);
   }
   return result;
 }
@@ -116,33 +125,36 @@ function mockupIdentity(value: unknown, identities: Map<string, string>): void {
   }
 }
 
-test('text filenames resolve from their owning logical object, including root and nested fields', () => {
-  const scene = 'script/acts/act-i/scenes/cucumber-sandwiches';
-  assert.equal(textFilePath(`${scene}/text`, 'text.txt'), `${scene}/text.txt`);
-  assert.equal(textFilePath(`${scene}/notes`, 'notes.md'), `${scene}/notes.md`);
-  assert.equal(textFilePath('treatment', 'treatment.md'), 'treatment.md');
-  assert.equal(textFilePath('annotations/check-name/source/text', 'text.txt'),
-    'annotations/check-name/source/text.txt');
-  const moved = 'script/acts/act-ii/scenes/renamed-scene/text';
-  assert.equal(textFilePath(moved, 'text.txt'), 'script/acts/act-ii/scenes/renamed-scene/text.txt');
+test('text files resolve from their owner identity and field path, not the logical address', () => {
+  const scene = '25c96788-3df6-4aa7-a532-ccc5064303e8';
+  const folder = `files/25/${scene}`;
+  assert.equal(textFilePath(scene, 'text', 'text.txt'), `${folder}/text.txt`);
+  assert.equal(textFilePath(scene, 'notes', 'notes.md'), `${folder}/notes.md`);
+  const annotation = 'c53d45e3-6a8f-441d-bfcc-eddcf9f17342';
+  assert.equal(textFilePath(annotation, 'source/text', 'text.txt'),
+    `files/c5/${annotation}/source/text.txt`);
 });
 
-test('text references reject arbitrary paths, mismatched fields, and unsupported extensions', () => {
+test('text references reject arbitrary paths, mismatched fields, unsupported extensions, and bad owners', () => {
+  const owner = '25c96788-3df6-4aa7-a532-ccc5064303e8';
   for (const filename of [
     'text', 'text.json', 'text.TXT', 'notes.txt', '../text.txt', './text.txt',
     '/text.txt', 'C:\\text.txt', 'nested/text.txt', 'nested\\text.txt',
     'script/acts/act-i/text.txt', 'text%2etxt', null,
   ]) {
-    assert.throws(() => textFilePath('script/acts/act-i/text', filename), /Expected text.txt or text.md/);
+    assert.throws(() => textFilePath(owner, 'text', filename), /Expected text.txt or text.md/);
+  }
+  for (const id of ['', '..', 'not-a-uuid', owner.toUpperCase(), `${owner}/..`]) {
+    assert.throws(() => textFilePath(id, 'text', 'text.txt'), /Invalid owner identity/);
   }
 });
 
 test('canonical fixture is lossless, uniquely addressed, and preserves every existing node identity', async () => {
   const project = await json(join(root, 'project.json'));
   record(project);
-  assert.equal(project.$format, 'browser-git-authoring/1');
+  assert.equal(project.$format, 'browser-git-authoring/2');
   const evidence: Evidence = { identities: new Map(), textFiles: new Set() };
-  const hydrated = await hydrate(project, '', evidence);
+  const hydrated = await hydrate(project, '', null, evidence);
   record(hydrated);
   record(hydrated.script);
   assert(Array.isArray(hydrated.script.acts));

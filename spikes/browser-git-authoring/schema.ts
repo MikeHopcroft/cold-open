@@ -75,7 +75,7 @@ export interface Script extends Identity {
 }
 
 export interface Project extends Identity {
-  readonly $format: 'browser-git-authoring/1';
+  readonly $format: 'browser-git-authoring/2';
   readonly treatment?: TextValue;
   readonly script: Script;
   readonly transcript: readonly never[];
