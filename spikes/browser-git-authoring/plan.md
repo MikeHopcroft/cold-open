@@ -138,25 +138,17 @@ recovery. Those require separate evidence.
 ## 3. Implement a small exploration and editing API
 
 Keep the project core independent of the CLI presentation. Both scripted
-consumers and the eventual Azure tools call the same API.
+consumers and the eventual Azure tools call the same API. The
+[API contract](api.md) defines the tools, addresses, revision tokens,
+truncation, errors, and worked examples:
 
-### Logical project surface
-
-- `ls`/`tree` analogues: named children, narrative order, types, and bounded
-  outlines.
-- `cat` analogue: read fields and resolve external text.
-- `grep` analogue: literal search scoped to a logical subtree, with explicit
-  result coverage and revision-bound matches.
-- Edit operations: range changes, expected-text replacement, new text/node
-  creation, ordered insertion/reordering, key/slug rename, and structural move.
-- Annotation creation/removal and mapped updates through accepted changes.
-- Inline/external text migration when needed by a scenario.
-
-### Repository surface
-
-- Status and staging/checkpoint operations.
-- Commits, history, explicit revision reads, and endpoint comparisons.
-- Branch creation/switching and merges when the scripted scenario reaches them.
+- Structure: `outline`, `read`, `search`, and `describe`.
+- Changes: `changes`, `status`, and `history`, comparing Git snapshots by
+  `$id` so moves and renames are reported as such.
+- Edits: atomic `edit` batches of quoted-text and structural operations,
+  annotation creation/removal with mapped updates, and `commit`.
+- Branches, merges, and inline/external text migration only when the scripted
+  scenario reaches them.
 
 Do not promise a literal reflog API or native Git feature parity. Verify library
 support for any reflog/recovery requirement separately. Diff presentation may
@@ -219,9 +211,10 @@ The CLI should print:
 - Explicit errors for intentionally rejected operations.
 
 Inspect whether these are understandable without repeatedly dereferencing UUIDs.
-Accept rename-as-delete/add output when the comparison cannot identify a
-rename; retain identities and conversational context. Use Git snapshots as
-the historical authority, not a second operation-derived diff system.
+Logical change summaries match nodes by `$id`, so they report moves and renames
+directly; raw file comparisons may still show rename-as-delete/add. Retain
+identities and conversational context. Use Git snapshots as the historical
+authority, not a second operation-derived diff system.
 
 Measure structural JSON size, edit/read latency, and retained storage growth
 under repeated small text edits. Distinguish processing cost from disk growth

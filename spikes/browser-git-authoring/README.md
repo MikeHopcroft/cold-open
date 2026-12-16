@@ -8,6 +8,7 @@ a spike baseline, not an adopted architecture.**
 The [progressive exploration plan](plan.md) starts with Node, isomorphic-git,
 and a real temporary filesystem before Azure agent or browser integration.
 It draws on the completed CodeMirror text-editing and annotation exercise.
+The draft [exploration and editing API](api.md) defines the stage 3 tools.
 
 ## Stage 1 artifacts and validation
 
