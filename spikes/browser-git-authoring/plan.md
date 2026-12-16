@@ -153,9 +153,10 @@ truncation, errors, and worked examples:
   scenario reaches them.
 
 Do not promise a literal reflog API or native Git feature parity. Verify library
-support for any reflog/recovery requirement separately. Diff presentation may
-need an existing text-diff formatter over Git tree/blob comparisons; do not
-reconstruct user-facing history from a collapsed API operation log.
+support for any reflog/recovery requirement separately. Text diffs use
+`@codemirror/merge` over Git tree/blob comparisons, as described in the
+[API contract](api.md#changes); do not reconstruct user-facing history from a
+collapsed API operation log.
 
 Use one owner and serialized mutations. Each operation checks stale state,
 plans its complete final namespace, validates before writing, updates affected

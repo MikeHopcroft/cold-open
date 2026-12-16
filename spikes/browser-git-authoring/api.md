@@ -240,8 +240,16 @@ snapshots remain the authority; no operation log is involved.
 | `reordered` | Collection address and new position |
 | `slugChanged` | `from` and `to` addresses |
 | `fieldChanged` | Value or single-line text field `address`, `from`, `to` |
-| `textEdited` | Text field `address` and a unified `diff` with two context lines |
+| `textEdited` | Text field `address`, a unified `diff` with two context lines, and `words` |
 | `annotation` | `effect`: `remapped`, `touched`, or `detached` |
+
+Text changes are computed with `@codemirror/merge`, added as a dependency when
+`changes` is implemented. Its `diff` returns changed ranges in the same
+half-open UTF-16 offsets as the annotation model. The API formats line hunks
+from those ranges, and its word-aligned `presentableDiff` supplies `words`:
+a `{before, removed, added, after}` excerpt for each change. In prose, a
+one-word change then does not require comparing whole paragraph lines.
+Diffs are only for presentation and are never used to remap annotations.
 
 ### `status`
 
@@ -278,9 +286,14 @@ A batch can be planned entirely from one read:
   or field resolves to the node at that address in the batch's base revision,
   even if an earlier operation in the batch moved or renamed it. Earlier
   operations never change what later addresses mean.
-- **New nodes use batch labels.** `insert` can assign a `label`, written
-  `@name`; later operations address the new node as `@name` or `@name/beats`.
-  `@` is outside the address alphabet, so labels cannot collide with addresses.
+- **New nodes use batch labels.** `insert` can assign a `label`, which the
+  caller writes with a leading `@` everywhere, for example `label: '@dinner'`.
+  Later operations address the new node as `@dinner` or `@dinner/beats`.
+  Labels are part of the caller's syntax, not an internal detail, because base
+  addresses cannot name nodes that did not exist yet. `@` is outside the
+  address alphabet, so labels cannot collide with addresses. A label without
+  `@` is rejected with `invalid_argument`. Labels exist only within their
+  batch; results report new nodes by address and `$id`.
 - **Operations apply in order.** Positions are evaluated when each operation
   applies: `after` names a sibling by its base address or label, `atStart`
   places first, and the default appends at the end. Moving runs in order
@@ -328,9 +341,13 @@ The result reports the resolved `range` and line span. Annotations are
 resolved with `setField` on `annotations/<slug>/resolved` and removed with
 `remove`; an address that is not an annotation is rejected with `wrong_kind`.
 
-Offset-based range edits are reserved for the browser editor, which already
-tracks positions; they use the shared text-change model from the
-[CodeMirror exercise](../text-editing-annotations/README.md).
+Every operation that changes text maps the affected annotations itself, through
+that operation's own change set, using the
+[annotation contract](schema.md#annotation-contract) and the shared
+text-change model from the
+[CodeMirror exercise](../text-editing-annotations/README.md). Results report
+each annotation that was remapped, touched, or detached. Offset-based range
+edits are reserved for the browser editor, which already tracks positions.
 
 ### `commit`
 
@@ -344,6 +361,9 @@ physical `changedFiles` count.
 ### Deferred
 
 `branch`, `switch`, and `merge` are added when the scenario reaches them.
+isomorphic-git merges path by path, without rename detection, so a move on one
+branch and a text edit on the other conflict while text is stored by logical
+path. Its `mergeDriver` option may allow a JSON-aware merge of `project.json`.
 Inline/external text migration and type-guide editing are added only when a
 scenario needs them.
 
@@ -460,7 +480,8 @@ await project.edit({
   "changes": [
     { "kind": "textEdited", "$id": "25c96788…",
       "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
-      "diff": "@@ -10,5 +10,5 @@\n \n LANE.\n-I didn’t think it polite to listen, sir.\n+I didn’t think it proper to listen, sir.\n \n ALGERNON." },
+      "diff": "@@ -10,5 +10,5 @@\n \n LANE.\n-I didn’t think it polite to listen, sir.\n+I didn’t think it proper to listen, sir.\n \n ALGERNON.",
+      "words": [{ "before": "I didn’t think it ", "removed": "polite", "added": "proper", "after": " to listen, sir." }] },
     { "kind": "fieldChanged", "$id": "25c96788…",
       "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/title",
       "from": "I.1 - Cucumber Sandwiches and Marriage", "to": "I.1 - Cucumber Sandwiches" }
@@ -557,11 +578,8 @@ an added scene, with every moved node keeping its `$id`.
 - Default line limit for `read`, default `limit` for list results, and cursor
   eviction policy.
 - Whether `search` needs case-insensitive or whole-word options.
-- Word-level diffs for prose, for example with `@codemirror/merge`'s
-  word-aligned `presentableDiff`, which uses the same UTF-16 range model as the
-  annotation work.
 - How type guides are stored and edited, including an explicit field-order
   list that survives alphabetical serialization.
-- Whether text files should be stored by `$id` rather than by logical path,
-  trading readable Git CLI output for simpler moves and renames; this would
-  reverse a [schema decision](schema.md#path-length-limits-for-the-api).
+- Whether text files should be stored by `$id` rather than by logical path.
+  This would reverse a [schema decision](schema.md#path-length-limits-for-the-api)
+  but would not change this API, which never exposes physical paths.
