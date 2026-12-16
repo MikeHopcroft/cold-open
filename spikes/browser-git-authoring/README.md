@@ -12,6 +12,7 @@ It draws on the completed CodeMirror text-editing and annotation exercise.
 ## Stage 1 artifacts and validation
 
 - [Schema contract](schema.md) and [TypeScript shapes](schema.ts).
+- [Canonical serializer](serialize.ts), including compact file references.
 - [Canonical project](fixture/project.json): ordered arrays with `$id` and
   `$slug`, preserving the existing mockup's UUIDs.
 - [Fixture checks](fixture.test.ts): lossless source reconstruction, reference
@@ -23,7 +24,7 @@ Run from the repository root with its existing Node/TypeScript tooling:
 node --test spikes\browser-git-authoring\fixture.test.ts
 ```
 
-Five focused checks pass. The fixture contains 53,180 bytes of structural
+Six focused checks pass. The fixture contains 52,374 bytes of structural
 JSON and 31 scene text files, with 182 preserved node identities, 31 scenes,
 and 137 unchanged beats. All manuscript content and ordering reconstruct
 exactly to the original Earnest project. Source assets and mockups are unchanged,

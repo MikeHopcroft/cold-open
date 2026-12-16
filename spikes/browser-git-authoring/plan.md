@@ -17,7 +17,7 @@ than a complete authoring platform or general-purpose Git abstraction.
 [canonical fixture](fixture/project.json), and [focused checks](fixture.test.ts).
 The selected representation is ordered arrays with `$id` and `$slug`.
 All 182 existing UUIDs and the original content/order are preserved; structural
-JSON is 53,180 bytes with 31 external scene `text.txt` files. Five focused checks
+JSON is 52,374 bytes with 31 external scene `text.txt` files. Six focused checks
 and strict TypeScript checking pass. Annotation semantics are specified from
 the prior CodeMirror exercise, not reimplemented. No Git repository, editing
 API, or extra dependencies were introduced.
@@ -34,6 +34,10 @@ Resolve:
 - Ordered collections with unique semantic child names and stable UUIDs.
 - Logical address syntax, slug normalization, reserved names, and collision
   handling. Slugs must not derive their meaning from array position.
+- Retain slug-path equivalence, with 64-character segments, a 240-character
+  total project-relative address/path budget, and separate host-specific
+  absolute-path checks. The [schema contract](schema.md#path-length-limits-for-the-api)
+  defines counting, preflight, and rejection requirements for the later API.
 - `$file` basenames relative to their owning logical object, with field-based
   `.txt`/`.md` names and physical folders derived from logical paths.
 - Logical annotation references versus any external conversation reference.
@@ -152,6 +156,10 @@ plans its complete final namespace, validates before writing, updates affected
 files/references/annotations, and establishes a successful recovery checkpoint.
 Swaps and case-only renames require safe intermediate paths and final-state
 collision checks.
+Enforce the schema's per-segment and total relative-path limits and preflight
+host-specific absolute/component limits for every affected descendant and
+temporary rename path before writing. Errors identify the offending path and
+limit; never silently truncate slugs or switch to UUID-backed storage.
 
 **Acceptance:** Focused tests establish successful operations and explicit
 rejection of stale edits, ambiguous replacements, collisions, invalid paths,

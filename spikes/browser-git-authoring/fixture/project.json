@@ -35,9 +35,7 @@
                 "text": "Algernon dismisses Lane, then blames the lower orders for failing to provide a moral example."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.1 - Cucumber Sandwiches and Marriage"
           },
           {
@@ -75,9 +73,7 @@
                 "text": "Jack proposes retiring Ernest, while Algernon offers to distract Lady Bracknell in exchange for dinner."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.2 - The Cigarette Case and Bunburying"
           },
           {
@@ -110,9 +106,7 @@
                 "text": "Algernon draws Lady Bracknell into the music-room, leaving Gwendolen behind with Jack."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.3 - Tea with Lady Bracknell"
           },
           {
@@ -145,9 +139,7 @@
                 "text": "Their celebration is interrupted by Lady Bracknell's return."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.4 - The Importance of the Name Ernest"
           },
           {
@@ -170,9 +162,7 @@
                 "text": "Lady Bracknell sends Gwendolen to the carriage so that she can question Jack alone; the lovers exchange covert kisses."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.5 - An Engagement Overruled"
           },
           {
@@ -205,9 +195,7 @@
                 "text": "She demands that Jack acquire a parent and leaves after refusing to let Gwendolen marry a man of unknown origin."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.6 - The Hand-bag Interview"
           },
           {
@@ -240,9 +228,7 @@
                 "text": "Jack refuses an introduction, and the men drift into an inconclusive argument about their evening's entertainment."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.7 - Ernest's Proposed Demise"
           },
           {
@@ -270,9 +256,7 @@
                 "text": "Gwendolen promises to write daily, and Jack escorts her to her carriage."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.8 - The Country Address"
           },
           {
@@ -295,9 +279,7 @@
                 "text": "Lane's pessimistic forecast of the weather meets Algernon's criticism with unruffled service."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.9 - Packing for Bunbury"
           },
           {
@@ -320,9 +302,7 @@
                 "text": "After Jack leaves, Algernon rereads the address on his cuff and smiles as the act ends."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "I.10 - The Shirt-cuff Secret"
           }
         ],
@@ -357,9 +337,7 @@
                 "text": "Miss Prism reveals that she wrote and lost a three-volume novel; Chasuble's approach interrupts the lesson."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.1 - Lessons, Diaries, and a Lost Novel"
           },
           {
@@ -382,9 +360,7 @@
                 "text": "Miss Prism adopts the headache as an excuse to leave with him, assigning Political Economy to Cecily."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.2 - A Headache and a Stroll"
           },
           {
@@ -407,9 +383,7 @@
                 "text": "She arranges a room and a private meeting, anticipating her first encounter with a wicked man."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.3 - A Card from Ernest Worthing"
           },
           {
@@ -442,9 +416,7 @@
                 "text": "Their flirtation grows more direct as Algernon praises Cecily's beauty and welcomes its dangers."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.4 - The Wicked Cousin"
           },
           {
@@ -467,9 +439,7 @@
                 "text": "She recasts unmarried men as public temptations and argues for mature women before they notice Cecily's absence."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.5 - A Case against Celibacy"
           },
           {
@@ -502,9 +472,7 @@
                 "text": "He avoids a ceremony alongside infant twins and secures an appointment for half-past five."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.6 - Mourning and a Christening"
           },
           {
@@ -532,9 +500,7 @@
                 "text": "Chasuble welcomes the apparent reprieve while Miss Prism and Jack struggle with its implications."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.7 - The Brother in the Dining-room"
           },
           {
@@ -562,9 +528,7 @@
                 "text": "Chasuble and Cecily celebrate the reconciliation, then leave with Miss Prism so the men can be alone."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.8 - A Forced Reconciliation"
           },
           {
@@ -592,9 +556,7 @@
                 "text": "Jack insists on the four-five train and goes indoors, declaring the Bunburying expedition a failure."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.9 - The Unwelcome Guest"
           },
           {
@@ -632,9 +594,7 @@
                 "text": "Algernon rushes off to arrange a christening, promising a swift return."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.10 - An Engagement Already Written"
           },
           {
@@ -672,9 +632,7 @@
                 "text": "Cecily deliberately serves sugar and cake against Gwendolen's wishes, provoking a renewed confrontation."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.11 - Rival Ernests at Tea"
           },
           {
@@ -697,9 +655,7 @@
                 "text": "Cecily identifies him as her guardian, John Worthing, exposing his false name to Gwendolen."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.12 - Ernest Becomes Uncle Jack"
           },
           {
@@ -732,9 +688,7 @@
                 "text": "Gwendolen and Cecily conclude that neither engagement can stand and retreat into the house."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.13 - Neither Man Is Ernest"
           },
           {
@@ -767,9 +721,7 @@
                 "text": "Jack repeatedly orders Algernon to leave, but Algernon keeps eating as the act ends."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "II.14 - Recriminations and Muffins"
           }
         ],
@@ -799,9 +751,7 @@
                 "text": "As the men approach, Gwendolen proposes a dignified silence."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "III.1 - Dignified Silence"
           },
           {
@@ -834,9 +784,7 @@
                 "text": "The promised christenings transform deceit into apparent self-sacrifice, and both couples embrace."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "III.2 - Explanations and Self-sacrifice"
           },
           {
@@ -879,9 +827,7 @@
                 "text": "Jack offers consent only in exchange for permission to marry Gwendolen; Lady Bracknell refuses and prepares to leave."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "III.3 - Fortune, Guardianship, and a Standoff"
           },
           {
@@ -909,9 +855,7 @@
                 "text": "She questions him about the governess and demands to see her just as Miss Prism approaches."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "III.4 - The Name Miss Prism"
           },
           {
@@ -944,9 +888,7 @@
                 "text": "Recognizing the connection to his own discovery, Jack rushes upstairs while Gwendolen promises to wait."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "III.5 - Where Is That Baby?"
           },
           {
@@ -969,9 +911,7 @@
                 "text": "The noise stops and redoubles, testing Lady Bracknell's patience as she demands a conclusion."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "III.6 - Trunks Overhead"
           },
           {
@@ -1014,9 +954,7 @@
                 "text": "The lovers reconcile, Chasuble and Miss Prism embrace, and Jack closes the play by declaring the importance of being earnest."
               }
             ],
-            "text": {
-              "$file": "text.txt"
-            },
+            "text": { "$file": "text.txt" },
             "title": "III.7 - Ernest John Moncrieff"
           }
         ],

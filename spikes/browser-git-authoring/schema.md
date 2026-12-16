@@ -104,9 +104,33 @@ metadata are not author-addressable content. Schema metadata keys beginning
 with `$` are not logical address steps.
 
 Reject filesystem namespace collisions as well as duplicate sibling slugs:
-a file cannot also be a directory or an ancestor of another file. Host path
-length limits remain an explicit filesystem-adapter error, not permission to
-silently truncate or relocate files.
+a file cannot also be a directory or an ancestor of another file.
+
+### Path-length limits for the API
+
+Retain slug-path equivalence; do not introduce UUID-backed physical storage.
+The later editing API must enforce these limits before writing:
+
+- Each logical field/address segment or slug is at most 64 ASCII characters.
+  A physical filename may append `.txt` or `.md` to its valid field segment.
+- Each complete project-relative logical address and physical file/directory
+  path is at most 240 characters. Count all field names, slugs, separators,
+  and, for physical files, the extension. Do not count a leading separator
+  or terminating null; neither is part of the stored relative path.
+- Separately validate the resolved absolute paths against the filesystem
+  adapter's host/API limits, including component limits. A 240-character
+  relative path does not guarantee compatibility with legacy Windows tooling
+  or an arbitrarily long workspace root. Workspace-root Unicode may also
+  require byte or UTF-16-unit counting appropriate to the host.
+- Creation, moves, slug freshening, and inline-to-file migration must preflight
+  every affected descendant's final path. Renames must also preflight their
+  internal temporary paths against host limits before any write.
+- Reject over-limit operations with the offending path, measured length,
+  applicable limit, and guidance to shorten a slug or workspace root.
+  Do not silently truncate, relocate files, or change identity.
+
+These are API requirements for stage 3, not an implemented general validator.
+Filesystem failures must still surface explicitly even after preflight.
 
 ### Slug creation and freshening
 
@@ -212,6 +236,13 @@ then `$slug` on collection members); sort ordinary object fields
 lexicographically. Do not sort arrays. Text files preserve the original field
 bytes, including whether the field has a final newline.
 
+Use [serialize.ts](serialize.ts) for canonical project JSON. It applies the
+ordering above and standard `JSON.stringify` escaping/indentation, then collapses
+only single-property file-reference objects with valid field-based filenames
+to `{ "$file": "text.txt" }` (or `.md`). The pass matches actual multiline JSON
+objects, not escaped string contents. Other objects remain multiline.
+Schema-aware ordinary-field ordering is not adopted in this stage.
+
 Run the focused checks from the repository root:
 
 ```powershell
@@ -224,3 +255,41 @@ integrity, exact owned text files, relative filename resolution and rejection,
 and LF/Unicode constraints. They do not
 establish runtime validation of arbitrary projects, edit/recovery semantics,
 Git storage performance, or browser behavior.
+
+### Option to consider: schema-aware field ordering
+
+**Not adopted or implemented.** The current serializer keeps node metadata
+first and sorts ordinary fields lexicographically. An alternative is to keep
+metadata first but order ordinary fields explicitly for each schema type:
+
+| Type | Candidate ordinary-field order |
+| --- | --- |
+| Project | `treatment`, `script`, `transcript`, `fragments`, `annotations` |
+| Script | `title`, `subtitle`, `author`, `characters`, `acts` |
+| Act | `title`, `scenes` |
+| Scene | `title`, `text`, `beats` |
+| Beat | `text` |
+| Character | `name`, `description` |
+
+The rationale is to introduce a node before presenting its children. With
+alphabetical ordering, a scene's `beats` precede its `title`, and a script's
+`acts` precede its identifying fields. Putting titles/names and descriptive
+content first would make manual inspection and bounded agent excerpts easier
+to follow without loading the complete subtree. The result would still be
+deterministic; deterministic ordering does not require alphabetical ordering.
+
+If adopted, the serializer would traverse using schema context: `script` is a
+Script, its `acts` contain Acts, and their `scenes` contain Scenes. It would
+not infer types from coincidentally present field names. Missing optional
+fields would be omitted, and any additional schema-permitted fields without
+an explicit position would follow alphabetically. This fallback would not
+permit otherwise invalid fields. Annotation and owned-record field orders
+would also need explicit decisions.
+
+Array order, identities, logical addresses, text content, and compact `$file`
+formatting would remain unchanged. JSON object order would be a serialization
+convention, not application semantics. The tradeoffs are maintaining ordering
+rules as the schema evolves and a one-time field-reordering diff in existing
+files. Adoption should update canonical-format tests with representative
+nested nodes and optional fields; no fixture reordering is needed merely to
+record this option.

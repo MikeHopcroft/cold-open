@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { serializeProject } from './serialize.ts';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const root = join(directory, 'fixture');
@@ -28,17 +29,6 @@ function textFilePath(fieldPath: string, filename: unknown): string {
   assert(filename === `${field}.txt` || filename === `${field}.md`,
     `Expected ${field}.txt or ${field}.md at ${fieldPath}`);
   return [...steps, filename].join('/');
-}
-
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value === null || typeof value !== 'object') return value;
-  const entries = Object.entries(value);
-  const metadata = ['$format', '$id', '$slug'];
-  return Object.fromEntries([
-    ...metadata.flatMap((key) => entries.filter(([name]) => name === key)),
-    ...entries.filter(([key]) => !metadata.includes(key)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0),
-  ].map(([key, child]) => [key, canonical(child)]));
 }
 
 async function json(file: string): Promise<unknown> {
@@ -185,8 +175,22 @@ test('structural JSON has deterministic formatting without reordering narrative 
   const file = join(root, 'project.json');
   const bytes = await readFile(file, 'utf8');
   const project = await json(file);
-  assert.equal(bytes, JSON.stringify(canonical(project), null, 2) + '\n');
-  assert.deepEqual(canonical(canonical(project)), canonical(project));
+  assert.equal(bytes, serializeProject(project));
+  assert.equal(serializeProject(JSON.parse(serializeProject(project))), bytes);
+});
+
+test('compact file references preserve text escaping and leave other objects multiline', () => {
+  const value = {
+    text: { $file: 'text.txt' },
+    notes: { $file: 'notes.md' },
+    other: { $file: 'text.txt', extra: true },
+    literal: '{\n  "$file": "text.txt"\n}\n"quoted"\\path',
+  };
+  const serialized = serializeProject(value);
+  assert.deepEqual(JSON.parse(serialized), value);
+  assert(serialized.includes('"text": { "$file": "text.txt" }'));
+  assert(serialized.includes('"notes": { "$file": "notes.md" }'));
+  assert(serialized.includes('"other": {\n    "$file": "text.txt",\n    "extra": true\n  }'));
 });
 
 test('fixture TypeScript shape and source text remain aligned', async () => {
