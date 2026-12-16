@@ -88,19 +88,3 @@ test('cleanup preflight rejects an unexpected directory link and preserves its t
   await cleanupWorkspace(first.workspace);
   await cleanupWorkspace(second.workspace);
 });
-
-test('cleanup refuses a replaced allocation directory even when its marker is copied', async (t) => {
-  const { workspace } = await create(t);
-  const moved = `${workspace.directory}-retained`;
-  await fs.promises.rename(workspace.directory, moved);
-  t.diagnostic(`Original workspace temporarily moved to ${moved}; restore it if this test fails.`);
-  await fs.promises.mkdir(workspace.directory);
-  const marker = join(moved, markerName);
-  await fs.promises.copyFile(marker, join(workspace.directory, markerName));
-  await assert.rejects(cleanupWorkspace(workspace), /location or identity changed/);
-  await assertFixture(join(moved, 'repo'));
-  await fs.promises.unlink(join(workspace.directory, markerName));
-  await fs.promises.rmdir(workspace.directory);
-  await fs.promises.rename(moved, workspace.directory);
-  await cleanupWorkspace(workspace);
-});

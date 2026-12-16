@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
-import type { BigIntStats } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import git from 'isomorphic-git';
 
@@ -21,12 +20,11 @@ interface Allocation {
   readonly parent: string;
   readonly checkout: string;
   readonly token: string;
-  readonly stat: BigIntStats;
 }
 
 interface Entry {
   readonly path: string;
-  readonly stat: BigIntStats;
+  readonly stat: fs.Stats;
 }
 
 const allocations = new WeakMap<OwnedWorkspace, Allocation>();
@@ -37,7 +35,7 @@ function within(parent: string, child: string): boolean {
 }
 
 async function inspect(path: string): Promise<Entry> {
-  const stat = await fs.promises.lstat(path, { bigint: true });
+  const stat = await fs.promises.lstat(path);
   if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile())) {
     throw new Error(`Workspace paths must be regular files or directories, not links: ${path}`);
   }
@@ -55,29 +53,18 @@ async function tree(path: string): Promise<Entry[]> {
   return entries;
 }
 
-function sameEntry(expected: BigIntStats, actual: BigIntStats): boolean {
-  return expected.dev === actual.dev && expected.ino === actual.ino
-    && expected.birthtimeNs === actual.birthtimeNs
-    && expected.isDirectory() === actual.isDirectory();
-}
-
-async function verifyOwnership(workspace: OwnedWorkspace, allocation: Allocation): Promise<void> {
+async function assertDisposable(workspace: OwnedWorkspace, allocation: Allocation): Promise<void> {
   const target = workspace.directory;
-  if (!target || !isAbsolute(target) || resolve(target) !== target
+  const name = basename(target);
+  // Guards against empty or missing path segments: join(tmp, '') yields tmp itself.
+  if (!isAbsolute(target) || resolve(target) !== target
     || dirname(target) !== allocation.parent
-    || !target.startsWith(join(allocation.parent, prefix))
-    || within(allocation.checkout, target) || within(target, allocation.checkout)) {
-    throw new Error(`Unsafe workspace upup target: ${target}`);
-  }
-  const entry = await inspect(target);
-  if (!entry.stat.isDirectory() || !sameEntry(allocation.stat, entry.stat)
-    || await fs.promises.realpath(allocation.parent) !== allocation.parent
-    || await fs.promises.realpath(target) !== target) {
-    throw new Error(`Workspace location or identity changed: ${target}`);
+    || !name.startsWith(prefix) || name.length <= prefix.length
+    || within(target, allocation.checkout) || within(allocation.checkout, target)) {
+    throw new Error(`Refusing to delete unexpected path: ${target}`);
   }
   const marker = join(target, markerName);
-  if (!(await inspect(marker)).stat.isFile()
-    || await fs.promises.readFile(marker, 'utf8') !== allocation.token) {
+  if (await fs.promises.readFile(marker, 'utf8') !== allocation.token) {
     throw new Error(`Workspace ownership marker mismatch: ${marker}`);
   }
 }
@@ -89,37 +76,19 @@ async function verifyOwnership(workspace: OwnedWorkspace, allocation: Allocation
 export async function cleanupWorkspace(workspace: OwnedWorkspace): Promise<void> {
   const allocation = allocations.get(workspace);
   if (!allocation) throw new Error('Cleanup requires the original owned workspace handle.');
-  await verifyOwnership(workspace, allocation);
+  await assertDisposable(workspace, allocation);
 
-  // Preflight the entire tree before deleting anything, including links inside .git.
-  const entries = await tree(workspace.directory);
-  const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+  // Reject links anywhere in the tree before deleting anything.
   const marker = join(workspace.directory, markerName);
-  const contents = entries.filter((entry) => entry.path !== workspace.directory && entry.path !== marker);
-  contents.sort((a, b) => b.path.split(sep).length - a.path.split(sep).length);
+  const contents = (await tree(workspace.directory))
+    .filter((entry) => entry.path !== workspace.directory && entry.path !== marker)
+    .sort((a, b) => b.path.split(sep).length - a.path.split(sep).length);
 
-  async function verifyEntryAndParents(entry: Entry): Promise<void> {
-    let path = entry.path;
-    for (;;) {
-      const expected = byPath.get(path);
-      if (!expected || !sameEntry(expected.stat, (await inspect(path)).stat)) {
-        throw new Error(`Workspace entry changed during cleanup: ${path}`);
-      }
-      if (path === workspace.directory) break;
-      path = dirname(path);
-    }
-  }
-
-  await verifyOwnership(workspace, allocation);
   for (const entry of contents) {
-    await verifyEntryAndParents(entry);
     if (entry.stat.isDirectory()) await fs.promises.rmdir(entry.path);
     else await fs.promises.unlink(entry.path);
   }
-  await verifyOwnership(workspace, allocation);
-  const markerEntry = byPath.get(marker);
-  if (!markerEntry) throw new Error(`Missing workspace ownership marker: ${marker}`);
-  await verifyEntryAndParents(markerEntry);
+  // Marker goes last so a failed cleanup can be retried with the same handle.
   await fs.promises.unlink(marker);
   await fs.promises.rmdir(workspace.directory);
   allocations.delete(workspace);
@@ -140,13 +109,10 @@ export async function createFixtureRepository(): Promise<{
     repositoryDirectory: join(target, 'repo'),
   });
   try {
-    const allocation: Allocation = {
-      parent, checkout: checkoutPath, token: randomUUID(),
-      stat: (await inspect(target)).stat,
-    };
+    const allocation: Allocation = { parent, checkout: checkoutPath, token: randomUUID() };
     await fs.promises.writeFile(join(target, markerName), allocation.token, { flag: 'wx' });
     allocations.set(workspace, allocation);
-    await verifyOwnership(workspace, allocation);
+    await assertDisposable(workspace, allocation);
     const source = await tree(fixture);
     await fs.promises.mkdir(workspace.repositoryDirectory);
     for (const entry of source) {

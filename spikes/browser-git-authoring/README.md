@@ -47,9 +47,8 @@ arbitrary edited projects remain deferred.
 - [Repository creation command](create-repository.ts).
 - [Repository and cleanup tests](workspace.test.ts).
 
-**Review gate:** cleanup and its tests have not been executed. Strict TypeScript
-checking passes, but runtime behavior is not yet verified. Do not treat stage 2
-as complete until the cleanup code is approved and its tests pass.
+**Review gate:** strict TypeScript checking and the workspace tests pass on
+Windows. Do not treat stage 2 as complete until the cleanup code is approved.
 
 The implementation allocates a unique directory with `mkdtemp` under the
 canonical OS temporary directory, outside ColdOpen. A private ownership marker
@@ -73,28 +72,33 @@ node --test spikes\browser-git-authoring\workspace.test.ts
 
 ### Cleanup review checklist
 
+The goal is to stop accidental deletion of an arbitrary folder through a typo,
+an unset variable, an empty path segment, or a bug; it is not a defense against
+a hostile concurrent process.
+
 `cleanupWorkspace` accepts only the original frozen handle registered by this
 module in the current process, not a path or a reconstructed object. Before any
-deletion it checks the canonical parent/location, exclusion of ColdOpen and its
-ancestors, directory identity, and matching random ownership token. It inspects
-the whole tree and rejects symlinks/junctions or special files, including inside
-`.git`. It rechecks ownership before deletion and each entry and its ancestors
-against the inspected identities before removing that entry.
+deletion it requires an absolute, normalized path exactly one level under the
+temporary directory recorded at creation, a name with the allocation prefix
+plus a random suffix, exclusion of ColdOpen and its ancestors, and a matching
+random ownership token. It then inspects the whole tree and rejects
+symlinks/junctions or special files, including inside `.git`, before removing
+anything.
 
-Deletion uses only individual `unlink` and empty-directory `rmdir` calls: no
-recursive `rm`, force flag, wildcard, or deletion of the temporary-directory
-root. The ownership marker is removed last, immediately before the allocation
-directory. A failure surfaces explicitly and can leave a partially removed
+Deletion is a bottom-up walk of individual `unlink` and empty-directory `rmdir`
+calls: no recursive `rm`, force flag, wildcard, or deletion of the
+temporary-directory root. The ownership marker is removed last, immediately
+before the allocation directory, so a failed cleanup can be retried with the
+same handle. A failure surfaces explicitly and can leave a partially removed
 workspace; cleanup is not transactional.
 
 Creation failures retain their allocation and report its path without attempting
 automatic cleanup. Tests report allocated paths and clean up only after their
-assertions succeed. The link/replaced-directory tests also contain explicit
-test-fixture removals and should be included in the review.
+assertions succeed. The link test also contains an explicit test-fixture
+removal and should be included in the review.
 
-This assumes sole access during cleanup. Node pathname checks and subsequent
-filesystem operations are not atomic against a hostile concurrent process;
-these checks are not a security sandbox. Stop all workspace writers first.
+Checks and subsequent filesystem operations are not atomic, and directory
+identity is not re-verified during deletion. Stop all workspace writers first.
 Retained workspaces cannot be automatically reclaimed after their process exits:
 the in-memory capability is intentionally not recoverable from a printed path
 or marker alone. Cross-session reclamation would need a separate reviewed design.
