@@ -142,11 +142,13 @@ consumers and the eventual Azure tools call the same API. The
 [API contract](api.md) defines the tools, addresses, revision tokens,
 truncation, errors, and worked examples:
 
-- Structure: `outline`, `read`, `search`, and `describe`.
+- Structure: `outline`, `read`, `search`, and `describe`, with `more` for
+  continuing truncated results.
 - Changes: `changes`, `status`, and `history`, comparing Git snapshots by
   `$id` so moves and renames are reported as such.
-- Edits: atomic `edit` batches of quoted-text and structural operations,
-  annotation creation/removal with mapped updates, and `commit`.
+- Edits: atomic `edit` batches of quoted-text and structural operations that
+  resolve addresses against the batch's base revision, annotation creation and
+  removal with mapped updates, and `commit`.
 - Branches, merges, and inline/external text migration only when the scripted
   scenario reaches them.
 

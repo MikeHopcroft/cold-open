@@ -3,10 +3,10 @@
 **Status: draft contract, not implemented.** This defines the API for
 [stage 3 of the plan](plan.md#3-implement-a-small-exploration-and-editing-api).
 Scripted scenarios and the eventual Azure agent tools call the same functions.
-Implement each tool and operation only when a scenario needs it; the examples
-use real [fixture](fixture/project.json) addresses, text, and counts for scene
-I.1; IDs are shortened, and revision tokens, cursors, commit IDs, and search
-coverage counts are illustrative.
+Implement each tool and operation only when a scenario needs it. Examples use
+real [fixture](fixture/project.json) addresses, text, and counts; IDs are
+shortened, and revision tokens, cursors, commit IDs, and search coverage counts
+are illustrative.
 
 ## Design goals
 
@@ -16,33 +16,62 @@ The API is shaped for an agent working through tool calls:
 - Flat, unambiguous arguments and one fixed response shape per call form.
 - Explicit truncation; output is never silently shortened.
 - Edits that quote expected text rather than compute offsets.
-- Atomic edit batches that report exactly what they changed.
+- Atomic edit batches that can be planned entirely from one read.
 - Errors that identify the problem and how to recover.
 
-## Addresses and identity
+## Addresses
 
 Tools take logical addresses as defined in the
-[schema contract](schema.md#logical-addresses-and-file-references), for example
-`script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage`. Addresses are
-readable and never include file extensions. Every returned node also includes
-its `$id`, so callers can follow a node after it is moved or its slug changes.
-Tools do not accept `$id` in place of an address.
+[schema contract](schema.md#logical-addresses-and-file-references). Addresses
+are readable, never include file extensions, and can end at any of four kinds:
+
+| Kind | Example |
+| --- | --- |
+| Node | `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage` |
+| Collection | `script/acts/act-i/scenes` |
+| Text field | `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text` |
+| Value field | `annotations/check-name/resolved` |
+
+Text fields hold text values, inline or in external files; value fields hold
+other schema values. The schema determines each segment's kind, so parsing is
+unambiguous. Every tool and operation declares the kinds, and where relevant
+the node types, it accepts. Any other address is rejected with `wrong_kind`,
+which reports the expected and actual kind and type.
+
+Every returned node includes its `$id`, so callers can follow it after a move
+or slug change. Tools do not accept `$id` in place of an address.
 
 ## Revisions
 
-Every read and edit result includes a `revision`: an opaque token identifying
-the working-copy content it describes. Callers must pass back tokens they
-received and must not parse or construct them.
+A revision is an opaque token naming one exact state of the working copy.
+Every read returns one, and `edit` requires the revision its plan was based
+on: it applies the batch only if the project is still in that state, and
+otherwise rejects it with `stale_revision` and the current token.
 
-- `edit` requires the caller's current `revision` and rejects stale values with
-  `stale_revision`, returning the current token.
+This lets the API reject plans based on stale reads, including structural
+operations that quoted text cannot protect, and keeps line numbers, offsets,
+and cursors meaningful. Revisions are not commit IDs, because the working copy
+changes many times between commits. They are not content hashes either: the
+[annotation contract](schema.md#annotation-contract) requires rejecting stale
+requests even when text has returned to earlier bytes. The spike can use a
+per-workspace nonce plus a counter.
+
 - Each successful `edit` returns a new revision. `commit` records the current
   revision and does not change content.
 - Reads accept an optional `revision`, a commit ID, or `HEAD` to read history.
   Without it they read the current working copy.
-- Continuation cursors are bound to the revision that produced them.
+- Callers must pass back tokens they received and must not parse or construct
+  them.
 
-## Truncation
+**Agent tools do not expose revisions.** The tool adapter remembers the latest
+revision returned to that agent and supplies it to `edit` itself, so the model
+never transcribes tokens. An edit is rejected if the project changed after the
+agent's latest read. The adapter forgets its revision at the start of each
+agent turn, so the agent must read before its first edit in a turn, much like
+coding agents that require reading a file before editing it. Scripted callers
+pass revisions explicitly.
+
+## Truncation and continuation
 
 Any result that can be partial includes a `truncation` object, even when it is
 complete:
@@ -53,15 +82,42 @@ interface Truncation {
   reason?: 'limit' | 'depth' | 'lines' | 'chars';
   returned: number;   // items or lines included
   total: number;      // exact total available
-  next?: string;      // cursor continuing from where this result stopped
+  next?: string;      // cursor for more()
 }
 ```
 
 - `total` is exact, so the caller can choose between paging and narrowing.
-- Passing `next` back as `cursor` continues the same query. A cursor from an
-  earlier revision is rejected with `stale_revision`, never mixed with new data.
 - Text is truncated only at line boundaries.
 - In `outline`, a node at the depth limit keeps its `childCount`.
+
+Cursors are continuations, not query parameters. Only `more` accepts them:
+
+```ts
+more(args: { cursor: string; limit?: number })
+```
+
+A cursor records its tool, arguments, revision, and position, so `more`
+returns the next part in the original tool's response shape, and a cursor
+cannot be combined with mismatched arguments. Cursors live in workspace memory:
+
+- A cursor remains valid while the revision is unchanged, including across
+  discussion with no edits. It then returns exactly what re-running the query
+  would.
+- After any edit it is rejected with `stale_revision`.
+- Unknown, evicted, or forged cursors, including any from a closed workspace,
+  are rejected with `invalid_cursor`. The spike may evict old cursors.
+
+Both errors include the original query, so the caller can re-run it.
+
+## Presentation order
+
+`read`, `outline`, and `changes` present ordinary fields in each type's
+presentation order, then any others alphabetically. Until type guides exist,
+the order is the candidate table in
+[schema-aware field ordering](schema.md#option-to-consider-schema-aware-field-ordering).
+Storage keeps the serializer's alphabetical order, so presentation changes
+never cause file diffs, and `changes` compares parsed values rather than key
+order.
 
 ## Errors
 
@@ -83,15 +139,18 @@ interface ErrorResult {
 
 | Code | Meaning and details |
 | --- | --- |
-| `stale_revision` | The supplied revision or cursor is not current. |
-| `not_found` | No node or field at `address`. |
+| `stale_revision` | The revision or cursor is not current; includes the current revision and, for cursors, the original query. |
+| `invalid_cursor` | The cursor is unknown, evicted, or invalid; includes the original query when known. |
+| `not_found` | No node, field, or batch label at `address`. |
 | `invalid_address` | The address violates the schema's syntax rules. |
-| `no_match` | `find` text was not found. |
-| `ambiguous_match` | Match count differs from `expectedCount`; includes `found` and `candidates` with their own `truncation`. |
-| `collision` | The final state would contain a duplicate slug; includes the conflicting address. |
+| `wrong_kind` | The address is valid but the wrong kind or node type; includes `expected` and `actual`. |
+| `no_match` | `find` or `findEnd` text was not found. |
+| `ambiguous_match` | The match count differs from what was required; includes `found` and `candidates` with their own `truncation`. |
+| `collision` | The final state would contain a duplicate slug; includes the conflicting address and, for `freshenSlug`, the `derived` slug. |
+| `invalid_slug` | The slug is empty, reserved, malformed, or its first word exceeds 64 characters; includes any `derived` slug. |
 | `path_too_long` | A logical or physical path exceeds a limit; includes `path`, `length`, and `limit`. |
-| `schema_violation` | The result would not match the schema; includes the field and rule. |
-| `invalid_argument` | Arguments are malformed or inconsistent, for example `lines` without `field`. |
+| `schema_violation` | The final state would not match the schema; includes the field and rule. |
+| `invalid_argument` | Arguments are malformed or inconsistent, for example `lines` with a node address. |
 | `unsupported` | The tool or operation is not implemented yet. |
 
 ## Understanding structure
@@ -99,37 +158,56 @@ interface ErrorResult {
 ### `outline`
 
 ```ts
-outline(args: { address: string; depth?: number; limit?: number;
-                cursor?: string; revision?: string })
+outline(args: { address: string; depth?: number; limit?: number; revision?: string })
 ```
 
-Returns the node at `address` and its children in narrative order, to `depth`
-levels (default 1). Each entry has `address`, `type`, `title`, `$id`,
-`childCount` per collection, and `textChars` for its text fields.
+Accepts a node or collection. Returns it and its children in narrative order,
+to `depth` levels (default 1). Each entry has `address`, `type`, `$id`,
+`childCount` per collection, and `textChars` per text field. Entries include
+`title` when the type has one, otherwise a short `preview` of their primary
+text, so untitled nodes such as beats can be scanned without reading each one.
 
 ### `read`
 
 ```ts
-read(args: { address: string; field?: string;
-             lines?: { from: number; to: number }; revision?: string })
+read(args: { address: string; lines?: { from: number; to: number }; revision?: string })
 ```
 
-Without `field`, returns a node summary: short fields whole, each text field
-as `{format, lineCount, preview}`, and child counts. With `field`, returns that
-text field as 1-based numbered lines with `truncation`. Long fields return a
-default number of lines when `lines` is omitted. `lines` requires `field`.
+The response depends on the address kind:
+
+- **Node:** a summary. Single-line text fields up to a short length are shown
+  whole; other text fields appear as `{address, format, lineCount, preview}`.
+  It also includes value fields, child counts, and annotations targeting the
+  node's fields.
+- **Text field:** 1-based numbered lines with `truncation`, plus annotations
+  on that field with their line spans. `lines` selects a range; without it,
+  a default number of lines is returned. Line numbers are always included.
+- **Value field:** `{value}`.
+- **Collection:** the same as `outline` at depth 1.
+
+`lines` is accepted only with a text field.
 
 ### `search`
 
 ```ts
-search(args: { query: string; scope?: string; limit?: number;
-               cursor?: string; revision?: string })
+search(args: { query: string; scope?: string; limit?: number; revision?: string })
 ```
 
-Case-sensitive literal search within `scope` (default: whole project). Each
-match has `address`, `field`, `line`, `range` (half-open UTF-16 offsets within
-the field), and `context`. `coverage` lists what was searched, so an empty
-result is reliable.
+Case-sensitive literal search within `scope` (default: whole project). There
+is no stemming or regex. Each match has the text-field `address`, `line`,
+`range` (half-open UTF-16 offsets within the field), and `before`, `match`,
+and `after` excerpts; `range` is authoritative. `coverage` lists what was
+searched, so an empty result is reliable.
+
+Search scans the in-memory project for the requested revision, which is
+expected to take milliseconds at fixture scale. Revisit an index only for much
+larger projects or ranked search.
+
+Regex is deferred because prose is full of characters that are regex
+metacharacters, so agents would often mis-escape them. Backtracking regex can
+also stall without a timeout or linear-time engine, and multiline or
+zero-width matches complicate ranges and coverage. A linear-time option can be
+added if a scenario needs it.
 
 ### `describe`
 
@@ -137,31 +215,32 @@ result is reliable.
 describe(args: { type?: string })
 ```
 
-Returns allowed fields, child collections, text formats, slug rules, and path
-limits for a node type, or a list of types without `type`.
+Returns allowed fields in presentation order, child collections, text formats,
+slug rules, and path limits for a node type, or a list of types without `type`.
 
 ## Understanding changes
 
 ### `changes`
 
 ```ts
-changes(args: { from: string; to?: string; scope?: string;
-                limit?: number; cursor?: string })
+changes(args: { from: string; to?: string; scope?: string; limit?: number })
 ```
 
 Compares two snapshots (commit IDs, `HEAD`, or `working`; `to` defaults to
-`working`) by matching nodes on `$id`, so moves and renames are reported as
-such rather than as deletions and additions. Git snapshots remain the
-authority; no operation log is involved.
+`working`). There is no Git CLI or `git diff`: isomorphic-git's tree walk
+compares blob IDs to find changed files. Then both sides' `project.json` and
+changed text files are loaded, and nodes are matched on `$id`, so moves and
+renames are reported as such rather than as deletions and additions. Git
+snapshots remain the authority; no operation log is involved.
 
 | `kind` | Details |
 | --- | --- |
-| `added` / `removed` | `address`, `type`, `title` |
+| `added` / `removed` | `address`, `type`, and title or preview |
 | `moved` | `from` and `to` addresses |
 | `reordered` | Collection address and new position |
 | `slugChanged` | `from` and `to` addresses |
-| `fieldChanged` | `field`, `from`, `to` |
-| `textEdited` | `field` and a unified `diff` |
+| `fieldChanged` | Value or single-line text field `address`, `from`, `to` |
+| `textEdited` | Text field `address` and a unified `diff` with two context lines |
 | `annotation` | `effect`: `remapped`, `touched`, or `detached` |
 
 ### `status`
@@ -175,11 +254,11 @@ Equivalent to `changes({ from: 'HEAD' })`, plus the current revision.
 ### `history`
 
 ```ts
-history(args: { address?: string; limit?: number; cursor?: string })
+history(args: { address?: string; limit?: number })
 ```
 
 Returns commits newest first with `commit`, `parent`, `summary`, and time.
-With `address`, only commits that changed that node.
+With `address`, only commits that changed it.
 
 ## Making changes
 
@@ -189,28 +268,68 @@ With `address`, only commits that changed that node.
 edit(args: { revision: string; operations: Operation[]; dryRun?: boolean })
 ```
 
-Applies all operations or none. The batch is validated against its complete
-final state, so swaps succeed and collisions are reported before anything is
-written. Returns the new `revision`, the `changes` for the batch, annotation
-effects, and `notes`. With `dryRun`, returns the same result, including the
-physical files that would move, without writing.
+Applies all operations or none, and returns the new `revision`, the `changes`
+for the batch, annotation effects, and `notes`. With `dryRun`, returns the
+same result, including the physical files that would move, without writing.
 
-| Operation | Arguments |
-| --- | --- |
-| `replaceText` | `address`, `field`, `find`, `replace`, `expectedCount` (default 1) |
-| `setField` | `address`, `field`, `value` |
-| `insert` | `collection`, `after?` (slug; omit for first), `node` |
-| `move` | `address`, `toCollection`, `after?` |
-| `retitle` | `address`, `title`; the slug is unchanged |
-| `freshenSlug` | `address`; derives the slug from the current title |
-| `setSlug` | `address`, `slug` |
-| `remove` | `address` |
-| `annotate` | `slug`, `address`, `field`, `find`, `body` |
-| `removeAnnotation` | `address` |
+A batch can be planned entirely from one read:
 
-`replaceText` and `annotate` require exactly `expectedCount` matches of `find`
-in that field. Offset-based range edits are reserved for the browser editor,
-which already tracks positions; they use the shared text-change model from the
+- **Addresses refer to the base revision.** Every address of an existing node
+  or field resolves to the node at that address in the batch's base revision,
+  even if an earlier operation in the batch moved or renamed it. Earlier
+  operations never change what later addresses mean.
+- **New nodes use batch labels.** `insert` can assign a `label`, written
+  `@name`; later operations address the new node as `@name` or `@name/beats`.
+  `@` is outside the address alphabet, so labels cannot collide with addresses.
+- **Operations apply in order.** Positions are evaluated when each operation
+  applies: `after` names a sibling by its base address or label, `atStart`
+  places first, and the default appends at the end. Moving runs in order
+  therefore builds the intended order.
+- **Validation is on the final state.** Slug swaps, temporary duplicates, and
+  temporarily invalid collections are allowed partway through; collisions and
+  schema violations are reported before anything is written.
+- An operation targeting a node that an earlier operation removed fails with
+  `not_found` and its operation index.
+
+| Operation | Accepts | Arguments |
+| --- | --- | --- |
+| `replaceText` | Text field | `find`, `replace`, `expectedCount` (default 1) |
+| `setField` | Value or text field | `value`; replacing a whole text field follows the annotation rules for full replacement |
+| `insert` | Collection | `node`, `label?`, `after?`, `atStart?` |
+| `move` | Node | `through?`, `toCollection`, `after?`, `atStart?` |
+| `retitle` | Node | `title`; the slug is unchanged |
+| `freshenSlug` | Node | Derives the slug from the current title |
+| `setSlug` | Node | `slug` |
+| `remove` | Node, including annotations | — |
+| `annotate` | Text field | `slug`, `body`, and a target form below |
+
+`move` with `through` moves the contiguous run of siblings from `address` to
+`through` in their base order. Both must be in the same collection.
+
+`freshenSlug` follows the
+[schema's slug rules](schema.md#slug-creation-and-freshening): it keeps the
+longest run of whole words fitting 64 characters, never truncates silently,
+and never appends disambiguators. Collisions and unusable results fail with
+`collision` or `invalid_slug`, including the `derived` slug, and over-limit
+paths fail with `path_too_long`. The caller then chooses a slug with `setSlug`.
+
+`annotate` creates the node `annotations/<slug>`. Its target is one of:
+
+- **Whole field:** no target arguments.
+- **Quote:** `find`, which must match exactly once.
+- **Span:** `find` and `findEnd`. The span runs from the start of the `find`
+  match to the end of the `findEnd` match. `find` must match exactly once,
+  and `findEnd` exactly once after it.
+- **Lines:** `lines: {from, to}`, from the start of line `from` to the end of
+  line `to`, excluding its newline. The revision guarantees the numbers still
+  refer to the text the caller read.
+
+The result reports the resolved `range` and line span. Annotations are
+resolved with `setField` on `annotations/<slug>/resolved` and removed with
+`remove`; an address that is not an annotation is rejected with `wrong_kind`.
+
+Offset-based range edits are reserved for the browser editor, which already
+tracks positions; they use the shared text-change model from the
 [CodeMirror exercise](../text-editing-annotations/README.md).
 
 ### `commit`
@@ -225,9 +344,13 @@ physical `changedFiles` count.
 ### Deferred
 
 `branch`, `switch`, and `merge` are added when the scenario reaches them.
-Inline/external text migration is added only if a scenario needs it.
+Inline/external text migration and type-guide editing are added only when a
+scenario needs them.
 
 ## Worked example
+
+These calls use the core API with explicit revisions, as scripts do. Agent
+tools omit `revision`.
 
 Get the shape of Act I:
 
@@ -250,6 +373,12 @@ await project.outline({ address: 'script/acts/act-i', depth: 1, limit: 3 });
 }
 ```
 
+Continue with `more`:
+
+```ts
+await project.more({ cursor: 'c1', limit: 7 });   // the next 7 scenes, same shape
+```
+
 Summarize a scene, then read part of its text:
 
 ```ts
@@ -262,14 +391,18 @@ await project.read({ address: scene });
   "revision": "r1",
   "$id": "25c96788…",
   "type": "scene",
-  "fields": { "title": "I.1 - Cucumber Sandwiches and Marriage" },
-  "text": { "text": { "format": "txt", "lineCount": 73, "preview": "Morning-room in Algernon’s flat…" } },
-  "children": { "beats": 4 }
+  "fields": {
+    "title": "I.1 - Cucumber Sandwiches and Marriage",
+    "text": { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+              "format": "txt", "lineCount": 73, "preview": "Morning-room in Algernon’s flat…" }
+  },
+  "children": { "beats": 4 },
+  "annotations": []
 }
 ```
 
 ```ts
-await project.read({ address: scene, field: 'text', lines: { from: 8, to: 12 } });
+await project.read({ address: `${scene}/text`, lines: { from: 8, to: 12 } });
 ```
 
 ```json
@@ -283,6 +416,7 @@ await project.read({ address: scene, field: 'text', lines: { from: 8, to: 12 } }
     [11, "LANE."],
     [12, "I didn’t think it polite to listen, sir."]
   ],
+  "annotations": [],
   "truncation": { "truncated": true, "reason": "lines", "returned": 5, "total": 73 }
 }
 ```
@@ -297,9 +431,9 @@ await project.search({ query: 'polite', scope: 'script/acts/act-i', limit: 20 })
 {
   "revision": "r1",
   "matches": [
-    { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
-      "field": "text", "line": 12, "range": [331, 337],
-      "context": "I didn’t think it ‹polite› to listen, sir." }
+    { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+      "line": 12, "range": [331, 337],
+      "before": "I didn’t think it ", "match": "polite", "after": " to listen, sir." }
   ],
   "coverage": { "scope": "script/acts/act-i", "fields": 41 },
   "truncation": { "truncated": false, "returned": 1, "total": 1 }
@@ -312,7 +446,7 @@ Edit in one batch:
 await project.edit({
   revision: 'r1',
   operations: [
-    { op: 'replaceText', address: scene, field: 'text',
+    { op: 'replaceText', address: `${scene}/text`,
       find: 'I didn’t think it polite to listen, sir.',
       replace: 'I didn’t think it proper to listen, sir.' },
     { op: 'retitle', address: scene, title: 'I.1 - Cucumber Sandwiches' },
@@ -324,23 +458,28 @@ await project.edit({
 {
   "revision": "r2",
   "changes": [
-    { "kind": "textEdited", "$id": "25c96788…", "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
-      "field": "text",
-      "diff": "@@ -12 +12 @@\n-I didn’t think it polite to listen, sir.\n+I didn’t think it proper to listen, sir." },
-    { "kind": "fieldChanged", "$id": "25c96788…", "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
-      "field": "title", "from": "I.1 - Cucumber Sandwiches and Marriage", "to": "I.1 - Cucumber Sandwiches" }
+    { "kind": "textEdited", "$id": "25c96788…",
+      "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+      "diff": "@@ -10,5 +10,5 @@\n \n LANE.\n-I didn’t think it polite to listen, sir.\n+I didn’t think it proper to listen, sir.\n \n ALGERNON." },
+    { "kind": "fieldChanged", "$id": "25c96788…",
+      "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/title",
+      "from": "I.1 - Cucumber Sandwiches and Marriage", "to": "I.1 - Cucumber Sandwiches" }
   ],
   "annotations": [],
   "notes": ["Slug unchanged after retitle; use freshenSlug to change the address."]
 }
 ```
 
+`@@ -10,5 +10,5 @@` is a unified-diff hunk header: the hunk covers five lines
+starting at line 10, in both the old (`-`) and new (`+`) versions. Line 12 is
+the change, surrounded by two context lines on each side.
+
 A rejected edit changes nothing and lists candidates:
 
 ```ts
 await project.edit({
   revision: 'r2',
-  operations: [{ op: 'replaceText', address: scene, field: 'text', find: 'sir.', replace: 'sir!' }],
+  operations: [{ op: 'replaceText', address: `${scene}/text`, find: 'sir.', replace: 'sir!' }],
 });
 ```
 
@@ -350,10 +489,10 @@ await project.edit({
     "code": "ambiguous_match",
     "message": "Expected 1 match of \"sir.\"; found 6.",
     "operation": 0,
-    "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
+    "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
     "found": 6,
     "candidates": [
-      { "line": 12, "context": "I didn’t think it proper to listen, ‹sir.›" },
+      { "line": 12, "before": "I didn’t think it proper to listen, ", "match": "sir.", "after": "" },
       { "…": "…" }
     ],
     "truncation": { "truncated": true, "reason": "limit", "returned": 5, "total": 6, "next": "c2" },
@@ -377,9 +516,52 @@ await project.commit({ summary: 'Tighten Lane’s reply; shorten the I.1 title.'
 `changedFiles` counts physical files (`project.json` and the scene's
 `text.txt`); `changes` and `status` report the logical view.
 
+Annotate a scene except its closing exchange. The agent checks the length,
+reads the end, and annotates by line:
+
+```ts
+const scene5 = 'script/acts/act-i/scenes/i-5-an-engagement-overruled';
+await project.read({ address: scene5 });                                        // text: lineCount 36
+await project.read({ address: `${scene5}/text`, lines: { from: 26, to: 36 } });
+// … [34, ""], [35, "GWENDOLEN."], [36, "Yes, mamma. [Goes out, looking back at Jack.]"]
+await project.edit({ revision: 'r2', operations: [
+  { op: 'annotate', address: `${scene5}/text`, slug: 'tighten-the-overruling',
+    body: 'Tighten this exchange before Gwendolen leaves.', lines: { from: 1, to: 33 } },
+] });
+```
+
+Plan a restructuring from one read. Addresses resolve against the base
+revision, so the moved I.10 is still retitled by its original address, and a
+new scene is filled through its label:
+
+```ts
+await project.edit({ revision: 'r3', operations: [
+  { op: 'move', address: 'script/acts/act-i/scenes/i-9-packing-for-bunbury',
+    through: 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret',
+    toCollection: 'script/acts/act-ii/scenes', atStart: true },
+  { op: 'retitle', address: 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret',
+    title: 'II.0 - The Shirt-Cuff Secret' },
+  { op: 'insert', collection: 'script/acts/act-i/scenes', label: '@dinner',
+    after: 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage',
+    node: { $slug: 'i-1a-after-dinner', title: 'I.1a - After Dinner', text: '', beats: [] } },
+  { op: 'move', address: 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/beats/algernon-dismisses-lane-then-blames-the-lower-orders',
+    toCollection: '@dinner/beats' },
+] });
+```
+
+The returned `changes` report two scene moves, one beat move, a retitle, and
+an added scene, with every moved node keeping its `$id`.
+
 ## Open questions
 
-- Default line limit for `read` and default `limit` for list results.
+- Default line limit for `read`, default `limit` for list results, and cursor
+  eviction policy.
 - Whether `search` needs case-insensitive or whole-word options.
-- How `edit` reports annotation effects for operations that detach anchors.
-- Whether `outline` should report beat text length or a short preview.
+- Word-level diffs for prose, for example with `@codemirror/merge`'s
+  word-aligned `presentableDiff`, which uses the same UTF-16 range model as the
+  annotation work.
+- How type guides are stored and edited, including an explicit field-order
+  list that survives alphabetical serialization.
+- Whether text files should be stored by `$id` rather than by logical path,
+  trading readable Git CLI output for simpler moves and renames; this would
+  reverse a [schema decision](schema.md#path-length-limits-for-the-api).

@@ -258,7 +258,12 @@ Git storage performance, or browser behavior.
 
 ### Option to consider: schema-aware field ordering
 
-**Not adopted or implemented.** The current serializer keeps node metadata
+**Not adopted for storage.** The draft [API](api.md#presentation-order)
+instead applies this order when presenting fields, keeping storage
+alphabetical so that ordering changes never cause file diffs or merge
+conflicts. The rest of this section records the storage option.
+
+The current serializer keeps node metadata
 first and sorts ordinary fields lexicographically. An alternative is to keep
 metadata first but order ordinary fields explicitly for each schema type:
 
