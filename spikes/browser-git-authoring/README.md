@@ -204,7 +204,7 @@ Illustrative text reference:
 This fragment is illustrative, not a complete schema. The [stage 1 contract](schema.md)
 defines field-based filenames, identity-keyed storage, and UTF-8/LF encoding.
 The example is stored at
-`text/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt`, keyed by the owning
+`text/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt`, keyed by the owning
 node's `$id` and field rather than its logical path.
 Only field-based `.txt` and `.md` basenames are allowed: plain-text Earnest
 scenes use `text.txt`, while Markdown notes could use `notes.md`. Portable

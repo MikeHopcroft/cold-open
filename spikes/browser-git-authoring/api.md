@@ -229,7 +229,7 @@ changes(args: { from: string; to?: string; scope?: string; limit?: number })
 Compares two snapshots (commit IDs, `HEAD`, or `working`; `to` defaults to
 `working`). There is no Git CLI or `git diff`: isomorphic-git's tree walk
 compares blob IDs to find changed files. Then both sides' `project.json` and
-changed text files are loaded. Each `text/<$id>/<field path>` file maps to its
+changed text files are loaded. Each `text/<shard>/<$id>/<field path>` file maps to its
 node and field, and nodes are matched on `$id`, so moves and renames are
 reported as such rather than as deletions and additions. Git snapshots remain
 the authority; no operation log is involved.

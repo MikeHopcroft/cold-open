@@ -179,7 +179,7 @@ truncate slugs.
 ### Before implementation
 
 1. Migrate the fixture to [identity-keyed storage](schema.md#physical-storage-by-identity):
-   move the 31 scene text files to `text/<scene $id>/text.txt`, update the
+   move the 31 scene text files to `text/<shard>/<scene $id>/text.txt`, update the
    fixture checks' filename resolution, and set `$format` to
    `browser-git-authoring/2`. Repository creation copies the fixture as is
    and needs no change.
@@ -255,7 +255,7 @@ Inspect whether these are understandable without repeatedly dereferencing UUIDs.
 Logical change summaries match nodes by `$id`, so they report moves and renames
 directly. Raw Git output names text files by identity; provide a small filter
 that reads `git diff` output on standard input and rewrites each
-`text/<$id>/<field>` path to its logical address, using `project.json` from the
+`text/<shard>/<$id>/<field>` path to its logical address, using `project.json` from the
 compared commits. Retain identities and conversational context. Use Git
 snapshots as the historical authority, not a second operation-derived diff
 system.

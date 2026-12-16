@@ -79,8 +79,11 @@ components or other extensions are allowed.
 External text is stored by identity, not by logical address:
 
 ```text
-text/<owner $id>/<field path>.<txt|md>
+text/<shard>/<owner $id>/<field path>.<txt|md>
 ```
+
+These are storage paths only. Logical addresses are unaffected, and the API
+never exposes physical paths.
 
 The owner is the nearest node containing the field, and the field path is the
 field's address relative to that node. A node can have several text fields:
@@ -89,17 +92,26 @@ and an annotation has `body` and `source.text`. Any of them may be external,
 so the path needs the field as well as the `$id`. Owned inline records that are
 not nodes, such as an annotation's `source`, add steps to the field path.
 
+`<shard>` is the first two hex characters of the owner's `$id`, giving 256
+folders, as Git does for its object store. The characters at the start of a
+UUIDv4 are random, so shards stay balanced. Sharding keeps the tree objects
+that each commit rewrites small: changing one file rewrites the trees on its
+path, and a flat folder of 10,000 owners would rewrite a tree of about 600 KB
+per commit. The inner folder keeps the full `$id`, so paths remain searchable
+by identity. A switch to time-ordered UUIDv7 would need shards taken from its
+random trailing characters instead.
+
 | Logical field address | `$file` | Physical path |
 | --- | --- | --- |
-| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text` | `text.txt` | `text/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt` |
-| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/notes` | `notes.md` | `text/25c96788-3df6-4aa7-a532-ccc5064303e8/notes.md` |
-| `treatment` | `treatment.md` | `text/<root $id>/treatment.md` |
-| `annotations/check-name/source/text` | `text.txt` | `text/<annotation $id>/source/text.txt` |
+| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text` | `text.txt` | `text/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt` |
+| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/notes` | `notes.md` | `text/25/25c96788-3df6-4aa7-a532-ccc5064303e8/notes.md` |
+| `treatment` | `treatment.md` | `text/<shard>/<root $id>/treatment.md` |
+| `annotations/check-name/source/text` | `text.txt` | `text/<shard>/<annotation $id>/source/text.txt` |
 
 Moving, reordering, or renaming nodes and freshening slugs change only
 `project.json`; text files stay in place. Removing a node removes its text
-folder and those of its descendants. Copies receive new identities and
-therefore new folders.
+folder and those of its descendants, and an empty shard folder with them.
+Copies receive new identities and therefore new folders.
 
 This layout replaced the original slug-path layout before any editing API was
 built, for these reasons:
@@ -263,8 +275,9 @@ source: { version, text, from, to }
 
 An annotation is itself a named node in the ordered `annotations` array.
 Its `body` can use `{"$file": "body.md"}`, stored at
-`text/<annotation $id>/body.md`, and `source.text` can use
-`{"$file": "text.txt"}`, stored at `text/<annotation $id>/source/text.txt`.
+`text/<shard>/<annotation $id>/body.md`, and `source.text` can use
+`{"$file": "text.txt"}`, stored at
+`text/<shard>/<annotation $id>/source/text.txt`.
 These source records are inline owned data, not separate nodes.
 Removing resolved/obsolete annotations is allowed; commits retain old versions.
 This stage defines the representation; it adds no new mapping implementation.
