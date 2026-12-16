@@ -30,7 +30,8 @@
 - [Browser-local Git authoring](browser-git-authoring/README.md)
   (schema and canonical fixture validated): Define ordered named nodes, semantic
   text paths, and an Earnest fixture with lossless source reconstruction.
-  Git, editing APIs, browser storage, and recovery remain unimplemented.
+  Disk repository creation and guarded cleanup await review and runtime testing;
+  editing APIs, browser storage, and recovery remain unimplemented.
 - [Graph history and blame](graph-history/README.md) (scoped history and row
   provenance implemented): Verify node/list/subtree history, recursive historical
   queries, ancestry-bound paging, and one-query set-based history; measure warm

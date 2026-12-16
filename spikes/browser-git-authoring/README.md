@@ -1,9 +1,9 @@
 # Browser-local Git authoring
 
-**Status: stage 1 complete: schema, canonical Earnest fixture, and focused
-validation tests. Repository creation, editing APIs, Git integration, browser
-storage, and agent integration are not implemented. These choices are a spike
-baseline, not an adopted architecture.**
+**Status: stage 1 complete. Stage 2 disk-repository creation and guarded cleanup
+are implemented but await cleanup review and runtime testing. Editing APIs,
+browser storage, and agent integration are not implemented. These choices are
+a spike baseline, not an adopted architecture.**
 
 The [progressive exploration plan](plan.md) starts with Node, isomorphic-git,
 and a real temporary filesystem before Azure agent or browser integration.
@@ -21,8 +21,14 @@ It draws on the completed CodeMirror text-editing and annotation exercise.
 Run from the repository root with its existing Node/TypeScript tooling:
 
 ```powershell
+npm run typecheck:browser-git-authoring
 node --test spikes\browser-git-authoring\fixture.test.ts
 ```
+
+The [local TypeScript configuration](tsconfig.json) extends the root strict
+Node configuration and includes this spike's TypeScript files, so editor
+diagnostics and the type-check command share the same settings. Type-checking
+does not execute tests, create repositories, or invoke cleanup.
 
 Six focused checks pass. The fixture contains 52,374 bytes of structural
 JSON and 31 scene text files, with 182 preserved node identities, 31 scenes,
@@ -34,6 +40,68 @@ The annotation contract draws on the previous CodeMirror experiment; no new
 annotation mapper is implemented or validated here. Populated conversation and
 fragment schemas, external conversation storage, and runtime validation of
 arbitrary edited projects remain deferred.
+
+## Stage 2: disposable disk repositories (awaiting review)
+
+- [Workspace implementation and cleanup](workspace.ts).
+- [Repository creation command](create-repository.ts).
+- [Repository and cleanup tests](workspace.test.ts).
+
+**Review gate:** cleanup and its tests have not been executed. Strict TypeScript
+checking passes, but runtime behavior is not yet verified. Do not treat stage 2
+as complete until the cleanup code is approved and its tests pass.
+
+The implementation allocates a unique directory with `mkdtemp` under the
+canonical OS temporary directory, outside ColdOpen. A private ownership marker
+lives beside `repo`, not inside the repository or its commits. The canonical
+fixture is copied into `repo`, initialized and committed through isomorphic-git,
+using a fixed synthetic identity and timestamp. No Git CLI, clone, network
+access, or user/global Git configuration changes are involved.
+
+The creation-only command retains the workspace and prints its exact paths and
+initial commit ID; it never invokes cleanup:
+
+```powershell
+node spikes\browser-git-authoring\create-repository.ts
+```
+
+After cleanup review, the runtime checks can be run with:
+
+```powershell
+node --test spikes\browser-git-authoring\workspace.test.ts
+```
+
+### Cleanup review checklist
+
+`cleanupWorkspace` accepts only the original frozen handle registered by this
+module in the current process, not a path or a reconstructed object. Before any
+deletion it checks the canonical parent/location, exclusion of ColdOpen and its
+ancestors, directory identity, and matching random ownership token. It inspects
+the whole tree and rejects symlinks/junctions or special files, including inside
+`.git`. It rechecks ownership before deletion and each entry and its ancestors
+against the inspected identities before removing that entry.
+
+Deletion uses only individual `unlink` and empty-directory `rmdir` calls: no
+recursive `rm`, force flag, wildcard, or deletion of the temporary-directory
+root. The ownership marker is removed last, immediately before the allocation
+directory. A failure surfaces explicitly and can leave a partially removed
+workspace; cleanup is not transactional.
+
+Creation failures retain their allocation and report its path without attempting
+automatic cleanup. Tests report allocated paths and clean up only after their
+assertions succeed. The link/replaced-directory tests also contain explicit
+test-fixture removals and should be included in the review.
+
+This assumes sole access during cleanup. Node pathname checks and subsequent
+filesystem operations are not atomic against a hostile concurrent process;
+these checks are not a security sandbox. Stop all workspace writers first.
+Retained workspaces cannot be automatically reclaimed after their process exits:
+the in-memory capability is intentionally not recoverable from a printed path
+or marker alone. Cross-session reclamation would need a separate reviewed design.
+
+This first increment uses native Node `fs` and OS temporary storage. Filesystem
+injection and memfs compatibility remain pending; disk results will not establish
+browser behavior or durability.
 
 ## Proposed architecture
 

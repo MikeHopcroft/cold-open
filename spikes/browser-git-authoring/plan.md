@@ -1,6 +1,8 @@
 # Progressive exploration plan
 
-**Status: stage 1 complete. Later stages remain planned and are not implemented.**
+**Status: stage 1 complete. Stage 2 disk implementation awaits cleanup review
+and runtime validation; memory-filesystem support remains pending. Later stages
+remain planned and are not implemented.**
 
 Implement the [design](README.md) progressively, starting with a Node CLI and
 the real filesystem. Use isomorphic-git as a library, not the Git executable.
@@ -83,6 +85,14 @@ Decide the initial annotation contract using the prior results before adding
 new mapping logic.
 
 ## 2. Create a fresh disposable repository for each run
+
+**In progress:** [disk workspace creation and cleanup](workspace.ts),
+[creation-only command](create-repository.ts), and [focused tests](workspace.test.ts)
+are implemented and type-checked. Neither workspace code nor cleanup tests have
+been executed; the user must review cleanup before execution. See the
+[cleanup review checklist](README.md#cleanup-review-checklist). Native `fs` is
+the initial backend; filesystem/root injection and memory compatibility remain
+pending. Process-exit reclamation of retained workspaces is not implemented.
 
 Prefer building from the canonical fixture on every run:
 
