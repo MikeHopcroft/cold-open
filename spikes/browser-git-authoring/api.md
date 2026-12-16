@@ -148,7 +148,7 @@ interface ErrorResult {
 | `ambiguous_match` | The match count differs from what was required; includes `found` and `candidates` with their own `truncation`. |
 | `collision` | The final state would contain a duplicate slug; includes the conflicting address and, for `freshenSlug`, the `derived` slug. |
 | `invalid_slug` | The slug is empty, reserved, malformed, or its first word exceeds 64 characters; includes any `derived` slug. |
-| `path_too_long` | A logical or physical path exceeds a limit; includes `path`, `length`, and `limit`. |
+| `path_too_long` | A logical address exceeds a schema limit, or a physical path exceeds a host limit; includes `path`, `length`, and `limit`. |
 | `schema_violation` | The final state would not match the schema; includes the field and rule. |
 | `invalid_argument` | Arguments are malformed or inconsistent, for example `lines` with a node address. |
 | `unsupported` | The tool or operation is not implemented yet. |
@@ -229,9 +229,10 @@ changes(args: { from: string; to?: string; scope?: string; limit?: number })
 Compares two snapshots (commit IDs, `HEAD`, or `working`; `to` defaults to
 `working`). There is no Git CLI or `git diff`: isomorphic-git's tree walk
 compares blob IDs to find changed files. Then both sides' `project.json` and
-changed text files are loaded, and nodes are matched on `$id`, so moves and
-renames are reported as such rather than as deletions and additions. Git
-snapshots remain the authority; no operation log is involved.
+changed text files are loaded. Each `text/<$id>/<field path>` file maps to its
+node and field, and nodes are matched on `$id`, so moves and renames are
+reported as such rather than as deletions and additions. Git snapshots remain
+the authority; no operation log is involved.
 
 | `kind` | Details |
 | --- | --- |
@@ -278,7 +279,8 @@ edit(args: { revision: string; operations: Operation[]; dryRun?: boolean })
 
 Applies all operations or none, and returns the new `revision`, the `changes`
 for the batch, annotation effects, and `notes`. With `dryRun`, returns the
-same result, including the physical files that would move, without writing.
+same result, including the text files that would be created or deleted,
+without writing.
 
 A batch can be planned entirely from one read:
 
@@ -361,9 +363,11 @@ physical `changedFiles` count.
 ### Deferred
 
 `branch`, `switch`, and `merge` are added when the scenario reaches them.
-isomorphic-git merges path by path, without rename detection, so a move on one
-branch and a text edit on the other conflict while text is stored by logical
-path. Its `mergeDriver` option may allow a JSON-aware merge of `project.json`.
+isomorphic-git merges path by path, without rename detection. Because text is
+[stored by identity](schema.md#physical-storage-by-identity), a move on one
+branch and a text edit on the other touch different files and merge cleanly.
+Concurrent structural edits still meet in `project.json`; its `mergeDriver`
+option may allow a JSON-aware merge there.
 Inline/external text migration and type-guide editing are added only when a
 scenario needs them.
 
@@ -580,6 +584,6 @@ an added scene, with every moved node keeping its `$id`.
 - Whether `search` needs case-insensitive or whole-word options.
 - How type guides are stored and edited, including an explicit field-order
   list that survives alphabetical serialization.
-- Whether text files should be stored by `$id` rather than by logical path.
-  This would reverse a [schema decision](schema.md#path-length-limits-for-the-api)
-  but would not change this API, which never exposes physical paths.
+- Whether parameter names should state the address kind they accept, for
+  example `move({ node, toCollection })` and `replaceText({ field, find })`,
+  instead of a generic `address`.

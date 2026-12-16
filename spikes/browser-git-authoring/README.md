@@ -202,13 +202,14 @@ Illustrative text reference:
 ```
 
 This fragment is illustrative, not a complete schema. The [stage 1 contract](schema.md)
-defines owning-logical-object-relative filenames and UTF-8/LF encoding.
-The example resolves to
-`script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text.txt`.
+defines field-based filenames, identity-keyed storage, and UTF-8/LF encoding.
+The example is stored at
+`text/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt`, keyed by the owning
+node's `$id` and field rather than its logical path.
 Only field-based `.txt` and `.md` basenames are allowed: plain-text Earnest
 scenes use `text.txt`, while Markdown notes could use `notes.md`. Portable
-logical paths use `/` regardless of the host operating system. Moving an
-ancestor does not require changing descendant `$file` values.
+logical paths use `/` regardless of the host operating system. Moving or
+renaming a node changes only `project.json`; its text files stay in place.
 
 ### References and collection growth
 
@@ -295,18 +296,17 @@ Each mutation should:
 
 ### Renaming and moving
 
-Renaming a semantic key/address segment also renames its corresponding file
-or folder hierarchy and updates affected references. Inline nodes have
-virtual logical folders even when no directory exists on disk.
+Renaming a slug or moving a node changes its logical address and updates
+affected references, but text files are stored by identity and do not move.
+Inline nodes have logical addresses even though they have no files.
 
-Validate against the final namespace, not independent intermediate names.
-Sibling swaps such as `A <-> B` may require collision-free temporary paths;
-case-only renames require similar care. Keep temporary paths internal and
-include them in recovery planning. Reject plans whose final state collides.
+Validate against the final namespace, not independent intermediate names, and
+reject plans whose final state collides. Sibling swaps such as `A <-> B` need
+no temporary paths.
 
-A parent rename is expected to produce a small JSON edit and potentially
-many file renames. Relocating an inline subtree can produce a larger textual
-JSON diff; that does not make the structural operation ambiguous.
+A parent rename or subtree move produces a `project.json` edit only.
+Relocating an inline subtree can produce a larger textual JSON diff; that does
+not make the structural operation ambiguous.
 
 ## Annotations
 
@@ -448,7 +448,7 @@ Do not implement these as part of this documentation task.
   compression or acceptable browser quota use.
 - Measure full-outline reads, focused edits, and large structural moves with
   the complete Earnest fixture.
-- Exercise sibling swaps, case-only renames, slug collisions, subtree moves,
+- Exercise sibling swaps, slug collisions, subtree moves,
   and inline/external text migration without content or identity loss.
 - Exercise annotation mapping, obsolete-note removal, historical access,
   and ambiguity after merges.

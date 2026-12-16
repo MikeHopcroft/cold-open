@@ -5,6 +5,13 @@ shapes are in [schema.ts](schema.ts); the complete initial project is
 [fixture/project.json](fixture/project.json). No repository or editing API is
 implemented in this stage.
 
+**Storage layout revised for stage 3:** external text is now stored by owning
+node identity rather than by logical path; see
+[physical storage](#physical-storage-by-identity). The fixture, serializer
+checks, and fixture tests still use the original logical-path layout.
+Migrating them is the first stage 3 task and changes `$format` to
+`browser-git-authoring/2`.
+
 ## Nodes and ordered collections
 
 The root has `$format: "browser-git-authoring/1"` and one inline `script`.
@@ -64,17 +71,49 @@ script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text
 
 An inline field still has a logical address, but no physical file.
 `{"$file": "..."}` is a text value, not a node, and has exactly that one key.
-Its value is a filename relative to the containing logical object, not the
-physical JSON document. The filename must be the owning field name followed
-by `.txt` or `.md`; no directory components or other extensions are allowed.
-For example:
+Its value is the owning field name followed by `.txt` or `.md`; no directory
+components or other extensions are allowed.
 
-| Logical field address | `$file` | Physical path relative to project root |
+### Physical storage by identity
+
+External text is stored by identity, not by logical address:
+
+```text
+text/<owner $id>/<field path>.<txt|md>
+```
+
+The owner is the nearest node containing the field, and the field path is the
+field's address relative to that node. A node can have several text fields:
+a scene has `title` and `text`, a script has `title`, `subtitle`, and `author`,
+and an annotation has `body` and `source.text`. Any of them may be external,
+so the path needs the field as well as the `$id`. Owned inline records that are
+not nodes, such as an annotation's `source`, add steps to the field path.
+
+| Logical field address | `$file` | Physical path |
 | --- | --- | --- |
-| `script/acts/act-i/scenes/cucumber/text` | `text.txt` | `script/acts/act-i/scenes/cucumber/text.txt` |
-| `script/acts/act-i/scenes/cucumber/notes` | `notes.md` | `script/acts/act-i/scenes/cucumber/notes.md` |
-| `treatment` | `treatment.md` | `treatment.md` |
-| `annotations/check-name/source/text` | `text.txt` | `annotations/check-name/source/text.txt` |
+| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text` | `text.txt` | `text/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt` |
+| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/notes` | `notes.md` | `text/25c96788-3df6-4aa7-a532-ccc5064303e8/notes.md` |
+| `treatment` | `treatment.md` | `text/<root $id>/treatment.md` |
+| `annotations/check-name/source/text` | `text.txt` | `text/<annotation $id>/source/text.txt` |
+
+Moving, reordering, or renaming nodes and freshening slugs change only
+`project.json`; text files stay in place. Removing a node removes its text
+folder and those of its descendants. Copies receive new identities and
+therefore new folders.
+
+This layout replaced the original slug-path layout before any editing API was
+built, for these reasons:
+
+- isomorphic-git merges path by path without rename detection, so a move on one
+  branch would conflict with a text edit on another.
+- Structural operations no longer need multi-file renames, temporary paths, or
+  recovery for partially completed renames.
+- Physical paths no longer grow with hierarchy depth or slug length.
+
+The cost is that raw Git output names files by identity. The API's `changes`
+reports logical addresses, and a planned diff filter maps identity paths in
+`git diff` output to addresses. GUI diff tools and hosted file browsing remain
+opaque.
 
 Use `.txt` for plain text and `.md` for Markdown. Markdown is the default for
 newly authored prose, notes, and conversation bodies when Markdown rendering
@@ -83,8 +122,7 @@ files does not convert the play to Markdown. The extension records format;
 hydration returns the exact text rather than rendering or rewriting it.
 
 Logical addresses do not include extensions and remain unchanged when text
-is externalized, inlined, or its format changes. Moving or renaming an ancestor
-relocates the physical files but does not change their `$file` basenames.
+is externalized, inlined, or its format changes.
 Only one field owns a given external file; file references do not alias text.
 Inline and external fields on the same object cannot share the same field name.
 
@@ -99,35 +137,37 @@ as `./text.txt`, `../text.txt`, or `other/text.txt` are rejected, not normalized
 
 Reserve case-insensitive Windows device names (`con`, `prn`, `aux`, `nul`,
 `com0` through `com9`, and `lpt0` through `lpt9`) and the segments `project`
-and `project-json`. The root `project.json`, `.git`, and future service-owned
-metadata are not author-addressable content. Schema metadata keys beginning
-with `$` are not logical address steps.
+and `project-json`. Field names appear in physical filenames, so the device
+names must be rejected there; slugs keep the same rule so that one rule covers
+every segment. The root `project.json`, the `text` storage folder, `.git`, and
+future service-owned metadata are not author-addressable content. Schema
+metadata keys beginning with `$` are not logical address steps.
 
-Reject filesystem namespace collisions as well as duplicate sibling slugs:
-a file cannot also be a directory or an ancestor of another file.
+Reject duplicate sibling slugs. Within one owner's text folder, a file cannot
+also be a directory or an ancestor of another file; unique field names make
+this hold by construction, and validation still checks it.
 
 ### Path-length limits for the API
 
-Retain slug-path equivalence; do not introduce UUID-backed physical storage.
-The later editing API must enforce these limits before writing:
+The editing API must enforce these limits before writing:
 
 - Each logical field/address segment or slug is at most 64 ASCII characters.
-  A physical filename may append `.txt` or `.md` to its valid field segment.
-- Each complete project-relative logical address and physical file/directory
-  path is at most 240 characters. Count all field names, slugs, separators,
-  and, for physical files, the extension. Do not count a leading separator
-  or terminating null; neither is part of the stored relative path.
-- Separately validate the resolved absolute paths against the filesystem
-  adapter's host/API limits, including component limits. A 240-character
-  relative path does not guarantee compatibility with legacy Windows tooling
-  or an arbitrarily long workspace root. Workspace-root Unicode may also
-  require byte or UTF-16-unit counting appropriate to the host.
-- Creation, moves, slug freshening, and inline-to-file migration must preflight
-  every affected descendant's final path. Renames must also preflight their
-  internal temporary paths against host limits before any write.
-- Reject over-limit operations with the offending path, measured length,
-  applicable limit, and guidance to shorten a slug or workspace root.
-  Do not silently truncate, relocate files, or change identity.
+- Each complete project-relative logical address is at most 240 characters.
+  Count all field names, slugs, and separators. Do not count a leading
+  separator or terminating null. These limits keep addresses readable and
+  bounded; they no longer constrain physical paths.
+- Physical paths have a fixed shape that does not depend on slugs or
+  hierarchy depth. Validate the workspace root plus the longest physical path
+  against the filesystem adapter's host/API limits, including component
+  limits, when a workspace is opened and when a new field path is introduced.
+  Workspace-root Unicode may require byte or UTF-16-unit counting appropriate
+  to the host.
+- Creation, moves, and slug freshening must preflight the final logical
+  address of every affected descendant, because moving a subtree deeper
+  lengthens its descendants' addresses. No temporary paths are involved.
+- Reject over-limit operations with the offending address or path, measured
+  length, applicable limit, and guidance to shorten a slug or workspace root.
+  Do not silently truncate or change identity.
 
 These are API requirements for stage 3, not an implemented general validator.
 Filesystem failures must still surface explicitly even after preflight.
@@ -149,8 +189,8 @@ This editorial choice is not a requirement for every future beat.
 
 Persist slugs. Changing text or title does not regenerate them. Explicit
 freshening proposes a new slug using the same rules and plans all affected
-paths/references. Moves and renames preserve UUIDs; copies get new UUIDs.
-Swaps validate the final namespace and may use internal temporary paths.
+addresses/references. Moves and renames preserve UUIDs; copies get new UUIDs.
+Swaps validate the final namespace; no files move.
 No naming, rename, or migration API is implemented in stage 1.
 
 ## Logical references
@@ -222,9 +262,10 @@ source: { version, text, from, to }
   concurrency revision. It is not a Git history rewind.
 
 An annotation is itself a named node in the ordered `annotations` array.
-Its `body` can use `{"$file": "body.md"}` relative to the annotation's logical
-folder, and `source.text` can use `{"$file": "text.txt"}` relative to its
-`source` folder. These source records are inline owned data, not separate nodes.
+Its `body` can use `{"$file": "body.md"}`, stored at
+`text/<annotation $id>/body.md`, and `source.text` can use
+`{"$file": "text.txt"}`, stored at `text/<annotation $id>/source/text.txt`.
+These source records are inline owned data, not separate nodes.
 Removing resolved/obsolete annotations is allowed; commits retain old versions.
 This stage defines the representation; it adds no new mapping implementation.
 
@@ -252,7 +293,8 @@ node --test spikes\browser-git-authoring\fixture.test.ts
 The checks cover the typed shape, complete source reconstruction, unchanged
 UUID ownership, sibling slug uniqueness, canonical serialization, namespace
 integrity, exact owned text files, relative filename resolution and rejection,
-and LF/Unicode constraints. They do not
+and LF/Unicode constraints. Until the identity-layout migration, filename
+resolution is checked against the original logical-path layout. They do not
 establish runtime validation of arbitrary projects, edit/recovery semantics,
 Git storage performance, or browser behavior.
 

@@ -1,7 +1,9 @@
 # Progressive exploration plan
 
 **Status: stages 1 and 2 complete, validated on Windows with disk and memory
-filesystems. Later stages remain planned and are not implemented.**
+filesystems. Stage 3 is designed in the [API contract](api.md), with its
+prerequisites listed below. Later stages remain planned and are not
+implemented.**
 
 Implement the [design](README.md) progressively, starting with a Node CLI and
 the real filesystem. Use isomorphic-git as a library, not the Git executable.
@@ -22,6 +24,11 @@ JSON is 52,374 bytes with 31 external scene `text.txt` files. Six focused checks
 and strict TypeScript checking pass. Annotation semantics are specified from
 the prior CodeMirror exercise, not reimplemented. No Git repository, editing
 API, or extra dependencies were introduced.
+
+**Revised for stage 3:** the slug-path equivalence and logical-path physical
+folders listed below are superseded by
+[identity-keyed text storage](schema.md#physical-storage-by-identity). Logical
+addresses and their limits are unchanged.
 
 Start from the existing
 [structural JSON mockup](../earnest/mockups/structural-json/project.json)
@@ -159,14 +166,44 @@ support for any reflog/recovery requirement separately. Text diffs use
 collapsed API operation log.
 
 Use one owner and serialized mutations. Each operation checks stale state,
-plans its complete final namespace, validates before writing, updates affected
+plans its complete final state, validates before writing, updates affected
 files/references/annotations, and establishes a successful recovery checkpoint.
-Swaps and case-only renames require safe intermediate paths and final-state
-collision checks.
-Enforce the schema's per-segment and total relative-path limits and preflight
-host-specific absolute/component limits for every affected descendant and
-temporary rename path before writing. Errors identify the offending path and
-limit; never silently truncate slugs or switch to UUID-backed storage.
+Text is stored by identity, so structural operations write only `project.json`;
+text edits, creation, removal, and inline/external migration also write or
+delete files under `text/`. No temporary rename paths are needed.
+Enforce the schema's per-segment and total logical-address limits for every
+affected descendant, and check host limits for the workspace root and physical
+paths. Errors identify the offending address or path and limit; never silently
+truncate slugs.
+
+### Before implementation
+
+1. Migrate the fixture to [identity-keyed storage](schema.md#physical-storage-by-identity):
+   move the 31 scene text files to `text/<scene $id>/text.txt`, update the
+   fixture checks' filename resolution, and set `$format` to
+   `browser-git-authoring/2`. Repository creation copies the fixture as is
+   and needs no change.
+2. Choose the write and recovery mechanism for a batch that changes
+   `project.json` and several text files. One candidate: after each successful
+   batch, record a commit object under a private ref (not a branch) with
+   isomorphic-git, and recover a failed write by restoring that tree. Read
+   tools do not depend on this choice.
+3. Add a runtime validator for whole projects. Final-state validation needs
+   it, and stage 1 deferred it.
+4. Bring in the CodeMirror text-change model by narrowly adapting
+   [text.ts](../text-editing-annotations/text.ts), and add `@codemirror/state`
+   and `@codemirror/merge` to the root package.
+
+### Implementation order
+
+Build in scenario order so that each slice is independently testable:
+
+1. `outline`, `read`, `search`, and `more` over the in-memory project.
+2. `edit` with `replaceText`, `setField`, and `retitle`, plus `changes`,
+   `status`, and `commit` (scenario steps 1, 2, and 4).
+3. `annotate` and annotation mapping (step 3).
+4. `freshenSlug`, `setSlug`, and swaps (steps 5 and 6).
+5. `move`, `insert`, labels, and `through` (step 7).
 
 **Acceptance:** Focused tests establish successful operations and explicit
 rejection of stale edits, ambiguous replacements, collisions, invalid paths,
@@ -181,7 +218,7 @@ Build an assertion-backed scenario from small operations:
 2. Edit a beat and replace a selected passage.
 3. Add an annotation, then edit its target using the shared text-change model.
 4. Rename a scene's title without freshening its slug.
-5. Explicitly freshen its slug and relocate the associated text files.
+5. Explicitly freshen its slug; its text files stay in place.
 6. Swap two sibling names; reject a separate final-name collision.
 7. Move a scene between acts while preserving identity and collection order.
 8. Complete the author turn and inspect its changes as the agent.
@@ -192,10 +229,11 @@ Build an assertion-backed scenario from small operations:
 Introduce operations only when their scenario needs them. Use a single working
 copy and active branch; do not create linked worktrees or per-turn branches.
 
-Inject a failure during a multi-file rename to prove recovery to the last
-fully successful operation. Deepen failures around staging and commit/handoff
-only after selecting the recovery checkpoint mechanism. Include created,
-temporary, and untracked paths; do not assume the current index is complete.
+Inject a failure during a batch that writes `project.json` and several text
+files to prove recovery to the last fully successful operation. Deepen
+failures around staging and commit/handoff only after selecting the recovery
+checkpoint mechanism. Include created, deleted, and untracked paths; do not
+assume the current index is complete.
 Do not claim process-termination recovery based solely on a caught exception.
 
 **Acceptance:** Compare expected content, identity, order, references, anchors,
@@ -215,9 +253,12 @@ The CLI should print:
 
 Inspect whether these are understandable without repeatedly dereferencing UUIDs.
 Logical change summaries match nodes by `$id`, so they report moves and renames
-directly; raw file comparisons may still show rename-as-delete/add. Retain
-identities and conversational context. Use Git snapshots as the historical
-authority, not a second operation-derived diff system.
+directly. Raw Git output names text files by identity; provide a small filter
+that reads `git diff` output on standard input and rewrites each
+`text/<$id>/<field>` path to its logical address, using `project.json` from the
+compared commits. Retain identities and conversational context. Use Git
+snapshots as the historical authority, not a second operation-derived diff
+system.
 
 Measure structural JSON size, edit/read latency, and retained storage growth
 under repeated small text edits. Distinguish processing cost from disk growth
