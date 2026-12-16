@@ -28,9 +28,9 @@
   Exercise author/agent turns with native files and Git, passage annotations,
   edited proposal fragments, concurrent contributions and history reuse.
 - [Browser-local Git authoring](browser-git-authoring/README.md)
-  (schema and canonical fixture validated): Define ordered named nodes, semantic
-  text paths, and an Earnest fixture with lossless source reconstruction.
-  Disk repository creation and guarded cleanup await review and runtime testing;
+  (schema, fixture, and disposable repositories validated): Define ordered named
+  nodes, semantic text paths, and an Earnest fixture with lossless reconstruction.
+  Disk and memfs repository creation and guarded cleanup pass on Windows;
   editing APIs, browser storage, and recovery remain unimplemented.
 - [Graph history and blame](graph-history/README.md) (scoped history and row
   provenance implemented): Verify node/list/subtree history, recursive historical

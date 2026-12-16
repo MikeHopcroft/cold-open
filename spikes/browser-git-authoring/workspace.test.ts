@@ -1,55 +1,82 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import git from 'isomorphic-git';
+import { memfs } from 'memfs';
 import { cleanupWorkspace, createFixtureRepository } from './workspace.ts';
+import type { WorkspaceFilesystem, WorkspaceOptions } from './workspace.ts';
 
 const fixture = fileURLToPath(new URL('./fixture', import.meta.url));
 const markerName = '.cold-open-workspace-owner';
 
-async function create(t: TestContext) {
-  const result = await createFixtureRepository();
-  t.diagnostic(`Workspace retained if test fails: ${result.workspace.directory}`);
+async function create(t: TestContext, options: WorkspaceOptions = {}) {
+  const result = await createFixtureRepository(options);
+  const lifetime = options.fs && options.fs !== fs ? 'Virtual workspace (process-local)' : 'Disk workspace retained if test fails';
+  t.diagnostic(`${lifetime}: ${result.workspace.directory}`);
   return result;
 }
 
-async function assertFixture(dir: string, source = fixture): Promise<void> {
+async function assertFixture(dir: string, filesystem: WorkspaceFilesystem = fs, source = fixture): Promise<void> {
   for (const name of await fs.promises.readdir(source)) {
     const path = join(source, name);
     const destination = join(dir, relative(fixture, path));
-    if ((await fs.promises.lstat(path)).isDirectory()) await assertFixture(dir, path);
-    else assert.deepEqual(await fs.promises.readFile(destination), await fs.promises.readFile(path));
+    if ((await fs.promises.lstat(path)).isDirectory()) await assertFixture(dir, filesystem, path);
+    else assert.deepEqual(await filesystem.promises.readFile(destination), await fs.promises.readFile(path));
   }
 }
 
-test('fresh repositories preserve all fixture bytes and have an independent clean initial commit', async (t) => {
-  const first = await create(t);
-  const second = await create(t);
-  assert.notEqual(first.workspace.directory, second.workspace.directory);
-  assert.equal(first.initialCommit, second.initialCommit, 'Fixed fixture and identity produce a reproducible snapshot.');
-  for (const { workspace, initialCommit } of [first, second]) {
-    const dir = workspace.repositoryDirectory;
-    await assertFixture(dir);
-    assert.equal(await git.currentBranch({ fs, dir }), 'main');
-    const files = await git.listFiles({ fs, dir });
-    assert.equal(files.length, 32);
-    assert(!files.some((file) => file.includes(markerName)));
-    const commit = await git.readCommit({ fs, dir, oid: initialCommit });
-    assert.deepEqual(commit.commit.parent, []);
-    assert.equal(commit.commit.author.email, 'spike@example.invalid');
-    for (const [, head, workdir, stage] of await git.statusMatrix({ fs, dir })) {
-      assert.deepEqual([head, workdir, stage], [1, 1, 1]);
+for (const backend of ['disk', 'memory']) {
+  test(`${backend}: fresh repositories preserve fixture bytes and have independent clean initial commits`, async (t) => {
+    const filesystem = backend === 'disk' ? fs : memfs().fs;
+    const temporaryRoot = backend === 'disk' ? tmpdir() : join(tmpdir(), `cold-open-memory-${randomUUID()}`);
+    if (backend === 'memory') {
+      await assert.rejects(fs.promises.lstat(temporaryRoot), { code: 'ENOENT' });
+      await filesystem.promises.mkdir(temporaryRoot, { recursive: true });
     }
+    const options = { fs: filesystem, temporaryRoot };
+    const first = await create(t, options);
+    const second = await create(t, options);
+    assert.notEqual(first.workspace.directory, second.workspace.directory);
+    assert.equal(first.initialCommit, second.initialCommit, 'Fixed fixture and identity produce a reproducible snapshot.');
+    for (const { workspace, initialCommit } of [first, second]) {
+      const dir = workspace.repositoryDirectory;
+      await assertFixture(dir, filesystem);
+      assert.equal(await git.currentBranch({ fs: filesystem, dir }), 'main');
+      const files = await git.listFiles({ fs: filesystem, dir });
+      assert.equal(files.length, 32);
+      assert(!files.some((file) => file.includes(markerName)));
+      const commit = await git.readCommit({ fs: filesystem, dir, oid: initialCommit });
+      assert.deepEqual(commit.commit.parent, []);
+      assert.equal(commit.commit.author.email, 'spike@example.invalid');
+      for (const [, head, workdir, stage] of await git.statusMatrix({ fs: filesystem, dir })) {
+        assert.deepEqual([head, workdir, stage], [1, 1, 1]);
+      }
+    }
+    await filesystem.promises.writeFile(join(first.workspace.repositoryDirectory, 'project.json'), 'changed');
+    await assertFixture(second.workspace.repositoryDirectory, filesystem);
+    await cleanupWorkspace(first.workspace);
+    await assert.rejects(filesystem.promises.lstat(first.workspace.directory), { code: 'ENOENT' });
+    await cleanupWorkspace(second.workspace);
+    await assert.rejects(cleanupWorkspace(first.workspace), /original owned workspace handle/);
+    if (backend === 'memory') {
+      assert.deepEqual(await filesystem.promises.readdir(temporaryRoot), []);
+      await assert.rejects(fs.promises.lstat(temporaryRoot), { code: 'ENOENT' });
+    }
+  });
+}
+
+test('creation rejects blank/relative temporary roots and storage inside ColdOpen before allocating', async () => {
+  for (const temporaryRoot of ['', '.']) {
+    await assert.rejects(createFixtureRepository({ temporaryRoot }), /nonempty absolute path/);
   }
-  await fs.promises.writeFile(join(first.workspace.repositoryDirectory, 'project.json'), 'changed');
-  await assertFixture(second.workspace.repositoryDirectory);
-  await cleanupWorkspace(first.workspace);
-  await assert.rejects(fs.promises.lstat(first.workspace.directory), { code: 'ENOENT' });
-  await cleanupWorkspace(second.workspace);
-  await assert.rejects(cleanupWorkspace(first.workspace), /original owned workspace handle/);
+  for (const temporaryRoot of [fileURLToPath(new URL('../../', import.meta.url)), fixture]) {
+    await assert.rejects(createFixtureRepository({ temporaryRoot }), /outside the ColdOpen checkout/);
+  }
 });
 
 test('cleanup rejects fabricated handles including roots, blank paths, and checkout paths', async () => {

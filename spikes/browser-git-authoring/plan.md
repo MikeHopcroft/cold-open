@@ -1,8 +1,7 @@
 # Progressive exploration plan
 
-**Status: stage 1 complete. Stage 2 disk implementation awaits cleanup review
-and runtime validation; memory-filesystem support remains pending. Later stages
-remain planned and are not implemented.**
+**Status: stages 1 and 2 complete, validated on Windows with disk and memory
+filesystems. Later stages remain planned and are not implemented.**
 
 Implement the [design](README.md) progressively, starting with a Node CLI and
 the real filesystem. Use isomorphic-git as a library, not the Git executable.
@@ -86,13 +85,16 @@ new mapping logic.
 
 ## 2. Create a fresh disposable repository for each run
 
-**In progress:** [disk workspace creation and cleanup](workspace.ts),
+**Completed:** [disk/memory workspace creation and cleanup](workspace.ts),
 [creation-only command](create-repository.ts), and [focused tests](workspace.test.ts)
-are implemented and type-checked. Neither workspace code nor cleanup tests have
-been executed; the user must review cleanup before execution. See the
-[cleanup review checklist](README.md#cleanup-review-checklist). Native `fs` is
-the initial backend; filesystem/root injection and memory compatibility remain
-pending. Process-exit reclamation of retained workspaces is not implemented.
+are implemented, type-checked, and runtime-validated on Windows after cleanup
+review and execution approval. Six workspace checks pass, including the same
+fixture/commit/isolation/cleanup scenario against native `fs` and memfs and
+explicit checks that memory runs create no disk parent. Filesystem and temporary
+root are injectable; the memory-only CLI is smoke-tested. See the
+[cleanup review checklist](README.md#cleanup-review-checklist). Other operating
+systems, browser storage, durability, and cross-session reclamation remain
+unverified or out of scope.
 
 Prefer building from the canonical fixture on every run:
 

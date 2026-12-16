@@ -1,7 +1,7 @@
 # Browser-local Git authoring
 
-**Status: stage 1 complete. Stage 2 disk-repository creation and guarded cleanup
-are implemented but await cleanup review and runtime testing. Editing APIs,
+**Status: stages 1 and 2 complete: canonical fixture, disposable disk/memory
+repositories, and guarded cleanup are validated on Windows. Editing APIs,
 browser storage, and agent integration are not implemented. These choices are
 a spike baseline, not an adopted architecture.**
 
@@ -41,14 +41,20 @@ annotation mapper is implemented or validated here. Populated conversation and
 fragment schemas, external conversation storage, and runtime validation of
 arbitrary edited projects remain deferred.
 
-## Stage 2: disposable disk repositories (awaiting review)
+## Stage 2: disposable disk and memory repositories
 
 - [Workspace implementation and cleanup](workspace.ts).
 - [Repository creation command](create-repository.ts).
 - [Repository and cleanup tests](workspace.test.ts).
 
-**Review gate:** strict TypeScript checking and the workspace tests pass on
-Windows. Do not treat stage 2 as complete until the cleanup code is approved.
+Cleanup was reviewed and execution approved. Strict TypeScript checking and
+all six workspace tests pass on Windows. The same repository scenario passes
+against native Node `fs` and memfs: exact fixture bytes, 32 tracked files, a
+reproducible initial commit, clean status, independent workspaces, and cleanup.
+The memory test also verifies that its temporary parent never exists on disk.
+The rejection tests cover invalid roots, fabricated/copied handles, changed or
+missing markers, and directory links whose targets must remain untouched.
+macOS and Linux runtime behavior has not been verified.
 
 The implementation allocates a unique directory with `mkdtemp` under the
 canonical OS temporary directory, outside ColdOpen. A private ownership marker
@@ -64,11 +70,30 @@ initial commit ID; it never invokes cleanup:
 node spikes\browser-git-authoring\create-repository.ts
 ```
 
-After cleanup review, the runtime checks can be run with:
+For an entirely disposable working repository with no disk writes, use:
 
 ```powershell
-node --test spikes\browser-git-authoring\workspace.test.ts
+node spikes\browser-git-authoring\create-repository.ts --memory
 ```
+
+This command uses a fresh memfs volume, prints virtual paths and the initial
+commit ID, and discards the volume on process exit. It still reads the source
+fixture from disk. The memory CLI has also been smoke-tested.
+
+Run both fixture and workspace checks with:
+
+```powershell
+node --test spikes\browser-git-authoring\fixture.test.ts spikes\browser-git-authoring\workspace.test.ts
+```
+
+`createFixtureRepository({ fs, temporaryRoot })` accepts an injected filesystem
+and an existing absolute temporary parent in that filesystem. Defaults are
+native Node `fs` and the OS temporary directory; no global filesystem is patched.
+For memfs, create the virtual parent first. The fixture is always read from the
+canonical disk source. Cleanup records the selected backend privately with the
+owned handle; callers cannot choose a different backend at cleanup time.
+Blank/relative roots and roots inside ColdOpen are rejected before allocation.
+Both backends use the same allocation, copy, Git, and cleanup code.
 
 ### Cleanup review checklist
 
@@ -88,9 +113,10 @@ anything.
 Deletion is a bottom-up walk of individual `unlink` and empty-directory `rmdir`
 calls: no recursive `rm`, force flag, wildcard, or deletion of the
 temporary-directory root. The ownership marker is removed last, immediately
-before the allocation directory, so a failed cleanup can be retried with the
-same handle. A failure surfaces explicitly and can leave a partially removed
-workspace; cleanup is not transactional.
+before the allocation directory. Failures before marker removal can be retried
+with the same handle. If the final directory removal fails after marker removal,
+automatic retry is not supported. A failure surfaces explicitly and can leave a
+partially removed workspace; cleanup is not transactional.
 
 Creation failures retain their allocation and report its path without attempting
 automatic cleanup. Tests report allocated paths and clean up only after their
@@ -103,9 +129,13 @@ Retained workspaces cannot be automatically reclaimed after their process exits:
 the in-memory capability is intentionally not recoverable from a printed path
 or marker alone. Cross-session reclamation would need a separate reviewed design.
 
-This first increment uses native Node `fs` and OS temporary storage. Filesystem
-injection and memfs compatibility remain pending; disk results will not establish
-browser behavior or durability.
+Native Node `fs` and memfs are supported through a small structural interface for
+the operations used here, not a general filesystem framework. memfs normalizes
+Windows input paths to POSIX-style realpaths; the allocation code converts those
+back to host path syntax before applying the same boundary checks.
+Memory results do not establish disk durability, browser quota handling, or crash
+recovery. Retained disk repositories still require manual removal after process
+exit; cross-session reclamation remains out of scope.
 
 ## Proposed architecture
 
