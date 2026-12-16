@@ -38,6 +38,11 @@ unambiguous. Every tool and operation declares the kinds, and where relevant
 the node types, it accepts. Any other address is rejected with `wrong_kind`,
 which reports the expected and actual kind and type.
 
+Parameters are named for the kind they accept: `node`, `collection`, or
+`field`, where `field` means a text or value field as each operation states.
+Tool schemas then tell the caller what to pass. Tools that accept several
+kinds, such as `read` and `outline`, use `address`.
+
 Every returned node includes its `$id`, so callers can follow it after a move
 or slug change. Tools do not accept `$id` in place of an address.
 
@@ -229,7 +234,7 @@ changes(args: { from: string; to?: string; scope?: string; limit?: number })
 Compares two snapshots (commit IDs, `HEAD`, or `working`; `to` defaults to
 `working`). There is no Git CLI or `git diff`: isomorphic-git's tree walk
 compares blob IDs to find changed files. Then both sides' `project.json` and
-changed text files are loaded. Each `text/<shard>/<$id>/<field path>` file maps to its
+changed text files are loaded. Each `files/<shard>/<$id>/<field path>` file maps to its
 node and field, and nodes are matched on `$id`, so moves and renames are
 reported as such rather than as deletions and additions. Git snapshots remain
 the authority; no operation log is involved.
@@ -306,20 +311,21 @@ A batch can be planned entirely from one read:
 - An operation targeting a node that an earlier operation removed fails with
   `not_found` and its operation index.
 
-| Operation | Accepts | Arguments |
-| --- | --- | --- |
-| `replaceText` | Text field | `find`, `replace`, `expectedCount` (default 1) |
-| `setField` | Value or text field | `value`; replacing a whole text field follows the annotation rules for full replacement |
-| `insert` | Collection | `node`, `label?`, `after?`, `atStart?` |
-| `move` | Node | `through?`, `toCollection`, `after?`, `atStart?` |
-| `retitle` | Node | `title`; the slug is unchanged |
-| `freshenSlug` | Node | Derives the slug from the current title |
-| `setSlug` | Node | `slug` |
-| `remove` | Node, including annotations | — |
-| `annotate` | Text field | `slug`, `body`, and a target form below |
+| Operation | Arguments |
+| --- | --- |
+| `replaceText` | `field` (text), `find`, `replace`, `expectedCount` (default 1) |
+| `setField` | `field` (value or text), `value`; replacing a whole text field follows the annotation rules for full replacement |
+| `insert` | `collection`, `value` (the new node), `label?`, `after?`, `atStart?` |
+| `move` | `node`, `through?`, `toCollection`, `after?`, `atStart?` |
+| `retitle` | `node`, `title`; the slug is unchanged |
+| `freshenSlug` | `node`; derives the slug from the current title |
+| `setSlug` | `node`, `slug` |
+| `remove` | `node`, including annotations |
+| `annotate` | `field` (text), `slug`, `body`, and a target form below |
 
-`move` with `through` moves the contiguous run of siblings from `address` to
-`through` in their base order. Both must be in the same collection.
+`after` and `through` are sibling node addresses or labels. `move` with
+`through` moves the contiguous run of siblings from `node` to `through` in
+their base order. Both must be in the same collection.
 
 `freshenSlug` follows the
 [schema's slug rules](schema.md#slug-creation-and-freshening): it keeps the
@@ -341,7 +347,7 @@ paths fail with `path_too_long`. The caller then chooses a slug with `setSlug`.
 
 The result reports the resolved `range` and line span. Annotations are
 resolved with `setField` on `annotations/<slug>/resolved` and removed with
-`remove`; an address that is not an annotation is rejected with `wrong_kind`.
+`remove`.
 
 Every operation that changes text maps the affected annotations itself, through
 that operation's own change set, using the
@@ -470,10 +476,10 @@ Edit in one batch:
 await project.edit({
   revision: 'r1',
   operations: [
-    { op: 'replaceText', address: `${scene}/text`,
+    { op: 'replaceText', field: `${scene}/text`,
       find: 'I didn’t think it polite to listen, sir.',
       replace: 'I didn’t think it proper to listen, sir.' },
-    { op: 'retitle', address: scene, title: 'I.1 - Cucumber Sandwiches' },
+    { op: 'retitle', node: scene, title: 'I.1 - Cucumber Sandwiches' },
   ],
 });
 ```
@@ -504,7 +510,7 @@ A rejected edit changes nothing and lists candidates:
 ```ts
 await project.edit({
   revision: 'r2',
-  operations: [{ op: 'replaceText', address: `${scene}/text`, find: 'sir.', replace: 'sir!' }],
+  operations: [{ op: 'replaceText', field: `${scene}/text`, find: 'sir.', replace: 'sir!' }],
 });
 ```
 
@@ -550,7 +556,7 @@ await project.read({ address: scene5 });                                        
 await project.read({ address: `${scene5}/text`, lines: { from: 26, to: 36 } });
 // … [34, ""], [35, "GWENDOLEN."], [36, "Yes, mamma. [Goes out, looking back at Jack.]"]
 await project.edit({ revision: 'r2', operations: [
-  { op: 'annotate', address: `${scene5}/text`, slug: 'tighten-the-overruling',
+  { op: 'annotate', field: `${scene5}/text`, slug: 'tighten-the-overruling',
     body: 'Tighten this exchange before Gwendolen leaves.', lines: { from: 1, to: 33 } },
 ] });
 ```
@@ -561,15 +567,15 @@ new scene is filled through its label:
 
 ```ts
 await project.edit({ revision: 'r3', operations: [
-  { op: 'move', address: 'script/acts/act-i/scenes/i-9-packing-for-bunbury',
+  { op: 'move', node: 'script/acts/act-i/scenes/i-9-packing-for-bunbury',
     through: 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret',
     toCollection: 'script/acts/act-ii/scenes', atStart: true },
-  { op: 'retitle', address: 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret',
+  { op: 'retitle', node: 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret',
     title: 'II.0 - The Shirt-Cuff Secret' },
   { op: 'insert', collection: 'script/acts/act-i/scenes', label: '@dinner',
     after: 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage',
-    node: { $slug: 'i-1a-after-dinner', title: 'I.1a - After Dinner', text: '', beats: [] } },
-  { op: 'move', address: 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/beats/algernon-dismisses-lane-then-blames-the-lower-orders',
+    value: { $slug: 'i-1a-after-dinner', title: 'I.1a - After Dinner', text: '', beats: [] } },
+  { op: 'move', node: 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/beats/algernon-dismisses-lane-then-blames-the-lower-orders',
     toCollection: '@dinner/beats' },
 ] });
 ```
@@ -584,6 +590,3 @@ an added scene, with every moved node keeping its `$id`.
 - Whether `search` needs case-insensitive or whole-word options.
 - How type guides are stored and edited, including an explicit field-order
   list that survives alphabetical serialization.
-- Whether parameter names should state the address kind they accept, for
-  example `move({ node, toCollection })` and `replaceText({ field, find })`,
-  instead of a generic `address`.

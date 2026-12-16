@@ -170,7 +170,7 @@ plans its complete final state, validates before writing, updates affected
 files/references/annotations, and establishes a successful recovery checkpoint.
 Text is stored by identity, so structural operations write only `project.json`;
 text edits, creation, removal, and inline/external migration also write or
-delete files under `text/`. No temporary rename paths are needed.
+delete files under `files/`. No temporary rename paths are needed.
 Enforce the schema's per-segment and total logical-address limits for every
 affected descendant, and check host limits for the workspace root and physical
 paths. Errors identify the offending address or path and limit; never silently
@@ -179,15 +179,26 @@ truncate slugs.
 ### Before implementation
 
 1. Migrate the fixture to [identity-keyed storage](schema.md#physical-storage-by-identity):
-   move the 31 scene text files to `text/<shard>/<scene $id>/text.txt`, update the
+   move the 31 scene text files to `files/<shard>/<scene $id>/text.txt`, update the
    fixture checks' filename resolution, and set `$format` to
    `browser-git-authoring/2`. Repository creation copies the fixture as is
    and needs no change.
-2. Choose the write and recovery mechanism for a batch that changes
-   `project.json` and several text files. One candidate: after each successful
-   batch, record a commit object under a private ref (not a branch) with
-   isomorphic-git, and recover a failed write by restoring that tree. Read
-   tools do not depend on this choice.
+2. Implement the write and recovery mechanism, a write-ahead journal, for a
+   batch that changes `project.json` and several text files:
+   1. Write each new file's content to the Git object store as a blob.
+   2. Write a journal listing each path's new blob ID or deletion, to a
+      temporary name, then rename it into place.
+   3. Apply the files, writing `project.json` last.
+   4. Delete the journal.
+
+   On reopen, replay any leftover journal; every step can be repeated safely.
+   A crash therefore loses at most the batch in flight. Staging each
+   successful batch and restoring files from the index was also considered:
+   isomorphic-git rewrites `.git/index` in place rather than by atomic
+   rename, so a crash while staging could corrupt the index and lose every
+   batch since the last commit. Verify that rename is atomic for each
+   filesystem adapter (native, memory, LightningFS). Read tools do not depend
+   on this mechanism.
 3. Add a runtime validator for whole projects. Final-state validation needs
    it, and stage 1 deferred it.
 4. Bring in the CodeMirror text-change model by narrowly adapting
@@ -255,7 +266,7 @@ Inspect whether these are understandable without repeatedly dereferencing UUIDs.
 Logical change summaries match nodes by `$id`, so they report moves and renames
 directly. Raw Git output names text files by identity; provide a small filter
 that reads `git diff` output on standard input and rewrites each
-`text/<shard>/<$id>/<field>` path to its logical address, using `project.json` from the
+`files/<shard>/<$id>/<field>` path to its logical address, using `project.json` from the
 compared commits. Retain identities and conversational context. Use Git
 snapshots as the historical authority, not a second operation-derived diff
 system.

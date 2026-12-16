@@ -79,11 +79,12 @@ components or other extensions are allowed.
 External text is stored by identity, not by logical address:
 
 ```text
-text/<shard>/<owner $id>/<field path>.<txt|md>
+files/<shard>/<owner $id>/<field path>.<txt|md>
 ```
 
 These are storage paths only. Logical addresses are unaffected, and the API
-never exposes physical paths.
+never exposes physical paths. The folder is named for the `$file` references
+it stores.
 
 The owner is the nearest node containing the field, and the field path is the
 field's address relative to that node. A node can have several text fields:
@@ -103,10 +104,10 @@ random trailing characters instead.
 
 | Logical field address | `$file` | Physical path |
 | --- | --- | --- |
-| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text` | `text.txt` | `text/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt` |
-| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/notes` | `notes.md` | `text/25/25c96788-3df6-4aa7-a532-ccc5064303e8/notes.md` |
-| `treatment` | `treatment.md` | `text/<shard>/<root $id>/treatment.md` |
-| `annotations/check-name/source/text` | `text.txt` | `text/<shard>/<annotation $id>/source/text.txt` |
+| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text` | `text.txt` | `files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt` |
+| `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/notes` | `notes.md` | `files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/notes.md` |
+| `treatment` | `treatment.md` | `files/<shard>/<root $id>/treatment.md` |
+| `annotations/check-name/source/text` | `text.txt` | `files/<shard>/<annotation $id>/source/text.txt` |
 
 Moving, reordering, or renaming nodes and freshening slugs change only
 `project.json`; text files stay in place. Removing a node removes its text
@@ -151,7 +152,7 @@ Reserve case-insensitive Windows device names (`con`, `prn`, `aux`, `nul`,
 `com0` through `com9`, and `lpt0` through `lpt9`) and the segments `project`
 and `project-json`. Field names appear in physical filenames, so the device
 names must be rejected there; slugs keep the same rule so that one rule covers
-every segment. The root `project.json`, the `text` storage folder, `.git`, and
+every segment. The root `project.json`, the `files` storage folder, `.git`, and
 future service-owned metadata are not author-addressable content. Schema
 metadata keys beginning with `$` are not logical address steps.
 
@@ -275,9 +276,9 @@ source: { version, text, from, to }
 
 An annotation is itself a named node in the ordered `annotations` array.
 Its `body` can use `{"$file": "body.md"}`, stored at
-`text/<shard>/<annotation $id>/body.md`, and `source.text` can use
+`files/<shard>/<annotation $id>/body.md`, and `source.text` can use
 `{"$file": "text.txt"}`, stored at
-`text/<shard>/<annotation $id>/source/text.txt`.
+`files/<shard>/<annotation $id>/source/text.txt`.
 These source records are inline owned data, not separate nodes.
 Removing resolved/obsolete annotations is allowed; commits retain old versions.
 This stage defines the representation; it adds no new mapping implementation.
