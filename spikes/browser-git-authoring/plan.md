@@ -220,8 +220,8 @@ Build in scenario order so that each slice is independently testable:
 
 1. **Done:** `outline`, `read`, `search`, and `more` over the in-memory
    project, plus `describe`.
-2. `edit` with `replaceText`, `setField`, and `retitle`, plus `changes`,
-   `status`, and `commit` (scenario steps 1, 2, and 4).
+2. `edit` with `replaceText`, `setField`, and `retitle` (**done**), plus
+   `changes`, `status`, and `commit` (scenario steps 1, 2, and 4).
 3. `annotate` and annotation mapping (step 3).
 4. `freshenSlug`, `setSlug`, and swaps (steps 5 and 6).
 5. `move`, `insert`, labels, and `through` (step 7).

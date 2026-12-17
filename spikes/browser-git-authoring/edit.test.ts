@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { memfs } from 'memfs';
+import { ProjectSession } from './api.ts';
+import type { JournalFilesystem } from './journal.ts';
+import { loadProject, ProjectError } from './project.ts';
+import { cleanupWorkspace, createFixtureRepository } from './workspace.ts';
+
+const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
+const sceneFile = ['files', '25', '25c96788-3df6-4aa7-a532-ccc5064303e8', 'text.txt'];
+const polite = 'I didn’t think it polite to listen, sir.';
+
+async function workspace(t: TestContext, backend: 'disk' | 'memory' = 'memory') {
+  const filesystem = (backend === 'disk' ? fs : memfs().fs) as unknown as JournalFilesystem;
+  const temporaryRoot = backend === 'disk' ? tmpdir() : join(tmpdir(), `cold-open-edit-${randomUUID()}`);
+  if (backend === 'memory') await filesystem.promises.mkdir(temporaryRoot, { recursive: true });
+  const { workspace } = await createFixtureRepository({ fs: filesystem, temporaryRoot });
+  t.diagnostic(`${backend} workspace: ${workspace.directory}`);
+  const dir = workspace.repositoryDirectory;
+  const journal = backend === 'memory' ? { unlinkBeforeReplace: true } : {};
+  const open = (options: object = {}) =>
+    ProjectSession.openWritable(filesystem, dir, { journal: { ...journal, ...options } });
+  const sceneText = () => filesystem.promises.readFile(join(dir, ...sceneFile), 'utf8');
+  return { fs: filesystem, dir, open, sceneText, cleanup: () => cleanupWorkspace(workspace) };
+}
+
+async function rejectsWith(code: string, run: () => Promise<unknown>, details: Record<string, unknown> = {}) {
+  await assert.rejects(run, (error: unknown) => {
+    assert(error instanceof ProjectError, String(error));
+    assert.equal(error.code, code, error.message);
+    for (const [key, value] of Object.entries(details)) assert.deepEqual(error.details[key], value, key);
+    return true;
+  });
+}
+
+for (const backend of ['disk', 'memory'] as const) {
+  test(`${backend}: replaceText edits a scene file, advances the revision, and survives reopening`, async (t) => {
+    const { fs: filesystem, dir, open, sceneText, cleanup } = await workspace(t, backend);
+    const session = await open();
+    const before = session.revision;
+    const result: any = await session.edit({
+      revision: before,
+      operations: [{ op: 'replaceText', field: `${scene}/text`, find: polite, replace: polite.replace('polite', 'proper') }],
+    });
+    assert.notEqual(result.revision, before);
+    assert.equal(result.revision, session.revision);
+    assert.deepEqual(result.changes, [{ kind: 'textEdited', $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', address: `${scene}/text` }]);
+    assert.deepEqual(result.files, { written: [sceneFile.join('/')], deleted: [] });
+    assert.match(await sceneText(), /I didn’t think it proper to listen, sir\./);
+    const reread: any = session.read({ address: `${scene}/text`, lines: { from: 12, to: 12 } });
+    assert.deepEqual(reread.lines, [[12, 'I didn’t think it proper to listen, sir.']]);
+    const reopened = await ProjectSession.open(filesystem.promises, dir);
+    assert.equal((reopened.search({ query: 'think it proper' }) as any).matches.length, 1);
+    await cleanup();
+  });
+}
+
+test('stale revisions and cursors are rejected after an edit', async (t) => {
+  const { open, cleanup } = await workspace(t);
+  const session = await open();
+  const base = session.revision;
+  const cursor = (session.search({ query: 'sir.', scope: `${scene}/text`, limit: 1 }) as any).truncation.next;
+  await session.edit({ revision: base, operations: [{ op: 'retitle', node: scene, title: 'I.1 - Cucumber Sandwiches' }] });
+  await rejectsWith('stale_revision', () => session.edit({
+    revision: base, operations: [{ op: 'retitle', node: scene, title: 'Again' }],
+  }), { current: session.revision });
+  assert.throws(() => session.more({ cursor }), (error: unknown) => error instanceof ProjectError && error.code === 'stale_revision');
+  assert.throws(() => session.read({ address: scene, revision: base }),
+    (error: unknown) => error instanceof ProjectError && error.code === 'stale_revision');
+  await cleanup();
+});
+
+test('replaceText matches typed quotes, reports notes, and rejects missing or ambiguous matches', async (t) => {
+  const { open, sceneText, cleanup } = await workspace(t);
+  const session = await open();
+  const original = await sceneText();
+  await rejectsWith('ambiguous_match', () => session.edit({
+    revision: session.revision, operations: [{ op: 'replaceText', field: `${scene}/text`, find: 'sir.', replace: 'sir!' }],
+  }), { operation: 0, found: 6 });
+  await rejectsWith('no_match', () => session.edit({
+    revision: session.revision, operations: [{ op: 'replaceText', field: `${scene}/text`, find: 'not in the scene', replace: 'x' }],
+  }), { operation: 0 });
+  assert.equal(await sceneText(), original);
+
+  const result: any = await session.edit({
+    revision: session.revision,
+    operations: [{ op: 'replaceText', field: `${scene}/text`, find: "I didn't think it polite", replace: "I didn't think it proper" }],
+  });
+  assert.match(await sceneText(), /I didn't think it proper to listen/);
+  assert.deepEqual(result.notes, [
+    'Operation 0: the replacement uses straight quotes where the matched text uses curly ones; it was inserted as given.',
+  ]);
+  const all: any = await session.edit({
+    revision: session.revision,
+    operations: [{ op: 'replaceText', field: `${scene}/text`, find: 'sir.', replace: 'sir!', expectedCount: 6 }],
+  });
+  assert.equal(all.changes.length, 1);
+  assert.equal((await sceneText()).match(/sir!/g)?.length, 6);
+  await cleanup();
+});
+
+test('a batch applies operations in order and is all or nothing', async (t) => {
+  const { fs: filesystem, dir, open, sceneText, cleanup } = await workspace(t);
+  const session = await open();
+  const original = await sceneText();
+  const revision = session.revision;
+  await rejectsWith('no_match', () => session.edit({
+    revision,
+    operations: [
+      { op: 'replaceText', field: `${scene}/text`, find: polite, replace: 'Changed.' },
+      { op: 'replaceText', field: `${scene}/text`, find: 'missing', replace: 'x' },
+    ],
+  }), { operation: 1 });
+  assert.equal(await sceneText(), original);
+  assert.equal(session.revision, revision);
+
+  await session.edit({
+    revision,
+    operations: [
+      { op: 'replaceText', field: `${scene}/text`, find: polite, replace: 'First edit.' },
+      { op: 'replaceText', field: `${scene}/text`, find: 'First edit.', replace: 'Second edit.' },
+      { op: 'retitle', node: scene, title: 'I.1 - Retitled' },
+    ],
+  });
+  assert.match(await sceneText(), /Second edit\./);
+  const project = JSON.parse(await filesystem.promises.readFile(join(dir, 'project.json'), 'utf8'));
+  assert.equal(project.script.acts[0].scenes[0].title, 'I.1 - Retitled');
+  assert.equal(project.script.acts[0].scenes[0].$slug, 'i-1-cucumber-sandwiches-and-marriage');
+  await cleanup();
+});
+
+test('setField replaces text and values, and schema violations write nothing', async (t) => {
+  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const session = await open();
+  const beat = `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing/text`;
+  const result: any = await session.edit({
+    revision: session.revision, operations: [{ op: 'setField', field: beat, value: 'Algernon plays.' }],
+  });
+  assert.deepEqual(result.changes, [{
+    kind: 'fieldChanged', $id: '34dadb89-298b-4194-be0d-1cf64b5441e1', address: beat,
+    from: 'Algernon prizes the expression of his piano playing over accuracy; Lane refuses to judge it.',
+    to: 'Algernon plays.',
+  }]);
+  const before = await filesystem.promises.readFile(join(dir, 'project.json'), 'utf8');
+  await rejectsWith('schema_violation', () => session.edit({
+    revision: session.revision, operations: [{ op: 'setField', field: 'transcript', value: ['not allowed yet'] }],
+  }));
+  assert.equal(await filesystem.promises.readFile(join(dir, 'project.json'), 'utf8'), before);
+  await rejectsWith('wrong_kind', () => session.edit({
+    revision: session.revision, operations: [{ op: 'setField', field: scene, value: 'x' }],
+  }), { operation: 0, actual: 'node' });
+  await cleanup();
+});
+
+test('dryRun reports changes and files without writing', async (t) => {
+  const { open, sceneText, cleanup } = await workspace(t);
+  const session = await open();
+  const original = await sceneText();
+  const revision = session.revision;
+  const result: any = await session.edit({
+    revision, dryRun: true,
+    operations: [
+      { op: 'replaceText', field: `${scene}/text`, find: 'She and Jack blow kisses', replace: 'x' },
+    ].map((op) => ({ ...op, field: 'script/acts/act-i/scenes/i-5-an-engagement-overruled/text' })),
+  });
+  assert.equal(result.dryRun, true);
+  assert.equal(result.revision, revision);
+  assert.deepEqual(result.files.written, ['files/ca/ca642216-9ee6-4630-a237-3ca195bffe10/text.txt']);
+  assert.deepEqual(result.notes, ['Operation 0: the match spanned a line break that the replacement does not keep.']);
+  assert.equal(await sceneText(), original);
+  assert.equal(session.revision, revision);
+  await cleanup();
+});
+
+test('edits to annotated text, unimplemented operations, and read-only sessions are refused', async (t) => {
+  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const path = join(dir, 'project.json');
+  const project = JSON.parse(await filesystem.promises.readFile(path, 'utf8'));
+  project.annotations.push({
+    $id: randomUUID(), $slug: 'check-reply', body: 'Check.', resolved: false, range: { from: 313, to: 353 },
+    touched: false, target: { $ref: { nodeId: '25c96788-3df6-4aa7-a532-ccc5064303e8', field: 'text', path: `${scene}/text` } },
+    source: { version: `sha256:${'0'.repeat(64)}`, text: polite, from: 0, to: polite.length },
+  });
+  const { serializeProject } = await import('./serialize.ts');
+  await filesystem.promises.writeFile(path, serializeProject(project));
+  const session = await open();
+  await rejectsWith('unsupported', () => session.edit({
+    revision: session.revision, operations: [{ op: 'replaceText', field: `${scene}/text`, find: polite, replace: 'x' }],
+  }), { annotations: ['annotations/check-reply'] });
+  await rejectsWith('unsupported', () => session.edit({
+    revision: session.revision, operations: [{ op: 'move', node: scene, toCollection: 'script/acts/act-ii/scenes' }],
+  }));
+  await rejectsWith('invalid_argument', () => session.edit({ revision: session.revision, operations: [{ op: 'explode' }] }));
+  const readOnly = await ProjectSession.open(filesystem.promises, dir);
+  await rejectsWith('unsupported', () => readOnly.edit({ revision: readOnly.revision, operations: [] }));
+  await cleanup();
+});
+
+test('a crash after the journal is published is completed when the session reopens', async (t) => {
+  const { fs: filesystem, dir, open, sceneText, cleanup } = await workspace(t);
+  const crashing = await open({ afterStep: (step: string) => { if (step === 'published') throw new Error('crash'); } });
+  await assert.rejects(crashing.edit({
+    revision: crashing.revision,
+    operations: [{ op: 'replaceText', field: `${scene}/text`, find: polite, replace: 'Recovered.' }],
+  }), /crash/);
+  assert.equal((crashing.search({ query: 'Recovered.' }) as any).matches.length, 0, 'the failed session keeps its old state');
+  const reopened = await open();
+  assert.match(await sceneText(), /Recovered\./);
+  assert.equal((reopened.search({ query: 'Recovered.' }) as any).matches.length, 1);
+  assert.deepEqual(await loadProject(filesystem.promises, dir).then((model) => model.files.size), 31);
+  await cleanup();
+});
+
+test('invoke returns edit errors in the contract shape with the operation index', async (t) => {
+  const { open, cleanup } = await workspace(t);
+  const session = await open();
+  const result: any = await session.invoke('edit', {
+    revision: session.revision,
+    operations: [
+      { op: 'retitle', node: scene, title: 'Fine' },
+      { op: 'replaceText', field: `${scene}/text`, find: 'sir.', replace: 'x' },
+    ],
+  });
+  assert.deepEqual([result.error.code, result.error.operation, result.error.found], ['ambiguous_match', 1, 6]);
+  assert.equal(result.error.candidates.length, 5);
+  assert.deepEqual(result.error.truncation, { truncated: true, returned: 5, total: 6 });
+  assert.equal(result.revision, session.revision);
+  await cleanup();
+});

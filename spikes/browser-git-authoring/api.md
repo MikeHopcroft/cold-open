@@ -3,7 +3,10 @@
 **Status: draft contract, partly implemented.** This defines the API for
 [stage 3 of the plan](plan.md#3-implement-a-small-exploration-and-editing-api).
 The read tools (`outline`, `read`, `search`, `more`, `describe`) are
-implemented in [api.ts](api.ts); the change and edit tools are not yet.
+implemented in [api.ts](api.ts). `edit` is implemented in [edit.ts](edit.ts)
+for `replaceText`, `setField`, and `retitle`, writing through the
+[journal](journal.ts); the other operations return `unsupported`, and the
+change tools are not implemented yet.
 Scripted scenarios and the eventual Azure agent tools call the same functions.
 Implement each tool and operation only when a scenario needs it. Examples use
 real [fixture](fixture/project.json) addresses, text, and counts, and the read
@@ -360,9 +363,23 @@ edit(args: { revision: string; operations: Operation[]; dryRun?: boolean })
 ```
 
 Applies all operations or none, and returns the new `revision`, the `changes`
-for the batch, annotation effects, and `notes`. With `dryRun`, returns the
-same result, including the text files that would be created or deleted,
-without writing.
+for the batch, annotation effects, `notes`, and `files`: the repository paths
+`written` and `deleted`. With `dryRun`, returns the same result with the
+current revision, without writing.
+
+Edits require a session opened with `ProjectSession.openWritable`, which first
+replays any journal left by an interrupted batch. Batches run one at a time,
+in call order. Each batch is applied to a copy of the project, validated as a
+whole, written through the [journal](journal.ts), and only then becomes the
+session's state, so a failed batch leaves no trace in memory or on disk. A
+batch that changes nothing returns the current revision with a note. If a
+write fails after the journal is published, the error propagates and the
+session keeps its previous state; reopening the session completes the batch.
+
+Until the change tools exist, `changes` reports `fieldChanged` with `from` and
+`to` for value fields and short single-line text, and `textEdited` without a
+`diff` for other text. Editing a text field that has annotations returns
+`unsupported` until annotation remapping exists.
 
 A batch can be planned entirely from one read:
 

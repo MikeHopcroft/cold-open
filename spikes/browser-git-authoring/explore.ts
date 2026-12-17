@@ -145,7 +145,7 @@ async function main(argv: string[]): Promise<void> {
     }
     if (!parsed) return;
     if (parsed.tool === 'help') return console.log(usage);
-    const result = session.invoke(parsed.tool, parsed.args) as Record<string, any>;
+    const result = await session.invoke(parsed.tool, parsed.args) as Record<string, any>;
     if (result.error) process.exitCode = 1;
     const json = JSON.stringify(result);
     const tokens = encoding.encode(json).length;

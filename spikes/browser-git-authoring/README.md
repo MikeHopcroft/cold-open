@@ -179,11 +179,21 @@ define this stage.
   and shard folders, and renames retry briefly on transient Windows lock
   errors. Tests inject a crash after every step on memory storage and run
   complete batches on disk and memory.
-- **Next:** after review, the edit engine with `replaceText`, `setField`, and
-  `retitle`.
+- **Done:** the [edit engine](edit.ts) with [tests](edit.test.ts).
+  `ProjectSession.openWritable` replays any interrupted journal, then accepts
+  `edit` batches of `replaceText`, `setField`, and `retitle`. Batches run one
+  at a time, resolve addresses against their base revision, apply in order to
+  a copy, validate the final state, write through the journal, and only then
+  advance the revision; stale revisions and cursors are rejected.
+  `replaceText` uses [text matching](api.md#text-matching), requires
+  `expectedCount` matches, lists candidates for ambiguous quotes, and notes
+  quote-style or line-break differences. Edits to annotated text return
+  `unsupported` until annotation remapping. `invoke` is now asynchronous.
+- **Next:** `changes`, `status`, `commit`, and `history`, with text diffs from
+  `@codemirror/merge`.
 
 ```powershell
-node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts
+node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts
 ```
 
 To evaluate the read tools as an agent would, use the [console](explore.ts)

@@ -140,12 +140,12 @@ test('search filters by node type and field, and summarizes matches by field', a
 
 test('errors suggest how to recover', async () => {
   const session = await open();
-  const lines: any = session.invoke('read', { address: scene, lines: { from: 1, to: 2 } });
+  const lines: any = await session.invoke('read', { address: scene, lines: { from: 1, to: 2 } });
   assert.deepEqual(lines.error.textFields, [`${scene}/title`, `${scene}/text`]);
-  const guessed: any = session.invoke('read', { address: 'script/acts/act-i/scenes/cucumber-sandwiches' });
+  const guessed: any = await session.invoke('read', { address: 'script/acts/act-i/scenes/cucumber-sandwiches' });
   assert.equal(guessed.error.parent, 'script/acts/act-i/scenes');
   assert.equal(guessed.error.suggestions[0], 'i-1-cucumber-sandwiches-and-marriage');
-  assert.deepEqual((session.invoke('read', { address: 'script/act' }) as any).error.suggestions,
+  assert.deepEqual((await session.invoke('read', { address: 'script/act' }) as any).error.suggestions,
     ['title', 'subtitle', 'author', 'characters', 'acts']);
 });
 
@@ -175,7 +175,7 @@ test('search can ignore case and match whole words', async () => {
 
 test('outline on a field names the owning node', async () => {
   const session = await open();
-  const error: any = session.invoke('outline', { address: `${scene}/text` });
+  const error: any = await session.invoke('outline', { address: `${scene}/text` });
   assert.deepEqual([error.error.code, error.error.node], ['wrong_kind', scene]);
 });
 
@@ -241,7 +241,7 @@ test('revisions and cursors are checked', async () => {
 
 test('invoke validates tools and arguments and returns the contract error shape', async () => {
   const session = await open();
-  const unknown: any = session.invoke('outline', { address: scene, offset: 2 });
+  const unknown: any = await session.invoke('outline', { address: scene, offset: 2 });
   assert.deepEqual(Object.keys(unknown.error).slice(0, 2), ['code', 'message']);
   assert.deepEqual(unknown, {
     error: {
@@ -250,14 +250,14 @@ test('invoke validates tools and arguments and returns the contract error shape'
     },
     revision: session.revision,
   });
-  assert.deepEqual(session.invoke('read', { address: 'script/acts/act-iv' }), {
+  assert.deepEqual(await session.invoke('read', { address: 'script/acts/act-iv' }), {
     error: {
       code: 'not_found', message: 'No act at script/acts/act-iv', address: 'script/acts/act-iv',
       parent: 'script/acts', suggestions: ['act-i', 'act-ii', 'act-iii'],
     },
     revision: session.revision,
   });
-  assert.equal((session.invoke('edit', {}) as any).error.code, 'unsupported');
-  assert.equal((session.invoke('constructor', {}) as any).error.code, 'unsupported');
-  assert.equal((session.invoke('read', { address: scene }) as any).type, 'scene');
+  assert.equal((await session.invoke('edit', {}) as any).error.code, 'unsupported');
+  assert.equal((await session.invoke('constructor', {}) as any).error.code, 'unsupported');
+  assert.equal((await session.invoke('read', { address: scene }) as any).type, 'scene');
 });

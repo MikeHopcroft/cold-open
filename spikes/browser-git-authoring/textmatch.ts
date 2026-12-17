@@ -147,3 +147,36 @@ export function findAll(text: string, query: string, options: MatchOptions = {})
 export function isBlankQuery(query: string): boolean {
   return fold(query).text.length === 0;
 }
+
+/** 1-based line number containing `offset`. */
+export function lineOf(text: string, offset: number): number {
+  let line = 1;
+  for (let i = text.indexOf('\n'); i !== -1 && i < offset; i = text.indexOf('\n', i + 1)) line++;
+  return line;
+}
+
+/** Start of the line before the one containing `offset`, so excerpts can show a preceding line. */
+function excerptStart(text: string, offset: number): number {
+  const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+  return lineStart === 0 ? 0 : text.lastIndexOf('\n', lineStart - 2) + 1;
+}
+
+/** End of the line after the one containing `offset`, so excerpts can show a following line. */
+function excerptEnd(text: string, offset: number): number {
+  const lineEnd = text.indexOf('\n', offset);
+  if (lineEnd === -1) return text.length;
+  const nextEnd = text.indexOf('\n', lineEnd + 1);
+  return nextEnd === -1 ? text.length : nextEnd;
+}
+
+/** A match with its line and up to `chars` of context, reaching at most one line before and after. */
+export function excerpt(text: string, { from, to }: TextMatch, chars = 40): {
+  line: number; before: string; match: string; after: string;
+} {
+  return {
+    line: lineOf(text, from),
+    before: text.slice(Math.max(excerptStart(text, from), from - chars), from),
+    match: text.slice(from, to),
+    after: text.slice(to, Math.min(excerptEnd(text, to), to + chars)),
+  };
+}

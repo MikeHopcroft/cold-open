@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { applyBatch } from './edit.ts';
+import { diffFiles, replayJournal, writeBatch } from './journal.ts';
+import type { JournalFilesystem, JournalOptions } from './journal.ts';
 import {
-  assertValidProject, defaultSchema, loadProject, maxAddressLength, maxSegmentLength, ProjectError, resolveAddress,
-  textValue, typeFields, walkProject,
+  assertValidProject, defaultSchema, loadProject, maxAddressLength, maxSegmentLength, ProjectError, projectFiles,
+  resolveAddress, textValue, typeFields, walkProject,
 } from './project.ts';
 import type {
   ErrorCode, FieldSpec, NodeType, ProjectModel, ProjectReader, Schema, TextStorage, WalkItem,
 } from './project.ts';
-import { findAll, isBlankQuery } from './textmatch.ts';
+import { excerpt, findAll, isBlankQuery, lineOf } from './textmatch.ts';
 
 export interface Truncation {
   /** True exactly when more items follow this page; `next` then continues. */
@@ -53,7 +56,14 @@ const toolArguments: Readonly<Record<string, readonly string[]>> = {
   search: ['query', 'scope', 'types', 'fields', 'caseSensitive', 'wholeWord', 'summary', 'limit', 'revision'],
   more: ['cursor', 'limit'],
   describe: ['type'],
+  edit: ['revision', 'operations', 'dryRun'],
 };
+
+interface Writer {
+  readonly fs: JournalFilesystem;
+  readonly dir: string;
+  readonly journal: JournalOptions;
+}
 
 function invalid(message: string, details: Args = {}): ProjectError {
   return new ProjectError('invalid_argument', message, details);
@@ -96,26 +106,6 @@ function lines(text: string): string[] {
   return result;
 }
 
-function lineOf(text: string, offset: number): number {
-  let line = 1;
-  for (let i = text.indexOf('\n'); i !== -1 && i < offset; i = text.indexOf('\n', i + 1)) line++;
-  return line;
-}
-
-/** Start of the line before the one containing `offset`, so excerpts can show a preceding line. */
-function excerptStart(text: string, offset: number): number {
-  const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
-  return lineStart === 0 ? 0 : text.lastIndexOf('\n', lineStart - 2) + 1;
-}
-
-/** End of the line after the one containing `offset`, so excerpts can show a following line. */
-function excerptEnd(text: string, offset: number): number {
-  const lineEnd = text.indexOf('\n', offset);
-  if (lineEnd === -1) return text.length;
-  const nextEnd = text.indexOf('\n', lineEnd + 1);
-  return nextEnd === -1 ? text.length : nextEnd;
-}
-
 function preview(text: string): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
   return collapsed.length > defaults.previewChars ? `${collapsed.slice(0, defaults.previewChars).trimEnd()}…` : collapsed;
@@ -148,31 +138,47 @@ function describeField(name: string, spec: FieldSpec): Args {
 }
 
 /**
- * Read tools over one validated project. Methods throw ProjectError; `invoke`
- * is the tool boundary that validates argument names and returns ErrorResult.
+ * Tools over one validated project. Methods throw ProjectError; `invoke` is
+ * the tool boundary that validates argument names and returns ErrorResult.
+ * Sessions opened with `openWritable` also accept edit batches.
  */
 export class ProjectSession {
-  readonly #model: ProjectModel;
+  #model: ProjectModel;
   readonly #schema: Schema;
+  readonly #writer: Writer | undefined;
   readonly #nonce = randomUUID().slice(0, 8);
-  readonly #counter = 1;
+  #counter = 1;
+  #queue: Promise<unknown> = Promise.resolve();
   readonly #cursors = new Map<string, CursorState>();
 
-  constructor(model: ProjectModel, schema: Schema = defaultSchema) {
+  constructor(model: ProjectModel, schema: Schema = defaultSchema, writer?: Writer) {
     assertValidProject(model, schema);
     this.#model = model;
     this.#schema = schema;
+    this.#writer = writer;
   }
 
   static async open(fs: ProjectReader, dir: string, schema: Schema = defaultSchema): Promise<ProjectSession> {
     return new ProjectSession(await loadProject(fs, dir), schema);
   }
 
+  /**
+   * Opens a session that can edit. Any journal left by an interrupted batch is
+   * replayed first. Set `journal.unlinkBeforeReplace` only for in-memory filesystems.
+   */
+  static async openWritable(
+    fs: JournalFilesystem, dir: string, options: { schema?: Schema; journal?: JournalOptions } = {},
+  ): Promise<ProjectSession> {
+    await replayJournal(fs, dir, options.journal);
+    return new ProjectSession(await loadProject(fs.promises, dir), options.schema ?? defaultSchema,
+      { fs, dir, journal: options.journal ?? {} });
+  }
+
   get revision(): string {
     return `${this.#nonce}.${this.#counter}`;
   }
 
-  invoke(tool: string, args: unknown = {}): Args | ErrorResult {
+  async invoke(tool: string, args: unknown = {}): Promise<Args | ErrorResult> {
     try {
       const allowed = toolArguments[tool];
       if (!allowed || !Object.hasOwn(toolArguments, tool)) throw new ProjectError('unsupported', `Unknown tool ${tool}.`);
@@ -185,12 +191,47 @@ export class ProjectSession {
         case 'read': return this.read(input);
         case 'search': return this.search(input);
         case 'more': return this.more(input);
+        case 'edit': return await this.edit(input);
         default: return this.describe(input);
       }
     } catch (error) {
       if (!(error instanceof ProjectError)) throw error;
       return { error: { code: error.code, message: error.message, ...error.details }, revision: this.revision };
     }
+  }
+
+  /** Applies an edit batch atomically. Batches run one at a time, in call order. */
+  edit(args: { revision: string; operations: unknown[]; dryRun?: boolean }): Promise<Args> {
+    const run = this.#queue.then(() => this.#edit(args));
+    this.#queue = run.catch(() => undefined);
+    return run;
+  }
+
+  async #edit(args: { revision: string; operations: unknown[]; dryRun?: boolean }): Promise<Args> {
+    if (!this.#writer) throw new ProjectError('unsupported', 'This session is read-only; open it with openWritable.');
+    const revision = requireString('revision', args.revision);
+    if (revision !== this.revision) {
+      throw new ProjectError('stale_revision', 'The project changed since that revision.',
+        { current: this.revision, hint: 'Read again, then retry the edit against the current revision.' });
+    }
+    const dryRun = optionalBoolean('dryRun', args.dryRun);
+    const result = applyBatch(this.#model, this.#schema, args.operations);
+    const files = diffFiles(projectFiles(this.#model), projectFiles(result.model));
+    const effect = {
+      written: files.filter((change) => !('delete' in change)).map((change) => change.path),
+      deleted: files.filter((change) => 'delete' in change).map((change) => change.path),
+    };
+    if (dryRun) {
+      return { revision: this.revision, dryRun: true, changes: result.changes, notes: result.notes, files: effect };
+    }
+    if (!files.length) {
+      return { revision: this.revision, changes: [], notes: [...result.notes, 'No changes: the project is unchanged.'] };
+    }
+    const { fs, dir, journal } = this.#writer;
+    await writeBatch(fs, dir, files, journal);
+    this.#model = result.model;
+    this.#counter++;
+    return { revision: this.revision, changes: result.changes, notes: result.notes, files: effect };
   }
 
   outline(args: { address: string; depth?: number; limit?: number; ids?: boolean; revision?: string }, offset = 0): Args {
@@ -310,18 +351,13 @@ export class ProjectSession {
       if (fieldNames && !fieldNames.includes(item.fieldPath.join('/'))) continue;
       fields++;
       const text = item.text;
-      for (const { from, to } of findAll(text, query, { caseSensitive, wholeWord })) {
-        const line = lineOf(text, from);
+      for (const range of findAll(text, query, { caseSensitive, wholeWord })) {
+        const { line, before, match, after } = excerpt(text, range, defaults.excerptChars);
         const group = groups.get(item.address);
         if (group) group.count++;
         else groups.set(item.address, { address: item.address, count: 1, firstLine: line });
         if (summary) continue;
-        matches.push({
-          address: item.address, line, range: [from, to],
-          before: text.slice(Math.max(excerptStart(text, from), from - defaults.excerptChars), from),
-          match: text.slice(from, to),
-          after: text.slice(to, Math.min(excerptEnd(text, to), to + defaults.excerptChars)),
-        });
+        matches.push({ address: item.address, line, range: [range.from, range.to], before, match, after });
       }
     }
     const filters = { ...(types ? { types } : {}), ...(fieldNames ? { fields: fieldNames } : {}) };
