@@ -169,11 +169,21 @@ define this stage.
   read examples in the [API contract](api.md#worked-example) are assertions
   in the tests. History reads and stale-cursor rejection after edits await
   later commits.
-- **Next:** the write-ahead journal, followed by a review of its file writes
-  and deletions.
+- **Implemented, awaiting review:** the [write-ahead journal](journal.ts) with
+  [tests](journal.test.ts). A batch's new contents are stored as Git blobs; a
+  journal listing paths and blob IDs is published by atomic rename in
+  `.git/cold-open/`; files are applied with `project.json` last; and the
+  journal is removed. `replayJournal` completes a published batch after a
+  crash and discards an unpublished one. Writes are confined to
+  `project.json` and `files/<shard>/<id>/...`, deletions remove emptied owner
+  and shard folders, and renames retry briefly on transient Windows lock
+  errors. Tests inject a crash after every step on memory storage and run
+  complete batches on disk and memory.
+- **Next:** after review, the edit engine with `replaceText`, `setField`, and
+  `retitle`.
 
 ```powershell
-node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts
+node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts
 ```
 
 To evaluate the read tools as an agent would, use the [console](explore.ts)

@@ -1,0 +1,1 @@
+search "both parents" types=scene fields=text limit=20

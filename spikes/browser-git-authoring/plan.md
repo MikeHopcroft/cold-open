@@ -201,6 +201,13 @@ truncate slugs.
    batch since the last commit. Verify that rename is atomic for each
    filesystem adapter (native, memory, LightningFS). Read tools do not depend
    on this mechanism.
+
+   **Implemented, awaiting review:** [journal.ts](journal.ts) with
+   [tests](journal.test.ts). The journal and temporary files live in
+   `.git/cold-open/`, never in the project. Renames retry briefly on
+   transient Windows lock errors. On memfs, which leaves a hidden entry when a
+   rename replaces a file, the journal removes the old file first; crash
+   atomicity is moot in memory. LightningFS remains unverified.
 3. **Done:** [project.ts](project.ts) validates whole projects, reporting each
    issue with its logical address.
 4. Bring in the CodeMirror text-change model by narrowly adapting

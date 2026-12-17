@@ -1,0 +1,9 @@
+search "JACK." scope=script/acts/act-i types=scene fields=text summary=true limit=200
+search "ALGERNON." scope=script/acts/act-i types=scene fields=text summary=true limit=200
+search "CHASUBLE." scope=script/acts/act-i types=scene fields=text summary=true limit=200
+search "MERRIMAN." scope=script/acts/act-i types=scene fields=text summary=true limit=200
+search "LANE." scope=script/acts/act-i types=scene fields=text summary=true limit=200
+search "LADY BRACKNELL." scope=script/acts/act-i types=scene fields=text summary=true limit=200
+search "GWENDOLEN." scope=script/acts/act-i types=scene fields=text summary=true limit=200
+search "CECILY." scope=script/acts/act-i types=scene fields=text summary=true limit=200
+search "MISS PRISM." scope=script/acts/act-i types=scene fields=text summary=true limit=200
