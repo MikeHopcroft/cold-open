@@ -1,0 +1,452 @@
+import { join } from 'node:path';
+import { serializeProject } from './serialize.ts';
+import type { WorkspaceFilesystem } from './workspace.ts';
+
+export const projectFormat = 'browser-git-authoring/2';
+export const maxSegmentLength = 64;
+export const maxAddressLength = 240;
+
+const segmentPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const reservedPattern = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|project|project-json)$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const topLevelEntries = new Set(['project.json', 'files', '.git']);
+
+export type ErrorCode =
+  | 'stale_revision' | 'invalid_cursor' | 'not_found' | 'invalid_address' | 'wrong_kind'
+  | 'no_match' | 'ambiguous_match' | 'collision' | 'invalid_slug' | 'path_too_long'
+  | 'schema_violation' | 'invalid_argument' | 'unsupported';
+
+export class ProjectError extends Error {
+  readonly code: ErrorCode;
+  readonly details: Readonly<Record<string, unknown>>;
+
+  constructor(code: ErrorCode, message: string, details: Readonly<Record<string, unknown>> = {}) {
+    super(message);
+    this.name = 'ProjectError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+// Schema description. Field order within each type is the API's presentation order.
+
+export type NodeType = 'project' | 'script' | 'act' | 'scene' | 'beat' | 'character' | 'annotation';
+
+export type FieldSpec =
+  | { readonly kind: 'text'; readonly optional?: boolean }
+  | { readonly kind: 'value'; readonly description: string; readonly check: (value: unknown) => boolean }
+  | { readonly kind: 'node'; readonly type: NodeType }
+  | { readonly kind: 'collection'; readonly type: NodeType }
+  | { readonly kind: 'record'; readonly fields: Readonly<Record<string, FieldSpec>> };
+
+const text: FieldSpec = { kind: 'text' };
+const optionalText: FieldSpec = { kind: 'text', optional: true };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function offset(value: unknown): boolean {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+const boolean: FieldSpec = { kind: 'value', description: 'boolean', check: (v) => typeof v === 'boolean' };
+const count: FieldSpec = { kind: 'value', description: 'non-negative integer', check: offset };
+const deferred: FieldSpec = {
+  kind: 'value', description: 'empty array (schema deferred)', check: (v) => Array.isArray(v) && v.length === 0,
+};
+
+export const nodeTypes: Readonly<Record<NodeType, Readonly<Record<string, FieldSpec>>>> = {
+  project: {
+    treatment: optionalText,
+    script: { kind: 'node', type: 'script' },
+    transcript: deferred,
+    fragments: deferred,
+    annotations: { kind: 'collection', type: 'annotation' },
+  },
+  script: {
+    title: text,
+    subtitle: text,
+    author: text,
+    characters: { kind: 'collection', type: 'character' },
+    acts: { kind: 'collection', type: 'act' },
+  },
+  act: { title: text, scenes: { kind: 'collection', type: 'scene' } },
+  scene: { title: text, text, beats: { kind: 'collection', type: 'beat' } },
+  beat: { text },
+  character: { name: text, description: optionalText },
+  annotation: {
+    target: {
+      kind: 'value', description: 'text reference',
+      check: (v) => isRecord(v) && isRecord(v.$ref) && typeof v.$ref.nodeId === 'string'
+        && typeof v.$ref.field === 'string' && typeof v.$ref.path === 'string',
+    },
+    body: text,
+    resolved: boolean,
+    range: {
+      kind: 'value', description: 'null or {from, to}',
+      check: (v) => v === null || (isRecord(v) && offset(v.from) && offset(v.to) && (v.from as number) < (v.to as number)),
+    },
+    touched: boolean,
+    source: {
+      kind: 'record',
+      fields: {
+        version: {
+          kind: 'value', description: 'sha256 version', check: (v) => typeof v === 'string' && /^sha256:[0-9a-f]{64}$/.test(v),
+        },
+        text,
+        from: count,
+        to: count,
+      },
+    },
+  },
+};
+
+// Model, loading, and serialization.
+
+export interface ProjectModel {
+  /** Parsed `project.json`, including `{ "$file": ... }` references. */
+  readonly document: Record<string, unknown>;
+  /** Text files keyed by repository-relative path, e.g. `files/25/<id>/text.txt`. */
+  readonly files: ReadonlyMap<string, string>;
+}
+
+export type ProjectReader = Pick<WorkspaceFilesystem['promises'], 'lstat' | 'readdir' | 'readFile'>;
+
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+async function readText(fs: ProjectReader, path: string, label: string): Promise<string> {
+  try {
+    return decoder.decode(await fs.readFile(path));
+  } catch (cause) {
+    if (cause instanceof TypeError) {
+      throw new ProjectError('schema_violation', `Invalid UTF-8 in ${label}`, { path: label });
+    }
+    throw cause;
+  }
+}
+
+async function names(fs: ProjectReader, path: string): Promise<string[]> {
+  return (await fs.readdir(path)).map((name) => {
+    if (typeof name !== 'string') throw new TypeError(`Expected string directory entry at ${path}`);
+    return name;
+  }).sort();
+}
+
+async function readTextFiles(fs: ProjectReader, dir: string, relative: string, files: Map<string, string>): Promise<void> {
+  const path = join(dir, ...relative.split('/'));
+  const stat = await fs.lstat(path);
+  if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile())) {
+    throw new ProjectError('schema_violation', `Project files must be regular files or directories: ${relative}`,
+      { path: relative });
+  }
+  if (stat.isFile()) {
+    files.set(relative, await readText(fs, path, relative));
+    return;
+  }
+  for (const name of await names(fs, path)) await readTextFiles(fs, dir, `${relative}/${name}`, files);
+}
+
+/** Reads a project from a repository working directory without validating it. */
+export async function loadProject(fs: ProjectReader, dir: string): Promise<ProjectModel> {
+  const entries = await names(fs, dir);
+  const unexpected = entries.filter((name) => !topLevelEntries.has(name));
+  if (unexpected.length) {
+    throw new ProjectError('schema_violation', `Unexpected project entries: ${unexpected.join(', ')}`,
+      { entries: unexpected });
+  }
+  let document: unknown;
+  try {
+    document = JSON.parse(await readText(fs, join(dir, 'project.json'), 'project.json'));
+  } catch (cause) {
+    if (cause instanceof SyntaxError) throw new ProjectError('schema_violation', 'project.json is not valid JSON');
+    throw cause;
+  }
+  if (!isRecord(document)) throw new ProjectError('schema_violation', 'project.json must contain an object');
+  const files = new Map<string, string>();
+  if (entries.includes('files')) await readTextFiles(fs, dir, 'files', files);
+  return { document, files };
+}
+
+/** Repository-relative paths and contents that represent the model on disk. */
+export function projectFiles(model: ProjectModel): Map<string, string> {
+  return new Map([['project.json', serializeProject(model.document)], ...model.files]);
+}
+
+export function textFilePath(ownerId: string, fieldPath: readonly string[], filename: unknown): string {
+  if (!uuidPattern.test(ownerId)) {
+    throw new ProjectError('schema_violation', `Invalid owner identity: ${ownerId}`);
+  }
+  const steps = [...fieldPath];
+  const field = steps.pop();
+  if (!field || !fieldPath.every((step) => segmentPattern.test(step))
+    || (filename !== `${field}.txt` && filename !== `${field}.md`)) {
+    throw new ProjectError('schema_violation', `Expected ${field}.txt or ${field}.md at ${fieldPath.join('/')}`);
+  }
+  return ['files', ownerId.slice(0, 2), ownerId, ...steps, filename].join('/');
+}
+
+// Addresses.
+
+export function parseAddress(address: string): string[] {
+  if (address === '') return [];
+  const segments = address.split('/');
+  const invalid = segments.find((segment) => !segmentPattern.test(segment) || reservedPattern.test(segment));
+  if (invalid !== undefined) {
+    throw new ProjectError('invalid_address', `Invalid address segment "${invalid}" in ${address}`, { address });
+  }
+  const long = segments.find((segment) => segment.length > maxSegmentLength);
+  if (long !== undefined) {
+    throw new ProjectError('path_too_long', `Address segment exceeds ${maxSegmentLength} characters`,
+      { path: address, length: long.length, limit: maxSegmentLength });
+  }
+  if (address.length > maxAddressLength) {
+    throw new ProjectError('path_too_long', `Address exceeds ${maxAddressLength} characters`,
+      { path: address, length: address.length, limit: maxAddressLength });
+  }
+  return segments;
+}
+
+export interface Owner {
+  readonly id: string;
+  readonly type: NodeType;
+  readonly address: string;
+}
+
+export type TextStorage =
+  | { readonly storage: 'inline' }
+  | { readonly storage: 'file'; readonly format: 'txt' | 'md'; readonly path: string };
+
+export type Resolved =
+  | { readonly kind: 'node'; readonly address: string; readonly type: NodeType; readonly id: string;
+      readonly value: Record<string, unknown> }
+  | { readonly kind: 'collection'; readonly address: string; readonly type: NodeType; readonly owner: Owner;
+      readonly items: readonly Record<string, unknown>[] }
+  | { readonly kind: 'textField'; readonly address: string; readonly owner: Owner;
+      readonly fieldPath: readonly string[]; readonly text: string; readonly location: TextStorage }
+  | { readonly kind: 'valueField'; readonly address: string; readonly owner: Owner;
+      readonly fieldPath: readonly string[]; readonly value: unknown };
+
+function child(address: string, segment: string): string {
+  return address ? `${address}/${segment}` : segment;
+}
+
+function notFound(address: string, message: string): ProjectError {
+  return new ProjectError('not_found', message, { address });
+}
+
+/** Resolves a logical address against a valid model. */
+export function resolveAddress(model: ProjectModel, address: string): Resolved {
+  const segments = parseAddress(address);
+  let node = { value: model.document, type: 'project' as NodeType, address: '' };
+  let owner: Owner = { id: String(node.value.$id), type: node.type, address: '' };
+  let fields = nodeTypes.project;
+  let container: Record<string, unknown> = node.value;
+  let fieldPath: string[] = [];
+  let current = '';
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i]!;
+    const spec = Object.hasOwn(fields, segment) ? fields[segment] : undefined;
+    current = child(current, segment);
+    const value = Object.hasOwn(container, segment) ? container[segment] : undefined;
+    if (!spec || value === undefined) throw notFound(address, `No field at ${current}`);
+    const last = i === segments.length - 1;
+    if (spec.kind === 'text' || spec.kind === 'value') {
+      if (!last) throw notFound(address, `${current} is a field and has no children`);
+      const path = [...fieldPath, segment];
+      if (spec.kind === 'value') return { kind: 'valueField', address, owner, fieldPath: path, value };
+      if (typeof value === 'string') {
+        return { kind: 'textField', address, owner, fieldPath: path, text: value, location: { storage: 'inline' } };
+      }
+      const reference = value as { $file: string };
+      const physical = textFilePath(owner.id, path, reference.$file);
+      const content = model.files.get(physical);
+      if (content === undefined) throw notFound(address, `Missing text file for ${current}`);
+      const format = reference.$file.endsWith('.md') ? 'md' : 'txt';
+      return { kind: 'textField', address, owner, fieldPath: path, text: content,
+        location: { storage: 'file', format, path: physical } };
+    }
+    if (spec.kind === 'record') {
+      if (last) return { kind: 'valueField', address, owner, fieldPath: [...fieldPath, segment], value };
+      fields = spec.fields;
+      container = value as Record<string, unknown>;
+      fieldPath = [...fieldPath, segment];
+      continue;
+    }
+    let next: Record<string, unknown>;
+    if (spec.kind === 'collection') {
+      const items = value as Record<string, unknown>[];
+      if (last) return { kind: 'collection', address, type: spec.type, owner, items };
+      const slug = segments[++i]!;
+      current = child(current, slug);
+      const member = items.find((item) => item.$slug === slug);
+      if (!member) throw notFound(address, `No ${spec.type} at ${current}`);
+      next = member;
+    } else {
+      next = value as Record<string, unknown>;
+    }
+    node = { value: next, type: spec.type, address: current };
+    owner = { id: String(next.$id), type: spec.type, address: current };
+    fields = nodeTypes[spec.type];
+    container = next;
+    fieldPath = [];
+  }
+  return { kind: 'node', address, type: node.type, id: owner.id, value: node.value };
+}
+
+// Whole-project validation.
+
+export interface ValidationIssue {
+  readonly address: string;
+  readonly rule: string;
+  readonly message: string;
+}
+
+interface ValidationContext {
+  readonly model: ProjectModel;
+  readonly issues: ValidationIssue[];
+  readonly identities: Set<string>;
+  readonly referenced: Set<string>;
+}
+
+function issue(context: ValidationContext, address: string, rule: string, message: string): void {
+  context.issues.push({ address, rule, message });
+}
+
+function checkText(context: ValidationContext, address: string, value: string): void {
+  // With the u flag, this class matches only unpaired surrogates.
+  if (value.includes('\r') || /[\uD800-\uDFFF]/u.test(value)) {
+    issue(context, address, 'text', 'Text must be LF-normalized, well-formed Unicode.');
+  }
+}
+
+function validateField(
+  context: ValidationContext, value: unknown, spec: FieldSpec, address: string,
+  owner: { id: string } | null, fieldPath: readonly string[],
+): void {
+  switch (spec.kind) {
+    case 'text': {
+      if (typeof value === 'string') {
+        checkText(context, address, value);
+        return;
+      }
+      if (!isRecord(value) || Object.keys(value).length !== 1 || !('$file' in value)) {
+        issue(context, address, 'type', 'Expected a string or a single-key { "$file": ... } reference.');
+        return;
+      }
+      if (!owner) return;
+      let path: string;
+      try {
+        path = textFilePath(owner.id, fieldPath, value.$file);
+      } catch (cause) {
+        issue(context, address, 'file-reference', (cause as Error).message);
+        return;
+      }
+      context.referenced.add(path);
+      const content = context.model.files.get(path);
+      if (content === undefined) issue(context, address, 'missing-file', `Missing text file ${path}`);
+      else checkText(context, address, content);
+      return;
+    }
+    case 'value':
+      if (!spec.check(value)) issue(context, address, 'type', `Expected ${spec.description}.`);
+      return;
+    case 'node':
+      validateNode(context, value, spec.type, address, false);
+      return;
+    case 'collection': {
+      if (!Array.isArray(value)) {
+        issue(context, address, 'type', `Expected an ordered collection of ${spec.type} nodes.`);
+        return;
+      }
+      const slugs = new Set<string>();
+      for (const member of value) {
+        const slug = isRecord(member) ? member.$slug : undefined;
+        if (typeof slug !== 'string' || !segmentPattern.test(slug) || reservedPattern.test(slug)
+          || slug.length > maxSegmentLength) {
+          issue(context, address, 'slug', `Invalid slug ${JSON.stringify(slug)}.`);
+          continue;
+        }
+        if (slugs.has(slug)) {
+          issue(context, child(address, slug), 'duplicate-slug', `Duplicate sibling slug ${slug}.`);
+          continue;
+        }
+        slugs.add(slug);
+        validateNode(context, member, spec.type, child(address, slug), true);
+      }
+      return;
+    }
+    case 'record':
+      validateFields(context, value, spec.fields, address, owner, fieldPath);
+      return;
+  }
+}
+
+function validateFields(
+  context: ValidationContext, value: unknown, fields: Readonly<Record<string, FieldSpec>>, address: string,
+  owner: { id: string } | null, fieldPath: readonly string[],
+): void {
+  if (!isRecord(value)) {
+    issue(context, address, 'type', 'Expected an object.');
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (!key.startsWith('$') && !Object.hasOwn(fields, key)) {
+      issue(context, child(address, key), 'unknown-field', `Unknown field ${key}.`);
+    }
+  }
+  for (const [field, spec] of Object.entries(fields)) {
+    const fieldAddress = child(address, field);
+    if (fieldAddress.length > maxAddressLength) {
+      issue(context, fieldAddress, 'address-length', `Address exceeds ${maxAddressLength} characters.`);
+    }
+    if (value[field] === undefined) {
+      if (!(spec.kind === 'text' && spec.optional)) issue(context, fieldAddress, 'missing-field', `Missing field ${field}.`);
+      continue;
+    }
+    validateField(context, value[field], spec, fieldAddress, owner, [...fieldPath, field]);
+  }
+}
+
+function validateNode(context: ValidationContext, value: unknown, type: NodeType, address: string, member: boolean): void {
+  if (!isRecord(value)) {
+    issue(context, address, 'type', `Expected a ${type} node.`);
+    return;
+  }
+  const allowed = new Set(['$id', ...(member ? ['$slug'] : []), ...(type === 'project' ? ['$format'] : [])]);
+  for (const key of Object.keys(value)) {
+    if (key.startsWith('$') && !allowed.has(key)) issue(context, address, 'metadata', `Unexpected metadata ${key}.`);
+  }
+  if (type === 'project' && value.$format !== projectFormat) {
+    issue(context, address, 'format', `Expected $format ${projectFormat}.`);
+  }
+  const id = value.$id;
+  let owner: { id: string } | null = null;
+  if (typeof id !== 'string' || !uuidPattern.test(id)) {
+    issue(context, address, 'identity', 'Expected a lowercase UUIDv4 $id.');
+  } else if (context.identities.has(id)) {
+    issue(context, address, 'duplicate-identity', `Duplicate $id ${id}.`);
+  } else {
+    context.identities.add(id);
+    owner = { id };
+  }
+  validateFields(context, value, nodeTypes[type], address, owner, []);
+}
+
+/** Returns every schema issue in the model; an empty list means it is valid. */
+export function validateProject(model: ProjectModel): ValidationIssue[] {
+  const context: ValidationContext = { model, issues: [], identities: new Set(), referenced: new Set() };
+  validateNode(context, model.document, 'project', '', false);
+  for (const path of model.files.keys()) {
+    if (!context.referenced.has(path)) issue(context, '', 'orphan-file', `Unreferenced text file ${path}`);
+  }
+  return context.issues;
+}
+
+export function assertValidProject(model: ProjectModel): void {
+  const issues = validateProject(model);
+  if (issues.length) {
+    throw new ProjectError('schema_violation', `Project has ${issues.length} schema issue(s); first: ${issues[0]!.message}`,
+      { issues });
+  }
+}

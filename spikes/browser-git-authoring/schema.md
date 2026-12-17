@@ -328,6 +328,7 @@ metadata first but order ordinary fields explicitly for each schema type:
 | Scene | `title`, `text`, `beats` |
 | Beat | `text` |
 | Character | `name`, `description` |
+| Annotation | `target`, `body`, `resolved`, `range`, `touched`, `source` (`version`, `text`, `from`, `to`) |
 
 The rationale is to introduce a node before presenting its children. With
 alphabetical ordering, a scene's `beats` precede its `title`, and a script's
@@ -341,8 +342,8 @@ Script, its `acts` contain Acts, and their `scenes` contain Scenes. It would
 not infer types from coincidentally present field names. Missing optional
 fields would be omitted, and any additional schema-permitted fields without
 an explicit position would follow alphabetically. This fallback would not
-permit otherwise invalid fields. Annotation and owned-record field orders
-would also need explicit decisions.
+permit otherwise invalid fields. The annotation and owned-record orders above
+are the API's presentation choice, recorded in [project.ts](project.ts).
 
 Array order, identities, logical addresses, text content, and compact `$file`
 formatting would remain unchanged. JSON object order would be a serialization

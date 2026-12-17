@@ -198,8 +198,8 @@ truncate slugs.
    batch since the last commit. Verify that rename is atomic for each
    filesystem adapter (native, memory, LightningFS). Read tools do not depend
    on this mechanism.
-3. Add a runtime validator for whole projects. Final-state validation needs
-   it, and stage 1 deferred it.
+3. **Done:** [project.ts](project.ts) validates whole projects, reporting each
+   issue with its logical address.
 4. Bring in the CodeMirror text-change model by narrowly adapting
    [text.ts](../text-editing-annotations/text.ts), and add `@codemirror/state`
    and `@codemirror/merge` to the root package.

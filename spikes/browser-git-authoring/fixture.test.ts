@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { textFilePath } from './project.ts';
 import { serializeProject } from './serialize.ts';
 
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -19,17 +20,6 @@ function validSegment(value: unknown): asserts value is string {
   assert.equal(typeof value, 'string');
   assert(typeof value === 'string' && value.length <= 64 && segment.test(value) && !reserved.test(value),
     `Invalid logical address segment: ${String(value)}`);
-}
-
-function textFilePath(ownerId: string, fieldPath: string, filename: unknown): string {
-  assert(uuid.test(ownerId), `Invalid owner identity: ${ownerId}`);
-  const steps = fieldPath.split('/');
-  steps.forEach(validSegment);
-  const field = steps.pop();
-  assert(field);
-  assert(filename === `${field}.txt` || filename === `${field}.md`,
-    `Expected ${field}.txt or ${field}.md at ${fieldPath}`);
-  return ['files', ownerId.slice(0, 2), ownerId, ...steps, filename].join('/');
 }
 
 async function json(file: string): Promise<unknown> {
@@ -83,7 +73,7 @@ async function hydrate(value: unknown, path: string, owner: Owner | null, eviden
   if ('$file' in value) {
     assert.deepEqual(Object.keys(value), ['$file']);
     assert(owner, `File reference without an owning node at ${path}`);
-    const textPath = textFilePath(owner.id, owner.fieldPath.join('/'), value.$file);
+    const textPath = textFilePath(owner.id, owner.fieldPath, value.$file);
     assert(!evidence.textFiles.has(textPath), 'Text files cannot have multiple owners.');
     evidence.textFiles.add(textPath);
     const file = resolve(root, ...textPath.split('/'));
@@ -124,30 +114,6 @@ function mockupIdentity(value: unknown, identities: Map<string, string>): void {
     Object.values(value).forEach((child) => mockupIdentity(child, identities));
   }
 }
-
-test('text files resolve from their owner identity and field path, not the logical address', () => {
-  const scene = '25c96788-3df6-4aa7-a532-ccc5064303e8';
-  const folder = `files/25/${scene}`;
-  assert.equal(textFilePath(scene, 'text', 'text.txt'), `${folder}/text.txt`);
-  assert.equal(textFilePath(scene, 'notes', 'notes.md'), `${folder}/notes.md`);
-  const annotation = 'c53d45e3-6a8f-441d-bfcc-eddcf9f17342';
-  assert.equal(textFilePath(annotation, 'source/text', 'text.txt'),
-    `files/c5/${annotation}/source/text.txt`);
-});
-
-test('text references reject arbitrary paths, mismatched fields, unsupported extensions, and bad owners', () => {
-  const owner = '25c96788-3df6-4aa7-a532-ccc5064303e8';
-  for (const filename of [
-    'text', 'text.json', 'text.TXT', 'notes.txt', '../text.txt', './text.txt',
-    '/text.txt', 'C:\\text.txt', 'nested/text.txt', 'nested\\text.txt',
-    'script/acts/act-i/text.txt', 'text%2etxt', null,
-  ]) {
-    assert.throws(() => textFilePath(owner, 'text', filename), /Expected text.txt or text.md/);
-  }
-  for (const id of ['', '..', 'not-a-uuid', owner.toUpperCase(), `${owner}/..`]) {
-    assert.throws(() => textFilePath(id, 'text', 'text.txt'), /Invalid owner identity/);
-  }
-});
 
 test('canonical fixture is lossless, uniquely addressed, and preserves every existing node identity', async () => {
   const project = await json(join(root, 'project.json'));

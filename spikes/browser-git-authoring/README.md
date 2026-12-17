@@ -149,7 +149,23 @@ define this stage.
   logical paths to `files/<shard>/<scene $id>/text.txt`, across 30 shard
   folders, with content and identities unchanged. Fixture and workspace tests
   pass.
-- **Next:** the in-memory project model and whole-project validator.
+- **Done:** [project model and validator](project.ts), with
+  [focused tests](project.test.ts):
+  - A schema description of node types and fields. Its field order is the
+    API's presentation order.
+  - Loading from native or memory filesystems. Unexpected top-level
+    entries, links, invalid UTF-8, and invalid JSON are rejected.
+  - Serialization back to identical files.
+  - Address parsing and resolution into nodes, collections, text fields, and
+    value fields.
+  - Whole-project validation that reports each issue's rule and address,
+    including identities, slugs, fields, file references, missing and orphan
+    files, and text encoding.
+- **Next:** read tools (`outline`, `read`, `search`, `more`, `describe`).
+
+```powershell
+node --test spikes\browser-git-authoring\project.test.ts
+```
 
 ## Proposed architecture
 

@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { memfs } from 'memfs';
+import {
+  loadProject, parseAddress, projectFiles, ProjectError, resolveAddress, textFilePath, validateProject,
+} from './project.ts';
+import type { ProjectModel } from './project.ts';
+import { cleanupWorkspace, createFixtureRepository } from './workspace.ts';
+
+const fixture = fileURLToPath(new URL('./fixture', import.meta.url));
+const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
+const sceneId = '25c96788-3df6-4aa7-a532-ccc5064303e8';
+
+async function diskFiles(dir: string, base = dir): Promise<Map<string, Buffer>> {
+  const files = new Map<string, Buffer>();
+  for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) for (const [name, bytes] of await diskFiles(path, base)) files.set(name, bytes);
+    else files.set(relative(base, path).split(sep).join('/'), await fs.promises.readFile(path));
+  }
+  return files;
+}
+
+function clone(model: ProjectModel): { document: any; files: Map<string, string> } {
+  return { document: structuredClone(model.document), files: new Map(model.files) };
+}
+
+function rejectsWith(code: string, run: () => unknown): void {
+  assert.throws(run, (error: unknown) => error instanceof ProjectError && error.code === code);
+}
+
+test('text files resolve from their owner identity and field path, not the logical address', () => {
+  const folder = `files/25/${sceneId}`;
+  assert.equal(textFilePath(sceneId, ['text'], 'text.txt'), `${folder}/text.txt`);
+  assert.equal(textFilePath(sceneId, ['notes'], 'notes.md'), `${folder}/notes.md`);
+  const annotation = 'c53d45e3-6a8f-441d-bfcc-eddcf9f17342';
+  assert.equal(textFilePath(annotation, ['source', 'text'], 'text.txt'),
+    `files/c5/${annotation}/source/text.txt`);
+});
+
+test('text references reject arbitrary paths, mismatched fields, unsupported extensions, and bad owners', () => {
+  for (const filename of [
+    'text', 'text.json', 'text.TXT', 'notes.txt', '../text.txt', './text.txt',
+    '/text.txt', 'C:\\text.txt', 'nested/text.txt', 'nested\\text.txt',
+    'script/acts/act-i/text.txt', 'text%2etxt', null,
+  ]) {
+    assert.throws(() => textFilePath(sceneId, ['text'], filename), /Expected text.txt or text.md/);
+  }
+  for (const id of ['', '..', 'not-a-uuid', sceneId.toUpperCase(), `${sceneId}/..`]) {
+    assert.throws(() => textFilePath(id, ['text'], 'text.txt'), /Invalid owner identity/);
+  }
+});
+
+test('the fixture loads, validates, and serializes back to identical files', async () => {
+  const model = await loadProject(fs.promises, fixture);
+  assert.deepEqual(validateProject(model), []);
+  assert.equal(model.files.size, 31);
+  const written = projectFiles(model);
+  const original = await diskFiles(fixture);
+  assert.deepEqual([...written.keys()].sort(), [...original.keys()].sort());
+  for (const [path, content] of written) assert.deepEqual(Buffer.from(content, 'utf8'), original.get(path), path);
+});
+
+test('a memory workspace repository loads and validates, ignoring .git', async () => {
+  const { fs: memory } = memfs();
+  const temporaryRoot = join(tmpdir(), `cold-open-memory-${randomUUID()}`);
+  await memory.promises.mkdir(temporaryRoot, { recursive: true });
+  const { workspace } = await createFixtureRepository({ fs: memory, temporaryRoot });
+  const model = await loadProject(memory.promises, workspace.repositoryDirectory);
+  assert.deepEqual(validateProject(model), []);
+  await cleanupWorkspace(workspace);
+});
+
+test('loading rejects unexpected entries, links, invalid UTF-8, and invalid JSON', async () => {
+  const { fs: memory } = memfs();
+  const base = join(tmpdir(), `cold-open-load-${randomUUID()}`);
+  const valid = await fs.promises.readFile(join(fixture, 'project.json'));
+  const cases: [string, (dir: string) => Promise<void>, RegExp][] = [
+    ['extra', (dir) => memory.promises.writeFile(join(dir, 'notes.txt'), 'x'), /Unexpected project entries: notes.txt/],
+    ['link', async (dir) => {
+      await memory.promises.mkdir(join(dir, 'files'));
+      await memory.promises.symlink(join(dir, 'project.json'), join(dir, 'files', 'link'));
+    }, /regular files or directories/],
+    ['utf8', async (dir) => {
+      await memory.promises.mkdir(join(dir, 'files'));
+      await memory.promises.writeFile(join(dir, 'files', 'bad.txt'), Uint8Array.of(0xc3, 0x28));
+    }, /Invalid UTF-8 in files\/bad.txt/],
+    ['json', (dir) => memory.promises.writeFile(join(dir, 'project.json'), '{'), /not valid JSON/],
+  ];
+  for (const [name, arrange, message] of cases) {
+    const dir = join(base, name);
+    await memory.promises.mkdir(dir, { recursive: true });
+    await memory.promises.writeFile(join(dir, 'project.json'), valid);
+    await arrange(dir);
+    await assert.rejects(loadProject(memory.promises, dir), (error: unknown) =>
+      error instanceof ProjectError && error.code === 'schema_violation' && message.test(error.message), name);
+  }
+});
+
+test('addresses resolve to nodes, collections, text fields, and value fields', async () => {
+  const model = await loadProject(fs.promises, fixture);
+  const root = resolveAddress(model, '');
+  assert.equal(root.kind, 'node');
+  assert.equal(root.kind === 'node' && root.type, 'project');
+  const act = resolveAddress(model, 'script/acts/act-i');
+  assert.deepEqual([act.kind, act.kind === 'node' && act.type], ['node', 'act']);
+  const scenes = resolveAddress(model, 'script/acts/act-i/scenes');
+  assert.deepEqual([scenes.kind, scenes.kind === 'collection' && scenes.items.length], ['collection', 10]);
+
+  const text = resolveAddress(model, `${scene}/text`);
+  assert(text.kind === 'textField');
+  assert.equal(text.owner.id, sceneId);
+  assert.deepEqual(text.location, { storage: 'file', format: 'txt', path: `files/25/${sceneId}/text.txt` });
+  assert.equal(text.text.split('\n')[11], 'I didn’t think it polite to listen, sir.');
+
+  const title = resolveAddress(model, `${scene}/title`);
+  assert(title.kind === 'textField');
+  assert.deepEqual([title.text, title.location], ['I.1 - Cucumber Sandwiches and Marriage', { storage: 'inline' }]);
+
+  const beat = resolveAddress(model, `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing/text`);
+  assert(beat.kind === 'textField');
+  assert.equal(beat.owner.type, 'beat');
+  assert.deepEqual(resolveAddress(model, 'transcript').kind, 'valueField');
+});
+
+test('addresses reject invalid syntax, over-limit lengths, and missing targets', async () => {
+  const model = await loadProject(fs.promises, fixture);
+  for (const address of ['/script', 'script/', 'script//acts', 'Script', '../script', 'script/acts/con', '@label']) {
+    rejectsWith('invalid_address', () => parseAddress(address));
+  }
+  rejectsWith('path_too_long', () => parseAddress(`script/${'a'.repeat(65)}`));
+  rejectsWith('path_too_long', () => parseAddress(Array.from({ length: 5 }, () => 'a'.repeat(60)).join('/')));
+  for (const address of ['script/acts/act-iv', 'script/nope', `${scene}/text/more`, 'treatment',
+    'script/constructor', 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/tostring']) {
+    rejectsWith('not_found', () => resolveAddress(model, address));
+  }
+});
+
+test('validation reports each broken rule with the offending address', async () => {
+  const base = await loadProject(fs.promises, fixture);
+  const at = (document: any) => document.script.acts[0].scenes[0];
+  const textFile = `files/25/${sceneId}/text.txt`;
+  const cases: [string, (model: ReturnType<typeof clone>) => void, string][] = [
+    ['format', (m) => { m.document.$format = 'browser-git-authoring/1'; }, ''],
+    ['identity', (m) => { at(m.document).$id = 'not-a-uuid'; }, scene],
+    ['duplicate-identity', (m) => { at(m.document).beats[1].$id = at(m.document).beats[0].$id; },
+      `${scene}/beats/while-preparing-for-lady-bracknell-s-tea-algernon-questions`],
+    ['slug', (m) => { at(m.document).beats[0].$slug = 'con'; }, `${scene}/beats`],
+    ['duplicate-slug', (m) => { at(m.document).beats[1].$slug = at(m.document).beats[0].$slug; },
+      `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing`],
+    ['unknown-field', (m) => { at(m.document).notes = 'x'; }, `${scene}/notes`],
+    ['unknown-field', (m) => { at(m.document).constructor = 'x'; }, `${scene}/constructor`],
+    ['missing-field', (m) => { delete at(m.document).title; }, `${scene}/title`],
+    ['metadata', (m) => { at(m.document).$extra = true; }, scene],
+    ['type', (m) => { at(m.document).title = 42; }, `${scene}/title`],
+    ['file-reference', (m) => { at(m.document).text = { $file: 'notes.txt' }; }, `${scene}/text`],
+    ['missing-file', (m) => { m.files.delete(textFile); }, `${scene}/text`],
+    ['orphan-file', (m) => { m.files.set(`files/00/${randomUUID()}/text.txt`, 'x'); }, ''],
+    ['text', (m) => { m.files.set(textFile, 'a\r\nb'); }, `${scene}/text`],
+  ];
+  for (const [rule, mutate, address] of cases) {
+    const model = clone(base);
+    mutate(model);
+    const issues = validateProject(model);
+    assert(issues.some((issue) => issue.rule === rule && issue.address === address),
+      `${rule}: ${JSON.stringify(issues)}`);
+  }
+});
