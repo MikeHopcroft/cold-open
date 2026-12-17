@@ -46,6 +46,9 @@ Answers checked against the baseline agree on every factual card. Notable:
 
 ## Proposals
 
+**Status:** all six were implemented after this run; see the README's stage 3
+progress.
+
 1. Make `truncated` mean exactly "more is available after this page", so it
    is true if and only if `next` is present. `returned` and `total` still
    describe partial results, and line reads report their `from`/`to`.

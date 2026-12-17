@@ -16,9 +16,12 @@ field names and child slugs joined by `/`, for example
 root's address is the empty string `""`. Copy addresses from tool results
 rather than constructing them.
 
-Results that can be partial include `truncation`. When `truncated` is true,
-`total` is the full count; pass `truncation.next` to `more` to continue, or
-narrow the request.
+Results that can be partial include `truncation`. `truncated` is true exactly
+when more follows; pass `truncation.next` to `more` to continue, or narrow the
+request. `total` is always the full count.
+
+Revisions and cursors belong to one session: they differ between sessions
+even when nothing has changed.
 
 Errors return `{error: {code, message, ...}}` with details that suggest how
 to recover.
@@ -58,15 +61,17 @@ Finds text in text fields, in narrative order.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `query` | string | Text to find. Case-sensitive. Straight and curly quotes, dash variants, ellipses, and any whitespace (including line breaks) match each other. |
+| `query` | string | Text to find. Straight and curly quotes, dash variants, ellipses, and any whitespace (including line breaks) match each other. |
 | `scope` | string, default `""` | Address to search within. |
 | `types` | string[], optional | Only fields of these node types, for example `["scene"]`. |
 | `fields` | string[], optional | Only these field names, for example `["title"]`. |
+| `caseSensitive` | boolean, default true | When false, letters match regardless of case. |
+| `wholeWord` | boolean, default false | When true, matches may not start or end inside a word. |
 | `summary` | boolean, default false | Return per-field `groups` with counts instead of individual matches. |
 | `limit` | integer, default 20, max 200 | Matches, or groups, per page. |
 
 Each match has `address`, `line`, `range`, the exact `match` text, and
-`before` and `after` excerpts.
+`before` and `after` excerpts, which may include the neighboring lines.
 
 ### more
 
@@ -93,11 +98,22 @@ node spikes\browser-git-authoring\explore.ts --compact --transcript <file> <tool
 ```
 
 The positional argument is the address (`outline`, `read`), the query
-(`search`), the cursor (`more`), or the type (`describe`). Quote values with
-spaces. `lines=8-12` is a line range; list arguments are comma-separated, for
-example `types=scene fields=text`. Use `""` for the root address.
+(`search`), the cursor (`more`), or the type (`describe`). `lines=8-12` is a
+line range; list arguments are comma-separated, for example
+`types=scene fields=text`. Use `/` for the root address: Windows PowerShell
+drops empty `""` arguments.
+
+In PowerShell, wrap multiword queries in double quotes; a straight apostrophe
+inside them is fine and matches curly ones:
+
+```powershell
+node spikes\browser-git-authoring\explore.ts --compact search "I didn't think" limit=3
+```
+
+Avoid typing curly quotes (`’`, `“`) on the command line: PowerShell treats
+them as quote characters.
 
 Each command starts a fresh session, so cursors do not survive between
-commands. To page, either raise `limit` or put several commands in a file and
-run them with `--batch <file>`, using `more $next` for the previous
-command's cursor.
+commands. To page, either raise `limit` or put several commands in a UTF-8
+file and run them with `--batch <file>`, using `more $next` for the previous
+command's cursor. Failed commands exit with code 1.

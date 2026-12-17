@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseCommand } from './explore.ts';
+import { parseArguments, parseCommand } from './explore.ts';
 
 test('console commands map positional and key=value arguments to tool arguments', () => {
   assert.deepEqual(parseCommand('outline script/acts depth=2 limit=10'),
@@ -17,6 +17,8 @@ test('console commands map positional and key=value arguments to tool arguments'
   assert.deepEqual(parseCommand('read {"address": "script", "lines": {"from": 1, "to": 2}}'),
     { tool: 'read', args: { address: 'script', lines: { from: 1, to: 2 } } });
   assert.deepEqual(parseCommand('describe'), { tool: 'describe', args: {} });
+  assert.deepEqual(parseCommand('outline /'), { tool: 'outline', args: { address: '' } });
+  assert.deepEqual(parseCommand('search x scope=/'), { tool: 'search', args: { query: 'x', scope: '' } });
   assert.equal(parseCommand('  # comment'), null);
   assert.equal(parseCommand(''), null);
 });
@@ -24,4 +26,12 @@ test('console commands map positional and key=value arguments to tool arguments'
 test('console commands reject extra positional arguments and unterminated quotes', () => {
   assert.throws(() => parseCommand('read a b'), /Unexpected positional argument "b"/);
   assert.throws(() => parseCommand('search "open'), /Unterminated quote/);
+});
+
+test('shell-split arguments keep their quoting', () => {
+  assert.deepEqual(parseArguments(['search', "I didn't think", 'limit=3']),
+    { tool: 'search', args: { query: "I didn't think", limit: 3 } });
+  assert.deepEqual(parseArguments(['search', 'a = b']), { tool: 'search', args: { query: 'a = b' } });
+  assert.deepEqual(parseArguments(['outline', '/']), { tool: 'outline', args: { address: '' } });
+  assert.deepEqual(parseArguments(['read', '{"address":"script"}']), { tool: 'read', args: { address: 'script' } });
 });

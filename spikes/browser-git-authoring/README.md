@@ -205,6 +205,15 @@ entries unless requested; and recovery hints in errors. A
 [rerun](eval/runs/2026-12-17-rerun/results.md) of the 12 affected cards cut
 calls from 30 to 12 and output tokens from 28,790 to 6,717.
 
+A [fresh-agent run](eval/runs/2026-12-17-fresh-gpt61sol/results.md), with
+two GPT-6.1-Sol sub-agents given only the [agent brief](eval/agent-brief.md),
+answered all 48 cards. It led to: `truncated` meaning exactly that more
+follows (with `offset` on continuation pages); `caseSensitive` and
+`wholeWord` search options; excerpts that may include neighboring lines; the
+owning node in `outline`'s `wrong_kind` error; and console fixes for
+shell-split arguments, `/` as the root, UTF-8 batch files, failed commands in
+transcripts, and nonzero exit codes.
+
 ## Proposed architecture
 
 Explore a creative-authoring SPA in which the author and agent take turns

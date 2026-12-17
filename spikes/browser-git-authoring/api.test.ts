@@ -101,7 +101,7 @@ test('search returns literal matches with excerpts, coverage, and paging', async
   const polite: any = session.search({ query: 'polite', scope: 'script/acts/act-i', limit: 20 });
   assert.deepEqual(polite.matches, [{
     address: `${scene}/text`, line: 12, range: [331, 337],
-    before: 'I didn’t think it ', match: 'polite', after: ' to listen, sir.',
+    before: 'LANE.\nI didn’t think it ', match: 'polite', after: ' to listen, sir.\n',
   }]);
   // Act title, 10 scene titles and texts, and 43 beat texts.
   assert.deepEqual(polite.coverage, { scope: 'script/acts/act-i', fields: 1 + 10 * 2 + 43 });
@@ -147,6 +147,36 @@ test('errors suggest how to recover', async () => {
   assert.equal(guessed.error.suggestions[0], 'i-1-cucumber-sandwiches-and-marriage');
   assert.deepEqual((session.invoke('read', { address: 'script/act' }) as any).error.suggestions,
     ['title', 'subtitle', 'author', 'characters', 'acts']);
+});
+
+test('truncated is true exactly when more follows, and continuation pages report their offset', async () => {
+  const session = await open();
+  const first: any = session.search({ query: 'sir.', scope: `${scene}/text`, limit: 5 });
+  assert.deepEqual({ ...first.truncation, next: undefined },
+    { truncated: true, reason: 'limit', returned: 5, total: 6, next: undefined });
+  assert.deepEqual(session.more({ cursor: first.truncation.next }).truncation,
+    { truncated: false, returned: 1, total: 6, offset: 5 });
+  assert.deepEqual((session.read({ address: `${scene}/text`, lines: { from: 69, to: 80 } }) as any).truncation,
+    { truncated: false, returned: 5, total: 73 });
+  assert.equal((session.read({ address: `${scene}/text`, lines: { from: 1, to: 5 } }) as any).truncation.truncated, true);
+});
+
+test('search can ignore case and match whole words', async () => {
+  const session = await open();
+  const handBag = 'script/acts/act-i/scenes/i-6-the-hand-bag-interview/text';
+  assert.equal((session.search({ query: 'lose', scope: handBag, summary: true }) as any).totalMatches > 1, true);
+  const whole: any = session.search({ query: 'lose', scope: handBag, wholeWord: true });
+  assert.deepEqual(whole.matches.map((match: any) => match.line), [112, 113]);
+  const cue: any = session.search({ query: 'lady bracknell.', caseSensitive: false, types: ['scene'], fields: ['text'],
+    summary: true, limit: 1 });
+  assert.deepEqual(cue.groups[0].address, 'script/acts/act-i/scenes/i-3-tea-with-lady-bracknell/text');
+  rejectsWith('invalid_argument', () => session.search({ query: 'x', wholeWord: 'yes' as never }));
+});
+
+test('outline on a field names the owning node', async () => {
+  const session = await open();
+  const error: any = session.invoke('outline', { address: `${scene}/text` });
+  assert.deepEqual([error.error.code, error.error.node], ['wrong_kind', scene]);
 });
 
 test('search matches typed quotes and wrapped phrases and reports the exact text', async () => {

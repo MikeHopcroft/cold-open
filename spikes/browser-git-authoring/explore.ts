@@ -13,11 +13,13 @@ Commands: tool [positional] [key=value ...]   or   tool {"json": "arguments"}
   search Bunbury scope=script/acts/act-i limit=5
   search "Lady Bracknell" limit=3
   search CECILY. types=scene fields=text summary=true
+  search lose wholeWord=true caseSensitive=false
   outline script/acts ids=true
   more $next              ($next is the last result's continuation cursor)
   describe scene
 Positional argument: address (outline, read), query (search), cursor (more), type (describe).
-Use "" for the root address. Lines starting with # are comments. Type exit to quit.`;
+Use / or "" for the root address. Lines starting with # are comments. Type exit to quit.
+Batch files must be UTF-8. Failed commands exit with code 1 and appear in the transcript.`;
 
 const positional: Readonly<Record<string, string>> = {
   outline: 'address', read: 'address', search: 'query', more: 'cursor', describe: 'type',
@@ -61,6 +63,7 @@ function tokenize(line: string): Token[] {
 }
 
 function value(key: string, text: string): unknown {
+  if ((key === 'address' || key === 'scope') && text === '/') return '';
   if (key === 'lines') {
     const range = /^(\d+)-(\d+)$/.exec(text);
     if (range) return { from: Number(range[1]), to: Number(range[2]) };
@@ -74,24 +77,37 @@ function value(key: string, text: string): unknown {
   }
 }
 
+type Parsed = { tool: string; args: Record<string, unknown> };
+
+function parseTokens(tool: string, tokens: readonly Token[]): Parsed {
+  const args: Record<string, unknown> = {};
+  for (const token of tokens) {
+    const key = token.equals > 0 ? token.text.slice(0, token.equals) : '';
+    if (/^[A-Za-z]+$/.test(key)) {
+      args[key] = value(key, token.text.slice(token.equals + 1));
+    } else {
+      const name = positional[tool];
+      if (!name || name in args) throw new Error(`Unexpected positional argument "${token.text}" for ${tool}.`);
+      args[name] = value(name, token.text);
+    }
+  }
+  return { tool, args };
+}
+
 /** Parses one console command; returns null for blank lines and comments. */
-export function parseCommand(line: string): { tool: string; args: Record<string, unknown> } | null {
+export function parseCommand(line: string): Parsed | null {
   const trimmed = line.trim();
   if (!trimmed || trimmed.startsWith('#')) return null;
   const [tool = '', rest = ''] = trimmed.split(/\s+(.*)/s);
   if (rest.startsWith('{')) return { tool, args: JSON.parse(rest) };
-  const args: Record<string, unknown> = {};
-  for (const token of tokenize(rest)) {
-    if (token.equals > 0) {
-      const key = token.text.slice(0, token.equals);
-      args[key] = value(key, token.text.slice(token.equals + 1));
-    } else {
-      const key = positional[tool];
-      if (!key || key in args) throw new Error(`Unexpected positional argument "${token.text}" for ${tool}.`);
-      args[key] = token.text;
-    }
-  }
-  return { tool, args };
+  return parseTokens(tool, tokenize(rest));
+}
+
+/** Parses a command already split into arguments by the shell, so quoting is preserved. */
+export function parseArguments(argv: readonly string[]): Parsed {
+  const [tool = '', ...rest] = argv;
+  if (rest[0]?.startsWith('{')) return { tool, args: JSON.parse(rest.join(' ')) };
+  return parseTokens(tool, rest.map((text) => ({ text, equals: text.indexOf('=') })));
 }
 
 async function main(argv: string[]): Promise<void> {
@@ -114,31 +130,50 @@ async function main(argv: string[]): Promise<void> {
   const encoding = getEncoding('o200k_base');
   let next: string | undefined;
 
-  async function run(line: string): Promise<void> {
-    let parsed: ReturnType<typeof parseCommand>;
+  async function record(display: string, body: string): Promise<void> {
+    console.log(`> ${display}\n${body}\n`);
+    if (transcript) await appendFile(transcript, `### \`${display}\`\n\n${body}\n\n`);
+  }
+
+  async function run(display: string, parse: () => Parsed | null): Promise<void> {
+    let parsed: Parsed | null;
     try {
-      parsed = parseCommand(next ? line.replaceAll('$next', next) : line);
+      parsed = parse();
     } catch (error) {
-      console.log(`! ${(error as Error).message}`);
-      return;
+      process.exitCode = 1;
+      return record(display, `! Console error: ${(error as Error).message}`);
     }
     if (!parsed) return;
     if (parsed.tool === 'help') return console.log(usage);
     const result = session.invoke(parsed.tool, parsed.args) as Record<string, any>;
+    if (result.error) process.exitCode = 1;
     const json = JSON.stringify(result);
     const tokens = encoding.encode(json).length;
     next = result.truncation?.next ?? result.error?.truncation?.next ?? next;
     const stats = `${json.length} chars, ${tokens} tokens`;
-    console.log(`> ${line.trim()}\n${compact ? json : JSON.stringify(result, null, 2)}\n[${stats}]\n`);
+    console.log(`> ${display}\n${compact ? json : JSON.stringify(result, null, 2)}\n[${stats}]\n`);
     if (transcript) {
-      await appendFile(transcript, `### \`${line.trim()}\`\n\n\`\`\`json\n${JSON.stringify(result, null, 2)}\n\`\`\`\n\n${stats}\n\n`);
+      await appendFile(transcript, `### \`${display}\`\n\n\`\`\`json\n${JSON.stringify(result, null, 2)}\n\`\`\`\n\n${stats}\n\n`);
     }
   }
 
+  const substitute = (text: string): string => (next ? text.replaceAll('$next', next) : text);
   console.log(`Project ${dir}\nRevision ${session.revision}\n`);
-  if (command.length) return run(command.join(' '));
+  if (command.length) {
+    return run(command.map((arg) => (/[\s"]/.test(arg) || !arg ? JSON.stringify(arg) : arg)).join(' '),
+      () => parseArguments(command.map(substitute)));
+  }
   if (batch) {
-    for (const line of (await readFile(batch, 'utf8')).split(/\r?\n/)) await run(line);
+    let text: string;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(batch));
+    } catch {
+      process.exitCode = 1;
+      return record(`--batch ${batch}`, '! Console error: the batch file is not valid UTF-8; save it as UTF-8.');
+    }
+    for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+      await run(line.trim(), () => parseCommand(substitute(line)));
+    }
     return;
   }
   const input = createInterface({ input: process.stdin, output: process.stdout });
@@ -146,7 +181,7 @@ async function main(argv: string[]): Promise<void> {
   for (;;) {
     const line = await input.question('> ');
     if (['exit', 'quit'].includes(line.trim())) break;
-    await run(line);
+    await run(line.trim(), () => parseCommand(substitute(line)));
   }
   input.close();
 }

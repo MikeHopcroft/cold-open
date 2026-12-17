@@ -47,7 +47,7 @@ export interface Folded {
   readonly last: readonly boolean[];
 }
 
-export function fold(source: string): Folded {
+export function fold(source: string, ignoreCase = false): Folded {
   let text = '';
   const starts: number[] = [];
   const ends: number[] = [];
@@ -84,7 +84,8 @@ export function fold(source: string): Folded {
       i = end;
       continue;
     }
-    emit(canonical.get(char) ?? (literal.includes(char) ? char : char.normalize('NFKC')), i, i + char.length);
+    const folded = canonical.get(char) ?? (literal.includes(char) ? char : char.normalize('NFKC'));
+    emit(ignoreCase ? folded.toLowerCase() : folded, i, i + char.length);
     i += char.length;
   }
   return { text, starts, ends, first, last };
@@ -95,16 +96,45 @@ export interface TextMatch {
   readonly to: number;
 }
 
+export interface MatchOptions {
+  /** Default true. When false, letters match regardless of case. */
+  readonly caseSensitive?: boolean;
+  /** Default false. When true, a match may not continue a word at either end. */
+  readonly wholeWord?: boolean;
+}
+
+const wordCharacter = /[\p{L}\p{N}_]/u;
+
+function isWordAt(text: string, index: number): boolean {
+  return index >= 0 && index < text.length && wordCharacter.test(String.fromCodePoint(text.codePointAt(index)!));
+}
+
+function isWordBefore(text: string, index: number): boolean {
+  if (index <= 0) return false;
+  const low = text.charCodeAt(index - 1);
+  const start = low >= 0xDC00 && low <= 0xDFFF && index >= 2 ? index - 2 : index - 1;
+  return isWordAt(text, start);
+}
+
 /** Non-overlapping matches of `query` in `text`, in order, as ranges in the original text. */
-export function findAll(text: string, query: string, folded: Folded = fold(text)): TextMatch[] {
-  const needle = fold(query).text;
+export function findAll(text: string, query: string, options: MatchOptions = {}): TextMatch[] {
+  const ignoreCase = options.caseSensitive === false;
+  const folded = fold(text, ignoreCase);
+  const needle = fold(query, ignoreCase).text;
   if (!needle) return [];
+  const trimmed = query.trim();
+  const checkStart = options.wholeWord && isWordAt(trimmed, 0);
+  const checkEnd = options.wholeWord && isWordBefore(trimmed, trimmed.length);
   const matches: TextMatch[] = [];
   let at = folded.text.indexOf(needle);
   while (at !== -1) {
     const end = at + needle.length - 1;
-    if (folded.first[at] && folded.last[end]) {
-      matches.push({ from: folded.starts[at]!, to: folded.ends[end]! });
+    const from = folded.starts[at]!;
+    const to = folded.ends[end]!;
+    const aligned = folded.first[at] && folded.last[end];
+    const whole = (!checkStart || !isWordBefore(text, from)) && (!checkEnd || !isWordAt(text, to));
+    if (aligned && whole) {
+      matches.push({ from, to });
       at = folded.text.indexOf(needle, end + 1);
     } else {
       at = folded.text.indexOf(needle, at + 1);

@@ -50,6 +50,19 @@ test('case, ligature letters, and partial expansions are not folded', () => {
   assert.deepEqual(findAll('aaaa', 'aa'), [{ from: 0, to: 2 }, { from: 2, to: 4 }]);
 });
 
+test('case-insensitive and whole-word options', () => {
+  assert.deepEqual(matched('LADY BRACKNELL.\nLady Bracknell', 'Lady Bracknell'), ['Lady Bracknell']);
+  assert.deepEqual(findAll('LADY BRACKNELL.\nLady Bracknell', 'lady bracknell', { caseSensitive: false })
+    .map(({ from, to }) => [from, to]), [[0, 14], [16, 30]]);
+  const text = 'to lose both looks like carelessness; close it';
+  assert.deepEqual(findAll(text, 'lose').length, 2);
+  assert.deepEqual(findAll(text, 'lose', { wholeWord: true }).map(({ from, to }) => text.slice(from, to)), ['lose']);
+  assert.deepEqual(findAll('Bunburyist Bunbury', 'Bunbury', { wholeWord: true }).map(({ from }) => from), [11]);
+  assert.deepEqual(findAll('a (quoted) word', '(quoted)', { wholeWord: true }).map(({ from }) => from), [2],
+    'boundaries apply only at query ends that are word characters');
+  assert.deepEqual(findAll('ÉCOLE école', 'école', { caseSensitive: false }).length, 2);
+});
+
 test('every non-ASCII character in the fixture is in the equivalence table or deliberately literal', () => {
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);

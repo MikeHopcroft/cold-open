@@ -87,19 +87,22 @@ complete:
 
 ```ts
 interface Truncation {
-  truncated: boolean;
+  truncated: boolean; // true exactly when more follows; next is then present
   reason?: 'limit' | 'depth' | 'lines' | 'chars';
   returned: number;   // items or lines included
   total: number;      // exact total available
+  offset?: number;    // items before this page, on continuation pages
   next?: string;      // cursor for more()
 }
 ```
 
+- `truncated` means "more is available after this page", so it is true if
+  and only if `next` is present. A last page, or a `read` whose requested
+  lines reach the end of the field, is not truncated even though it shows
+  only part of the whole.
 - `total` is exact, so the caller can choose between paging and narrowing.
 - Text is truncated only at line boundaries.
 - In `outline`, a node at the depth limit keeps its `childCount`.
-- A continuation page is reported as truncated, because it omits earlier
-  items; the last page has no `next`.
 
 Defaults: `outline` returns 50 entries, `search` 20 matches, and `read` 100
 lines; `limit` may be raised to 200.
@@ -153,8 +156,9 @@ equivalences; results always report exact ranges and text from the original.
 | Invisible characters | Soft hyphens, zero-width spaces and joiners, and byte-order marks are ignored |
 | Compatibility forms | Other characters are compared after NFKC normalization, for example `ﬁ` and `fi` |
 
-Case and accents are not folded, and `æ` and `œ` match only themselves. Italic
-markers such as `_is_` are literal: quote them as they appear in `read`
+Case is folded only when a search sets `caseSensitive: false`; edits always
+match case. Accents are not folded, and `æ` and `œ` match only themselves.
+Italic markers such as `_is_` are literal: quote them as they appear in `read`
 output. A match never splits a character that folds to several characters.
 A [census test](textmatch.test.ts) fails if fixture text contains a non-ASCII
 character that is neither in the table nor deliberately literal.
@@ -189,7 +193,7 @@ interface ErrorResult {
 | `invalid_cursor` | The cursor is unknown, evicted, or from another session. |
 | `not_found` | No node, field, or batch label at `address`; includes the `parent` address and up to five `suggestions` that exist there. |
 | `invalid_address` | The address violates the schema's syntax rules. |
-| `wrong_kind` | The address is valid but the wrong kind or node type; includes `expected` and `actual`. |
+| `wrong_kind` | The address is valid but the wrong kind or node type; includes `expected` and `actual`, and from `outline` on a field, the owning `node`. |
 | `no_match` | `find` or `findEnd` text was not found. |
 | `ambiguous_match` | The match count differs from what was required; includes `found` and `candidates` with their own `truncation`. |
 | `collision` | The final state would contain a duplicate slug; includes the conflicting address and, for `freshenSlug`, the `derived` slug. |
@@ -247,20 +251,27 @@ The response depends on the address kind:
 
 ```ts
 search(args: {
-  query: string; scope?: string; types?: string[]; fields?: string[]; summary?: boolean;
+  query: string; scope?: string; types?: string[]; fields?: string[];
+  caseSensitive?: boolean; wholeWord?: boolean; summary?: boolean;
   limit?: number; revision?: string;
 })
 ```
 
-Case-sensitive search within `scope` (default: whole project), using
+Search within `scope` (default: whole project), using
 [text matching](#text-matching). There is no stemming or regex. Each match
 has the text-field `address`, `line` (where the match starts), `range`
 (half-open UTF-16 offsets within the field), `match` (the exact original
 text, which may differ from the query in quotes, dashes, or whitespace), and
-`before` and `after` excerpts limited to the lines where the match starts and
-ends; `range` is authoritative. `coverage` reports the scope, any filters,
-and how many text fields were searched, so an empty result is reliable.
+`before` and `after` excerpts of up to 40 characters, which may extend into
+the previous and next lines; `range` is authoritative. `coverage` reports the
+scope, any filters, and how many text fields were searched, so an empty result
+is reliable.
 
+- `caseSensitive` (default true): when false, letters match regardless of
+  case, for example `lady bracknell` finds the `LADY BRACKNELL.` cue.
+- `wholeWord` (default false): when true, a match may not continue a word at
+  either end, so `lose` does not match inside `close`. The check applies only
+  at query ends that are letters, digits, or underscores.
 - `types` limits the search to text fields owned by those node types, for
   example `['scene']` to skip beats and characters.
 - `fields` limits it to those field names relative to their node, for
@@ -548,7 +559,7 @@ await project.search({ query: 'polite', scope: 'script/acts/act-i', limit: 20 })
   "matches": [
     { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
       "line": 12, "range": [331, 337],
-      "before": "I didn’t think it ", "match": "polite", "after": " to listen, sir." }
+      "before": "LANE.\nI didn’t think it ", "match": "polite", "after": " to listen, sir.\n" }
   ],
   "coverage": { "scope": "script/acts/act-i", "fields": 64 },
   "truncation": { "truncated": false, "returned": 1, "total": 1 }
@@ -672,7 +683,7 @@ an added scene, with every moved node keeping its `$id`.
 
 ## Open questions
 
-- Whether `search` needs case-insensitive or whole-word options.
+- Whether matching needs further folding, such as accents.
 - Shorter node identities. A UUID costs about 21 `o200k_base` tokens, about
   as much as a full scene address. Serializing all writes through the API
   would allow sequential IDs; hierarchical IDs such as `a.b`, with `a`

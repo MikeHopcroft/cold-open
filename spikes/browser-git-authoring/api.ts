@@ -9,10 +9,13 @@ import type {
 import { findAll, isBlankQuery } from './textmatch.ts';
 
 export interface Truncation {
+  /** True exactly when more items follow this page; `next` then continues. */
   readonly truncated: boolean;
   readonly reason?: 'limit' | 'depth' | 'lines' | 'chars';
   readonly returned: number;
   readonly total: number;
+  /** Items before this page, for continuation pages. */
+  readonly offset?: number;
   readonly next?: string;
 }
 
@@ -47,7 +50,7 @@ interface CursorState {
 const toolArguments: Readonly<Record<string, readonly string[]>> = {
   outline: ['address', 'depth', 'limit', 'ids', 'revision'],
   read: ['address', 'lines', 'revision'],
-  search: ['query', 'scope', 'types', 'fields', 'summary', 'limit', 'revision'],
+  search: ['query', 'scope', 'types', 'fields', 'caseSensitive', 'wholeWord', 'summary', 'limit', 'revision'],
   more: ['cursor', 'limit'],
   describe: ['type'],
 };
@@ -97,6 +100,20 @@ function lineOf(text: string, offset: number): number {
   let line = 1;
   for (let i = text.indexOf('\n'); i !== -1 && i < offset; i = text.indexOf('\n', i + 1)) line++;
   return line;
+}
+
+/** Start of the line before the one containing `offset`, so excerpts can show a preceding line. */
+function excerptStart(text: string, offset: number): number {
+  const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+  return lineStart === 0 ? 0 : text.lastIndexOf('\n', lineStart - 2) + 1;
+}
+
+/** End of the line after the one containing `offset`, so excerpts can show a following line. */
+function excerptEnd(text: string, offset: number): number {
+  const lineEnd = text.indexOf('\n', offset);
+  if (lineEnd === -1) return text.length;
+  const nextEnd = text.indexOf('\n', lineEnd + 1);
+  return nextEnd === -1 ? text.length : nextEnd;
 }
 
 function preview(text: string): string {
@@ -184,8 +201,10 @@ export class ProjectSession {
     const ids = optionalBoolean('ids', args.ids);
     const start = resolveAddress(this.#model, address, this.#schema);
     if (start.kind !== 'node' && start.kind !== 'collection') {
-      throw new ProjectError('wrong_kind', `outline accepts a node or collection, not a ${start.kind}.`,
-        { address, expected: ['node', 'collection'], actual: start.kind });
+      throw new ProjectError('wrong_kind', `outline accepts a node or collection, not a ${start.kind}.`, {
+        address, expected: ['node', 'collection'], actual: start.kind, node: start.owner.address,
+        hint: 'Outline the owning node, or read this field.',
+      });
     }
     const node = start.kind === 'node'
       ? this.#entry(start.value, start.type, start.address, 0, true)
@@ -243,12 +262,11 @@ export class ProjectSession {
         }
         const selected = all.length ? all.slice(from - 1, to).map((line, i) => [from + i, line]) : [];
         const size = Math.max(to - from + 1, 1);
-        const truncation: Truncation = selected.length < all.length
+        // Truncated means more lines follow; earlier lines are evident from the line numbers.
+        const truncation: Truncation = to < all.length
           ? {
             truncated: true, reason: 'lines', returned: selected.length, total: all.length,
-            ...(to < all.length
-              ? { next: this.#cursor('read', { address, lines: { from: to + 1, to: to + size } }, 0) }
-              : {}),
+            next: this.#cursor('read', { address, lines: { from: to + 1, to: to + size } }, 0),
           }
           : { truncated: false, returned: selected.length, total: all.length };
         return {
@@ -261,8 +279,8 @@ export class ProjectSession {
   }
 
   search(args: {
-    query: string; scope?: string; types?: string[]; fields?: string[]; summary?: boolean; limit?: number;
-    revision?: string;
+    query: string; scope?: string; types?: string[]; fields?: string[]; caseSensitive?: boolean;
+    wholeWord?: boolean; summary?: boolean; limit?: number; revision?: string;
   }, offset = 0): Args {
     this.#checkRevision(args.revision);
     const query = requireString('query', args.query);
@@ -271,6 +289,8 @@ export class ProjectSession {
     const types = optionalStrings('types', args.types);
     const fieldNames = optionalStrings('fields', args.fields);
     const summary = optionalBoolean('summary', args.summary);
+    const caseSensitive = args.caseSensitive === undefined ? true : optionalBoolean('caseSensitive', args.caseSensitive);
+    const wholeWord = optionalBoolean('wholeWord', args.wholeWord);
     const limit = integer('limit', args.limit, defaults.searchLimit, 1, defaults.maxLimit);
     const unknownTypes = types?.filter((type) => !Object.hasOwn(this.#schema.types, type)) ?? [];
     if (unknownTypes.length) {
@@ -290,19 +310,17 @@ export class ProjectSession {
       if (fieldNames && !fieldNames.includes(item.fieldPath.join('/'))) continue;
       fields++;
       const text = item.text;
-      for (const { from, to } of findAll(text, query)) {
+      for (const { from, to } of findAll(text, query, { caseSensitive, wholeWord })) {
         const line = lineOf(text, from);
         const group = groups.get(item.address);
         if (group) group.count++;
         else groups.set(item.address, { address: item.address, count: 1, firstLine: line });
         if (summary) continue;
-        const lineStart = text.lastIndexOf('\n', from - 1) + 1;
-        const lineEnd = text.indexOf('\n', to) === -1 ? text.length : text.indexOf('\n', to);
         matches.push({
           address: item.address, line, range: [from, to],
-          before: text.slice(Math.max(lineStart, from - defaults.excerptChars), from),
+          before: text.slice(Math.max(excerptStart(text, from), from - defaults.excerptChars), from),
           match: text.slice(from, to),
-          after: text.slice(to, Math.min(lineEnd, to + defaults.excerptChars)),
+          after: text.slice(to, Math.min(excerptEnd(text, to), to + defaults.excerptChars)),
         });
       }
     }
@@ -383,12 +401,10 @@ export class ProjectSession {
 
   #page(tool: PagedTool, args: Args, offset: number, returned: number, total: number, reason: 'limit'): Truncation {
     const end = offset + returned;
-    if (end >= total && offset === 0) return { truncated: false, returned, total };
+    const position = offset > 0 ? { offset } : {};
+    if (end >= total) return { truncated: false, returned, total, ...position };
     const { revision: _, ...query } = args;
-    return {
-      truncated: true, reason, returned, total,
-      ...(end < total ? { next: this.#cursor(tool, query, end) } : {}),
-    };
+    return { truncated: true, reason, returned, total, ...position, next: this.#cursor(tool, query, end) };
   }
 
   #text(id: string, fieldPath: readonly string[], value: unknown, address: string): { text: string; location: TextStorage } {
