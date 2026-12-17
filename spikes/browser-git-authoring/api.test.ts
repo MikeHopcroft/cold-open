@@ -24,10 +24,12 @@ test('outline pages through Act I and continues with more', async () => {
     title: 'Act I', childCount: { scenes: 10 }, textChars: { title: 5 },
   });
   assert.deepEqual(first.entries[0], {
-    address: scene, type: 'scene', $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', depth: 1,
+    address: scene, type: 'scene', depth: 1,
     title: 'I.1 - Cucumber Sandwiches and Marriage', childCount: { beats: 4 },
     textChars: { title: 38, text: 2131 },
   });
+  assert.equal((session.outline({ address: 'script/acts/act-i', limit: 1, ids: true }) as any).entries[0].$id,
+    '25c96788-3df6-4aa7-a532-ccc5064303e8');
   assert.deepEqual(first.entries.map((entry: any) => entry.address.split('/').pop()), [
     'i-1-cucumber-sandwiches-and-marriage', 'i-2-the-cigarette-case-and-bunburying', 'i-3-tea-with-lady-bracknell',
   ]);
@@ -39,13 +41,17 @@ test('outline pages through Act I and continues with more', async () => {
   assert.equal(rest.truncation.next, undefined);
 });
 
-test('outline previews untitled beats, honors depth, and rejects fields', async () => {
+test('outline shows short texts whole, honors depth, and rejects fields', async () => {
   const session = await open();
   const beats: any = session.outline({ address: `${scene}/beats` });
   assert.deepEqual(beats.node, { address: `${scene}/beats`, kind: 'collection', type: 'beat', count: 4 });
-  assert.equal(beats.entries[0].preview,
-    'Algernon prizes the expression of his piano playing over accuracy; Lane refuses…');
-  assert.equal(beats.entries[0].title, undefined);
+  assert.deepEqual(beats.entries[0].fields, {
+    text: 'Algernon prizes the expression of his piano playing over accuracy; Lane refuses to judge it.',
+  });
+  assert.equal(beats.entries[0].preview, undefined);
+  const characters: any = session.outline({ address: 'script/characters', limit: 1 });
+  assert.deepEqual([characters.entries[0].title, characters.entries[0].fields], ['John Worthing, J.P.',
+    { description: 'Known as Jack in the country and Ernest in town; Cecily Cardew\'s guardian.' }]);
   const script: any = session.outline({ address: 'script', depth: 2, limit: 200 });
   const types = new Set(script.entries.map((entry: any) => `${entry.depth}:${entry.type}`));
   assert.deepEqual([...types].sort(), ['1:act', '1:character', '2:scene']);
@@ -108,7 +114,49 @@ test('search returns literal matches with excerpts, coverage, and paging', async
   assert.equal(last.matches.length, 1);
   assert.equal((session.search({ query: 'Polite', scope: scene }) as any).matches.length, 0);
   rejectsWith('invalid_argument', () => session.search({ query: '' }));
+  rejectsWith('invalid_argument', () => session.search({ query: '\u200B' }));
   rejectsWith('wrong_kind', () => session.search({ query: 'x', scope: 'transcript' }));
+});
+
+test('search filters by node type and field, and summarizes matches by field', async () => {
+  const session = await open();
+  const all: any = session.search({ query: 'Ernest', scope: 'script/acts/act-ii', summary: true, limit: 200 });
+  assert.equal(all.totalMatches, 58);
+  assert.equal(all.matches, undefined);
+  const sceneText: any = session.search({
+    query: 'Ernest', scope: 'script/acts/act-ii', types: ['scene'], fields: ['text'], summary: true, limit: 200,
+  });
+  assert.equal(sceneText.totalMatches, 44);
+  assert.deepEqual(sceneText.coverage, {
+    scope: 'script/acts/act-ii', filters: { types: ['scene'], fields: ['text'] }, fields: 14,
+  });
+  assert.deepEqual(sceneText.groups[0], { address: 'script/acts/act-ii/scenes/ii-3-a-card-from-ernest-worthing/text',
+    count: 3, firstLine: 8 });
+  const titles: any = session.search({ query: 'Ernest', types: ['scene'], fields: ['title'] });
+  assert.equal(titles.matches.length, 7);
+  rejectsWith('invalid_argument', () => session.search({ query: 'x', types: ['chapter'] }));
+  rejectsWith('invalid_argument', () => session.search({ query: 'x', fields: [] }));
+});
+
+test('errors suggest how to recover', async () => {
+  const session = await open();
+  const lines: any = session.invoke('read', { address: scene, lines: { from: 1, to: 2 } });
+  assert.deepEqual(lines.error.textFields, [`${scene}/title`, `${scene}/text`]);
+  const guessed: any = session.invoke('read', { address: 'script/acts/act-i/scenes/cucumber-sandwiches' });
+  assert.equal(guessed.error.parent, 'script/acts/act-i/scenes');
+  assert.equal(guessed.error.suggestions[0], 'i-1-cucumber-sandwiches-and-marriage');
+  assert.deepEqual((session.invoke('read', { address: 'script/act' }) as any).error.suggestions,
+    ['title', 'subtitle', 'author', 'characters', 'acts']);
+});
+
+test('search matches typed quotes and wrapped phrases and reports the exact text', async () => {
+  const session = await open();
+  const quote: any = session.search({ query: "I didn't think it polite" });
+  assert.deepEqual(quote.matches.map((match: any) => [match.address, match.line, match.match]),
+    [[`${scene}/text`, 12, 'I didn’t think it polite']]);
+  const wrapped: any = session.search({ query: 'She and Jack blow kisses' });
+  assert.deepEqual(wrapped.matches.map((match: any) => [match.line, match.match, match.after]),
+    [[30, 'She and Jack\nblow kisses', ' to each other behind Lady Bracknell’s b']]);
 });
 
 test('describe lists types and a type\'s fields in presentation order', async () => {
@@ -138,7 +186,7 @@ test('a session can use another schema, such as a flat list of beats', () => {
   };
   const session = new ProjectSession(model, schema);
   assert.deepEqual((session.describe() as any).types, ['draft', 'beat']);
-  assert.deepEqual((session.outline({ address: 'beats' }) as any).entries.map((entry: any) => entry.preview),
+  assert.deepEqual((session.outline({ address: 'beats' }) as any).entries.map((entry: any) => entry.fields.text),
     ['Lane arranges tea.', 'Jack arrives as Ernest.']);
   assert.equal((session.search({ query: 'Ernest' }) as any).matches[0].address, 'beats/arrival/text');
   assert.deepEqual((session.read({ address: '' }) as any).children.beats.count, 2);
@@ -168,12 +216,15 @@ test('invoke validates tools and arguments and returns the contract error shape'
   assert.deepEqual(unknown, {
     error: {
       code: 'invalid_argument', message: 'Unknown argument(s) for outline: offset.',
-      allowed: ['address', 'depth', 'limit', 'revision'],
+      allowed: ['address', 'depth', 'limit', 'ids', 'revision'],
     },
     revision: session.revision,
   });
   assert.deepEqual(session.invoke('read', { address: 'script/acts/act-iv' }), {
-    error: { code: 'not_found', message: 'No act at script/acts/act-iv', address: 'script/acts/act-iv' },
+    error: {
+      code: 'not_found', message: 'No act at script/acts/act-iv', address: 'script/acts/act-iv',
+      parent: 'script/acts', suggestions: ['act-i', 'act-ii', 'act-iii'],
+    },
     revision: session.revision,
   });
   assert.equal((session.invoke('edit', {}) as any).error.code, 'unsupported');

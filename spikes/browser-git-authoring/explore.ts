@@ -12,6 +12,8 @@ Commands: tool [positional] [key=value ...]   or   tool {"json": "arguments"}
   read script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text lines=8-12
   search Bunbury scope=script/acts/act-i limit=5
   search "Lady Bracknell" limit=3
+  search CECILY. types=scene fields=text summary=true
+  outline script/acts ids=true
   more $next              ($next is the last result's continuation cursor)
   describe scene
 Positional argument: address (outline, read), query (search), cursor (more), type (describe).
@@ -21,6 +23,7 @@ const positional: Readonly<Record<string, string>> = {
   outline: 'address', read: 'address', search: 'query', more: 'cursor', describe: 'type',
 };
 const stringArguments = new Set(['address', 'query', 'scope', 'cursor', 'type', 'revision']);
+const listArguments = new Set(['types', 'fields']);
 
 interface Token {
   readonly text: string;
@@ -63,6 +66,7 @@ function value(key: string, text: string): unknown {
     if (range) return { from: Number(range[1]), to: Number(range[2]) };
   }
   if (stringArguments.has(key)) return text;
+  if (listArguments.has(key) && !text.startsWith('[')) return text.split(',');
   try {
     return JSON.parse(text);
   } catch {

@@ -6,6 +6,7 @@ import {
 import type {
   ErrorCode, FieldSpec, NodeType, ProjectModel, ProjectReader, Schema, TextStorage, WalkItem,
 } from './project.ts';
+import { findAll, isBlankQuery } from './textmatch.ts';
 
 export interface Truncation {
   readonly truncated: boolean;
@@ -28,6 +29,7 @@ export const defaults = {
   maxDepth: 10,
   previewChars: 80,
   inlineChars: 120,
+  shortTextChars: 200,
   excerptChars: 40,
   cursorCapacity: 100,
 } as const;
@@ -43,9 +45,9 @@ interface CursorState {
 }
 
 const toolArguments: Readonly<Record<string, readonly string[]>> = {
-  outline: ['address', 'depth', 'limit', 'revision'],
+  outline: ['address', 'depth', 'limit', 'ids', 'revision'],
   read: ['address', 'lines', 'revision'],
-  search: ['query', 'scope', 'limit', 'revision'],
+  search: ['query', 'scope', 'types', 'fields', 'summary', 'limit', 'revision'],
   more: ['cursor', 'limit'],
   describe: ['type'],
 };
@@ -56,6 +58,20 @@ function invalid(message: string, details: Args = {}): ProjectError {
 
 function requireString(name: string, value: unknown): string {
   if (typeof value !== 'string') throw invalid(`${name} must be a string.`);
+  return value;
+}
+
+function optionalStrings(name: string, value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.length || !value.every((item) => typeof item === 'string')) {
+    throw invalid(`${name} must be a nonempty array of strings.`);
+  }
+  return value;
+}
+
+function optionalBoolean(name: string, value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') throw invalid(`${name} must be true or false.`);
   return value;
 }
 
@@ -160,23 +176,25 @@ export class ProjectSession {
     }
   }
 
-  outline(args: { address: string; depth?: number; limit?: number; revision?: string }, offset = 0): Args {
+  outline(args: { address: string; depth?: number; limit?: number; ids?: boolean; revision?: string }, offset = 0): Args {
     this.#checkRevision(args.revision);
     const address = requireString('address', args.address);
     const depth = integer('depth', args.depth, 1, 0, defaults.maxDepth);
     const limit = integer('limit', args.limit, defaults.outlineLimit, 1, defaults.maxLimit);
+    const ids = optionalBoolean('ids', args.ids);
     const start = resolveAddress(this.#model, address, this.#schema);
     if (start.kind !== 'node' && start.kind !== 'collection') {
       throw new ProjectError('wrong_kind', `outline accepts a node or collection, not a ${start.kind}.`,
         { address, expected: ['node', 'collection'], actual: start.kind });
     }
     const node = start.kind === 'node'
-      ? this.#entry(start.value, start.type, start.address, 0)
+      ? this.#entry(start.value, start.type, start.address, 0, true)
       : { address, kind: 'collection', type: start.type, count: start.items.length };
     const nodes = [...walkProject(this.#model, start, this.#schema)]
       .filter((item): item is Extract<WalkItem, { kind: 'node' }> =>
         item.kind === 'node' && item.depth >= 1 && item.depth <= depth);
-    const page = nodes.slice(offset, offset + limit).map((item) => this.#entry(item.value, item.type, item.address, item.depth));
+    const page = nodes.slice(offset, offset + limit)
+      .map((item) => this.#entry(item.value, item.type, item.address, item.depth, ids));
     return {
       revision: this.revision, node, entries: page,
       truncation: this.#page('outline', { ...args, depth, limit }, offset, page.length, nodes.length, 'limit'),
@@ -188,7 +206,14 @@ export class ProjectSession {
     const address = requireString('address', args.address);
     const target = resolveAddress(this.#model, address, this.#schema);
     if (args.lines !== undefined && target.kind !== 'textField') {
-      throw invalid(`lines is accepted only with a text field, not a ${target.kind}.`, { address });
+      const textFields = target.kind === 'node'
+        ? Object.entries(typeFields(this.#schema, target.type))
+          .filter(([field, spec]) => spec.kind === 'text' && target.value[field] !== undefined)
+          .map(([field]) => child(address, field))
+        : [];
+      throw invalid(`lines is accepted only with a text field, not a ${target.kind}.`, {
+        address, ...(textFields.length ? { textFields, hint: 'Read one of textFields with lines.' } : {}),
+      });
     }
     switch (target.kind) {
       case 'collection':
@@ -235,39 +260,68 @@ export class ProjectSession {
     }
   }
 
-  search(args: { query: string; scope?: string; limit?: number; revision?: string }, offset = 0): Args {
+  search(args: {
+    query: string; scope?: string; types?: string[]; fields?: string[]; summary?: boolean; limit?: number;
+    revision?: string;
+  }, offset = 0): Args {
     this.#checkRevision(args.revision);
     const query = requireString('query', args.query);
-    if (!query) throw invalid('query must not be empty.');
+    if (!query || isBlankQuery(query)) throw invalid('query must not be empty.');
     const scope = requireString('scope', args.scope ?? '');
+    const types = optionalStrings('types', args.types);
+    const fieldNames = optionalStrings('fields', args.fields);
+    const summary = optionalBoolean('summary', args.summary);
     const limit = integer('limit', args.limit, defaults.searchLimit, 1, defaults.maxLimit);
+    const unknownTypes = types?.filter((type) => !Object.hasOwn(this.#schema.types, type)) ?? [];
+    if (unknownTypes.length) {
+      throw invalid(`Unknown type(s): ${unknownTypes.join(', ')}.`, { types: Object.keys(this.#schema.types) });
+    }
     const start = resolveAddress(this.#model, scope, this.#schema);
     if (start.kind === 'valueField') {
       throw new ProjectError('wrong_kind', 'search scope must be a node, collection, or text field.',
         { address: scope, expected: ['node', 'collection', 'textField'], actual: start.kind });
     }
     const matches: Args[] = [];
+    const groups = new Map<string, { address: string; count: number; firstLine: number }>();
     let fields = 0;
     for (const item of walkProject(this.#model, start, this.#schema)) {
       if (item.kind !== 'textField') continue;
+      if (types && !types.includes(item.owner.type)) continue;
+      if (fieldNames && !fieldNames.includes(item.fieldPath.join('/'))) continue;
       fields++;
       const text = item.text;
-      for (let at = text.indexOf(query); at !== -1; at = text.indexOf(query, at + query.length)) {
-        const end = at + query.length;
-        const lineStart = text.lastIndexOf('\n', at - 1) + 1;
-        const lineEnd = text.indexOf('\n', end) === -1 ? text.length : text.indexOf('\n', end);
+      for (const { from, to } of findAll(text, query)) {
+        const line = lineOf(text, from);
+        const group = groups.get(item.address);
+        if (group) group.count++;
+        else groups.set(item.address, { address: item.address, count: 1, firstLine: line });
+        if (summary) continue;
+        const lineStart = text.lastIndexOf('\n', from - 1) + 1;
+        const lineEnd = text.indexOf('\n', to) === -1 ? text.length : text.indexOf('\n', to);
         matches.push({
-          address: item.address, line: lineOf(text, at), range: [at, end],
-          before: text.slice(Math.max(lineStart, at - defaults.excerptChars), at),
-          match: query,
-          after: text.slice(end, Math.min(lineEnd, end + defaults.excerptChars)),
+          address: item.address, line, range: [from, to],
+          before: text.slice(Math.max(lineStart, from - defaults.excerptChars), from),
+          match: text.slice(from, to),
+          after: text.slice(to, Math.min(lineEnd, to + defaults.excerptChars)),
         });
       }
     }
+    const filters = { ...(types ? { types } : {}), ...(fieldNames ? { fields: fieldNames } : {}) };
+    const coverage = { scope, ...(types || fieldNames ? { filters } : {}), fields };
+    const pageQuery = { ...args, scope, limit };
+    if (summary) {
+      const all = [...groups.values()];
+      const page = all.slice(offset, offset + limit);
+      const totalMatches = all.reduce((sum, group) => sum + group.count, 0);
+      return {
+        revision: this.revision, groups: page, totalMatches, coverage,
+        truncation: this.#page('search', pageQuery, offset, page.length, all.length, 'limit'),
+      };
+    }
     const page = matches.slice(offset, offset + limit);
     return {
-      revision: this.revision, matches: page, coverage: { scope, fields },
-      truncation: this.#page('search', { ...args, scope, limit }, offset, page.length, matches.length, 'limit'),
+      revision: this.revision, matches: page, coverage,
+      truncation: this.#page('search', pageQuery, offset, page.length, matches.length, 'limit'),
     };
   }
 
@@ -341,11 +395,12 @@ export class ProjectSession {
     return textValue(this.#model, id, fieldPath, value, address);
   }
 
-  #entry(value: Record<string, unknown>, type: NodeType, address: string, depth: number): Args {
+  #entry(value: Record<string, unknown>, type: NodeType, address: string, depth: number, ids: boolean): Args {
     const fields = typeFields(this.#schema, type);
     const id = String(value.$id);
     const childCount: Record<string, number> = {};
     const textChars: Record<string, number> = {};
+    const shown: Record<string, string> = {};
     let title: string | undefined;
     let first: string | undefined;
     for (const [field, spec] of Object.entries(fields)) {
@@ -353,14 +408,19 @@ export class ProjectSession {
       if (fieldValue === undefined) continue;
       if (spec.kind === 'collection') childCount[field] = (fieldValue as unknown[]).length;
       if (spec.kind !== 'text') continue;
-      const { text } = this.#text(id, [field], fieldValue, child(address, field));
+      const { text, location } = this.#text(id, [field], fieldValue, child(address, field));
       textChars[field] = text.length;
-      if ((field === 'title' || field === 'name') && title === undefined) title = preview(text);
-      first ??= text;
+      const whole = location.storage === 'inline' && !text.includes('\n') && text.length <= defaults.shortTextChars;
+      if ((field === 'title' || field === 'name') && title === undefined) title = whole ? text : preview(text);
+      else if (whole) shown[field] = text;
+      else first ??= text;
     }
+    const hasFields = Object.keys(shown).length > 0;
     return {
-      address, type, $id: id, depth,
-      ...(title !== undefined ? { title } : first !== undefined ? { preview: preview(first) } : {}),
+      address, type, ...(ids ? { $id: id } : {}), depth,
+      ...(title !== undefined ? { title } : {}),
+      ...(hasFields ? { fields: shown } : {}),
+      ...(title === undefined && !hasFields && first !== undefined ? { preview: preview(first) } : {}),
       childCount, textChars,
     };
   }

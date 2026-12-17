@@ -187,6 +187,14 @@ node spikes\browser-git-authoring\explore.ts outline script/acts  # one command
 node spikes\browser-git-authoring\explore.ts --batch calls.txt --transcript run.md
 ```
 
+A [baseline run](eval/runs/2026-12-17-baseline/results.md) of 48 cards
+led to [text matching](api.md#text-matching) that treats quote, dash,
+ellipsis, and whitespace variants as equal; `search` filters and a summary
+mode; short texts shown whole in `outline`; `$id` omitted from outline
+entries unless requested; and recovery hints in errors. A
+[rerun](eval/runs/2026-12-17-rerun/results.md) of the 12 affected cards cut
+calls from 30 to 12 and output tokens from 28,790 to 6,717.
+
 ## Proposed architecture
 
 Explore a creative-authoring SPA in which the author and agent take turns

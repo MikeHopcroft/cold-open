@@ -263,8 +263,19 @@ function child(address: string, segment: string): string {
   return address ? `${address}/${segment}` : segment;
 }
 
-function notFound(address: string, message: string): ProjectError {
-  return new ProjectError('not_found', message, { address });
+function notFound(address: string, message: string, details: Record<string, unknown> = {}): ProjectError {
+  return new ProjectError('not_found', message, { address, ...details });
+}
+
+/** Up to five candidates, ranked by hyphen-separated words shared with `wanted`. */
+function suggest(wanted: string, candidates: readonly string[]): string[] {
+  const words = new Set(wanted.split('-'));
+  const score = (candidate: string): number => candidate.split('-').filter((word) => words.has(word)).length;
+  return candidates
+    .map((candidate, index) => ({ candidate, index, score: score(candidate) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 5)
+    .map(({ candidate }) => candidate);
 }
 
 /** Returns a text value's content and storage; file references are read from the model. */
@@ -355,9 +366,13 @@ export function resolveAddress(model: ProjectModel, address: string, schema: Sch
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i]!;
     const spec = Object.hasOwn(fields, segment) ? fields[segment] : undefined;
+    const parent = current;
     current = child(current, segment);
     const value = Object.hasOwn(container, segment) ? container[segment] : undefined;
-    if (!spec || value === undefined) throw notFound(address, `No field at ${current}`);
+    if (!spec || value === undefined) {
+      const available = Object.keys(fields).filter((field) => container[field] !== undefined);
+      throw notFound(address, `No field at ${current}`, { parent, suggestions: suggest(segment, available) });
+    }
     const last = i === segments.length - 1;
     if (spec.kind === 'text' || spec.kind === 'value') {
       if (!last) throw notFound(address, `${current} is a field and has no children`);
@@ -377,9 +392,13 @@ export function resolveAddress(model: ProjectModel, address: string, schema: Sch
       const items = value as Record<string, unknown>[];
       if (last) return { kind: 'collection', address, type: spec.type, owner, items };
       const slug = segments[++i]!;
+      const collection = current;
       current = child(current, slug);
       const member = items.find((item) => item.$slug === slug);
-      if (!member) throw notFound(address, `No ${spec.type} at ${current}`);
+      if (!member) {
+        throw notFound(address, `No ${spec.type} at ${current}`,
+          { parent: collection, suggestions: suggest(slug, items.map((item) => String(item.$slug))) });
+      }
       next = member;
     } else {
       next = value as Record<string, unknown>;

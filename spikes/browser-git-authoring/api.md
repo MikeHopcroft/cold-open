@@ -45,8 +45,9 @@ Parameters are named for the kind they accept: `node`, `collection`, or
 Tool schemas then tell the caller what to pass. Tools that accept several
 kinds, such as `read` and `outline`, use `address`.
 
-Every returned node includes its `$id`, so callers can follow it after a move
-or slug change. Tools do not accept `$id` in place of an address.
+Returned nodes include their `$id`, so callers can follow them after a move or
+slug change; `outline` entries include it only when `ids` is true. Tools do not
+accept `$id` in place of an address.
 
 ## Revisions
 
@@ -134,6 +135,33 @@ Storage keeps the serializer's alphabetical order, so presentation changes
 never cause file diffs, and `changes` compares parsed values rather than key
 order.
 
+## Text matching
+
+`search`, `replaceText`, and `annotate` (`find` and `findEnd`) share one
+matcher in [textmatch.ts](textmatch.ts), so a quote that search finds also
+works in an edit. Queries and text are compared after folding these
+equivalences; results always report exact ranges and text from the original.
+
+| Group | Equivalent |
+| --- | --- |
+| Single quotes | `'` `’` `‘` `‚` `‛` `′` `` ` `` `´` |
+| Double quotes | `"` `“` `”` `„` `‟` `″` |
+| Hyphen variants | `-`, U+2010 hyphen, U+2011 non-breaking hyphen; a hyphen never matches a dash |
+| Dashes | `—` `–` `―` `‒` and `--` |
+| Ellipses | `…`, `...`, and `. . .`; whitespace just before an ellipsis is optional |
+| Whitespace | Any run of spaces, tabs, line breaks, and other Unicode spaces |
+| Invisible characters | Soft hyphens, zero-width spaces and joiners, and byte-order marks are ignored |
+| Compatibility forms | Other characters are compared after NFKC normalization, for example `ﬁ` and `fi` |
+
+Case and accents are not folded, and `æ` and `œ` match only themselves. Italic
+markers such as `_is_` are literal: quote them as they appear in `read`
+output. A match never splits a character that folds to several characters.
+A [census test](textmatch.test.ts) fails if fixture text contains a non-ASCII
+character that is neither in the table nor deliberately literal.
+
+The fixture shows why this is needed: Project Gutenberg's scene text uses `’`,
+while the beat summaries use `'`.
+
 ## Errors
 
 In [api.ts](api.ts), `ProjectSession` methods throw `ProjectError` for scripted
@@ -159,7 +187,7 @@ interface ErrorResult {
 | --- | --- |
 | `stale_revision` | The revision or cursor is not current; includes the current revision and, for cursors, the original query. |
 | `invalid_cursor` | The cursor is unknown, evicted, or from another session. |
-| `not_found` | No node, field, or batch label at `address`. |
+| `not_found` | No node, field, or batch label at `address`; includes the `parent` address and up to five `suggestions` that exist there. |
 | `invalid_address` | The address violates the schema's syntax rules. |
 | `wrong_kind` | The address is valid but the wrong kind or node type; includes `expected` and `actual`. |
 | `no_match` | `find` or `findEnd` text was not found. |
@@ -176,18 +204,20 @@ interface ErrorResult {
 ### `outline`
 
 ```ts
-outline(args: { address: string; depth?: number; limit?: number; revision?: string })
+outline(args: { address: string; depth?: number; limit?: number; ids?: boolean; revision?: string })
 ```
 
 Accepts a node or collection. Returns `node`, describing the target, and
 `entries`, the nodes below it in narrative order to `depth` levels
 (default 1). Entries are a flat list in tree order, each with its relative
 `depth`, so `limit` and continuation apply to one sequence. Each entry has
-`address`, `type`, `$id`, `depth`, `childCount` per collection, and
-`textChars` per text field. Entries include `title` from a `title` or `name`
-field, otherwise a short `preview` of their first text field, so untitled
-nodes such as beats can be scanned without reading each one. A collection
-target is described as `{address, kind: 'collection', type, count}`.
+`address`, `type`, `depth`, `childCount` per collection, and `textChars` per
+text field, plus `$id` when `ids` is true; the target node always includes its
+`$id`. Entries include `title` from a `title` or `name` field. Other inline,
+single-line text fields up to 200 characters appear whole in `fields`, so
+beats and character descriptions can be scanned without reading each one.
+Entries with neither get a short `preview` of their first text field. A
+collection target is described as `{address, kind: 'collection', type, count}`.
 
 ### `read`
 
@@ -210,20 +240,35 @@ The response depends on the address kind:
 - **Value field:** `{value}`.
 - **Collection:** the same as `outline` at depth 1.
 
-`lines` is accepted only with a text field.
+`lines` is accepted only with a text field. Using it with a node fails with
+`invalid_argument`, listing the node's text fields in `textFields`.
 
 ### `search`
 
 ```ts
-search(args: { query: string; scope?: string; limit?: number; revision?: string })
+search(args: {
+  query: string; scope?: string; types?: string[]; fields?: string[]; summary?: boolean;
+  limit?: number; revision?: string;
+})
 ```
 
-Case-sensitive literal search within `scope` (default: whole project). There
-is no stemming or regex. Each match has the text-field `address`, `line`,
-`range` (half-open UTF-16 offsets within the field), and `before`, `match`,
-and `after` excerpts limited to the match's line; `range` is authoritative.
-`coverage` reports the scope and how many text fields were searched, so an
-empty result is reliable.
+Case-sensitive search within `scope` (default: whole project), using
+[text matching](#text-matching). There is no stemming or regex. Each match
+has the text-field `address`, `line` (where the match starts), `range`
+(half-open UTF-16 offsets within the field), `match` (the exact original
+text, which may differ from the query in quotes, dashes, or whitespace), and
+`before` and `after` excerpts limited to the lines where the match starts and
+ends; `range` is authoritative. `coverage` reports the scope, any filters,
+and how many text fields were searched, so an empty result is reliable.
+
+- `types` limits the search to text fields owned by those node types, for
+  example `['scene']` to skip beats and characters.
+- `fields` limits it to those field names relative to their node, for
+  example `['title']` or `['text']`.
+- `summary: true` returns `groups` instead of `matches`: one
+  `{address, count, firstLine}` per text field with matches, plus
+  `totalMatches`. Use it for "which" and "how many" questions; `limit` and
+  continuation then apply to groups.
 
 Search scans the in-memory project for the requested revision, which is
 expected to take milliseconds at fixture scale. Revisit an index only for much
@@ -373,6 +418,13 @@ The result reports the resolved `range` and line span. Annotations are
 resolved with `setField` on `annotations/<slug>/resolved` and removed with
 `remove`.
 
+`replaceText`, `find`, and `findEnd` use [text matching](#text-matching), so a
+quote typed with straight quotes or across a line break still matches. The
+`replace` text is inserted exactly as given. The result's `notes` say when a
+replacement's quote style differs from the matched text, for example a
+straight apostrophe replacing `’`, and when the match spanned a line break
+that the replacement does not preserve.
+
 Every operation that changes text maps the affected annotations itself, through
 that operation's own change set, using the
 [annotation contract](schema.md#annotation-contract) and the shared
@@ -419,7 +471,7 @@ await project.outline({ address: 'script/acts/act-i', depth: 1, limit: 3 });
             "title": "Act I", "childCount": { "scenes": 10 }, "textChars": { "title": 5 } },
   "entries": [
     { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
-      "type": "scene", "$id": "25c96788…", "depth": 1, "title": "I.1 - Cucumber Sandwiches and Marriage",
+      "type": "scene", "depth": 1, "title": "I.1 - Cucumber Sandwiches and Marriage",
       "childCount": { "beats": 4 }, "textChars": { "title": 38, "text": 2131 } },
     { "address": "script/acts/act-i/scenes/i-2-the-cigarette-case-and-bunburying", "…": "…" },
     { "address": "script/acts/act-i/scenes/i-3-tea-with-lady-bracknell", "…": "…" }
@@ -625,8 +677,7 @@ an added scene, with every moved node keeping its `$id`.
   as much as a full scene address. Serializing all writes through the API
   would allow sequential IDs; hierarchical IDs such as `a.b`, with `a`
   allocated per session and `b` locally, would keep client-side allocation.
-  Meanwhile, omitting `$id` from `outline` entries unless requested is the
-  cheapest saving to measure.
+  `outline` entries now omit `$id` unless `ids` is true.
 - How type guides are stored and edited, including an explicit field-order
   list that survives alphabetical serialization. See
   [deferred type guides](plan.md#deferred-type-guides); `describe` currently
