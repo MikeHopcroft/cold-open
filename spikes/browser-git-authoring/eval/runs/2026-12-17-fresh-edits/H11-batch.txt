@@ -1,0 +1,2 @@
+edit {"operations":[{"op":"setField","field":"script/acts/act-i/scenes/i-10-the-shirt-cuff-secret/beats/jack-returns-praising-gwendolen-but-algernon-s-laughter/text","value":"Jack returns, praising Gwendolen; Algernon laughs."}]}
+read script/acts/act-i/scenes/i-10-the-shirt-cuff-secret/beats/jack-returns-praising-gwendolen-but-algernon-s-laughter/text

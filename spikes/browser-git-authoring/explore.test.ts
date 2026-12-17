@@ -35,3 +35,14 @@ test('shell-split arguments keep their quoting', () => {
   assert.deepEqual(parseArguments(['outline', '/']), { tool: 'outline', args: { address: '' } });
   assert.deepEqual(parseArguments(['read', '{"address":"script"}']), { tool: 'read', args: { address: 'script' } });
 });
+
+test('edit shorthand builds a one-operation batch', () => {
+  assert.deepEqual(parseArguments(['edit', 'replaceText', 'field=a/text', 'find=I said 42', 'replace=true',
+    'expectedCount=2', 'dryRun=true']), {
+    tool: 'edit',
+    args: { dryRun: true, operations: [{ op: 'replaceText', field: 'a/text', find: 'I said 42', replace: 'true', expectedCount: 2 }] },
+  });
+  assert.deepEqual(parseCommand('edit retitle node=a title="New title"'),
+    { tool: 'edit', args: { operations: [{ op: 'retitle', node: 'a', title: 'New title' }] } });
+  assert.deepEqual(parseCommand('edit {"operations": []}'), { tool: 'edit', args: { operations: [] } });
+});

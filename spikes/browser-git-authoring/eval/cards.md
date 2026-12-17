@@ -95,15 +95,25 @@ or judgment.
 | G3 | Read the scene "cucumber sandwiches". | 2 | Guessed slug; recovering via `outline` |
 | G4 | Continue a search from a cursor issued by another session. | 1 | `invalid_cursor` |
 
-## H. Later: changes and edits
+## H. Changes and edits
 
-Write these now; run them when the tools exist.
+Cards marked *now* run with the current `edit` operations (`replaceText`,
+`setField`, `retitle`), each in its own disposable workspace; the others wait
+for their tools. Results are checked by script against the edited workspace.
 
-| ID | Request | Tier | Exercises |
-| --- | --- | --- | --- |
-| H1 | Change "polite" to "proper" in Lane's reply and show the change. | 2 | `replaceText`, `changes` |
-| H2 | Annotate I.5 except its closing exchange. | 2 | `annotate` with `lines` |
-| H3 | Retitle I.1 without changing its address. | 1 | `retitle` |
-| H4 | Move I.9 and I.10 to the start of Act II. | 2 | `move` with `through` |
-| H5 | Split the last beat of I.1 into a new scene after it. | 3 | `insert` with labels, `move` |
-| H6 | What did the author change in their last turn? | 2 | `status` / `changes` |
+| ID | Request | Tier | Exercises | Runs |
+| --- | --- | --- | --- | --- |
+| H1 | Change "polite" to "proper" in Lane's reply in I.1. | 2 | `replaceText`, a unique quote | now |
+| H2 | Annotate I.5 except its closing exchange. | 2 | `annotate` with `lines` | later |
+| H3 | Retitle I.1 "I.1 - Cucumber Sandwiches" without changing its address. | 1 | `retitle`, slug note | now |
+| H4 | Move I.9 and I.10 to the start of Act II. | 2 | `move` with `through` | later |
+| H5 | Split the last beat of I.1 into a new scene after it. | 3 | `insert` with labels, `move` | later |
+| H6 | What did the author change in their last turn? | 2 | `status` / `changes` | later |
+| H7 | In I.5, change Gwendolen's reproachful "Mamma!" to "Mother!", and only that one. | 2 | `ambiguous_match` recovery | now |
+| H8 | In I.1, change every "sir." in Lane's lines to "sir!". | 2 | Counting, `expectedCount` | now |
+| H9 | In I.5's stage direction, change "She and Jack blow kisses" to "She and Jack exchange kisses". | 2 | A match across a line break, and its note | now |
+| H10 | Replace Lane's line "I didn't think it polite to listen, sir." with "I didn't think it proper to listen, sir.", keeping the play's typography. | 2 | Acting on the quote-style note | now |
+| H11 | Change the first beat of I.10 to read "Jack returns, praising Gwendolen; Algernon laughs." | 2 | `setField` on a beat | now |
+| H12 | Update Lane's character description to "Algernon's manservant; discreet about champagne." | 1 | `setField` on a character | now |
+| H13 | In one edit, retitle I.9 "I.9 - Packing for the Country" and I.10 "I.10 - The Cuff Secret". | 2 | A batch with several operations | now |
+| H14 | Move I.9 to the start of Act II. | 1 | Reporting `unsupported` rather than improvising | now |

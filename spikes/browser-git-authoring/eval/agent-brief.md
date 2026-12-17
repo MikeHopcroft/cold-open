@@ -13,8 +13,13 @@ read. Quote text exactly as the tools return it.
 The project is a tree. Every node, collection, and field has an **address**:
 field names and child slugs joined by `/`, for example
 `script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text`. The
-root's address is the empty string `""`. Copy addresses from tool results
-rather than constructing them.
+root's address is the empty string `""`. Copy node addresses from tool
+results rather than constructing them. A field's address is its node's address
+followed by `/` and the field name, for example `.../characters/lane/description`;
+`describe` lists each type's field names.
+
+When searching for short tokens such as scene numbers (`I.1`) or names, use
+`wholeWord=true` so that `I.1` does not also match `I.10` or `II.1`.
 
 Results that can be partial include `truncation`. `truncated` is true exactly
 when more follows; pass `truncation.next` to `more` to continue, or narrow the
@@ -88,6 +93,33 @@ Each match has `address`, `line`, `range`, the exact `match` text, and
 
 Returns a type's fields and their kinds.
 
+### edit
+
+Changes the project. All operations in one call succeed together or none are
+applied. The current revision is supplied for you; if the project changed
+since your last read, the edit fails with `stale_revision`, and you should
+read again.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `operations` | object[] | Operations applied in order; see below. |
+| `dryRun` | boolean, default false | Report the result without changing anything. |
+
+| Operation | Arguments | Effect |
+| --- | --- | --- |
+| `replaceText` | `field` (text field address), `find`, `replace`, `expectedCount` (default 1) | Replaces text. `find` must match exactly `expectedCount` times, using the same matching as `search` (case-sensitive). |
+| `setField` | `field`, `value` | Replaces a whole field's value. |
+| `retitle` | `node`, `title` | Changes a node's title; its address stays the same. |
+
+Other operations (`insert`, `move`, `remove`, `setSlug`, `freshenSlug`,
+`annotate`) are not available yet and return `unsupported`.
+
+The result has `changes` (what changed, by address), `notes` (for example,
+when your replacement's quote style differs from the text it replaced), and
+`files`. Failures make no changes: `no_match` means `find` was not found;
+`ambiguous_match` lists `candidates` with context so you can quote more
+precisely.
+
 ## Console
 
 During evaluation, call the tools through the console from the repository
@@ -117,3 +149,20 @@ Each command starts a fresh session, so cursors do not survive between
 commands. To page, either raise `limit` or put several commands in a UTF-8
 file and run them with `--batch <file>`, using `more $next` for the previous
 command's cursor. Failed commands exit with code 1.
+
+### Editing in the console
+
+Edits need a disposable copy of the project. Create one, then pass its
+repository path with `--dir` and add `--writable` to every command for that
+task, reads included:
+
+```powershell
+node spikes\browser-git-authoring\explore.ts --new-workspace
+node spikes\browser-git-authoring\explore.ts --compact --dir <repository> --writable edit replaceText field=<text field address> "find=old text" "replace=new text"
+node spikes\browser-git-authoring\explore.ts --compact --dir <repository> --writable edit retitle node=<node address> "title=New title"
+```
+
+Quote whole `key=value` arguments that contain spaces. For several operations
+in one edit, write a UTF-8 batch file containing a JSON line such as
+`edit {"operations": [{"op": "retitle", "node": "...", "title": "..."}]}`;
+Windows PowerShell strips double quotes from JSON passed on the command line.

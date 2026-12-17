@@ -1,0 +1,3 @@
+edit {"operations":[{"op":"retitle","node":"script/acts/act-i/scenes/i-9-packing-for-bunbury","title":"I.9 - Packing for the Country"},{"op":"retitle","node":"script/acts/act-i/scenes/i-10-the-shirt-cuff-secret","title":"I.10 - The Cuff Secret"}]}
+read script/acts/act-i/scenes/i-9-packing-for-bunbury
+read script/acts/act-i/scenes/i-10-the-shirt-cuff-secret

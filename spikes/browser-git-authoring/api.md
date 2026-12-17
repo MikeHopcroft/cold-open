@@ -612,7 +612,7 @@ await project.edit({
       "from": "I.1 - Cucumber Sandwiches and Marriage", "to": "I.1 - Cucumber Sandwiches" }
   ],
   "annotations": [],
-  "notes": ["Slug unchanged after retitle; use freshenSlug to change the address."]
+  "notes": ["Operation 1: the title changed; the node's address (slug) is unchanged."]
 }
 ```
 

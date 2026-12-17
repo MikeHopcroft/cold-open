@@ -189,7 +189,7 @@ function retitle(base: ProjectModel, schema: Schema, draft: Draft, op: Args, not
   const target = field(base, schema, address ? `${address}/title` : 'title', ['textField']);
   assertNotAnnotated(base, target);
   draft.setText(target, title);
-  notes.push(`Operation ${index}: the slug is unchanged; use freshenSlug to change the address.`);
+  notes.push(`Operation ${index}: the title changed; the node's address (slug) is unchanged.`);
   return target;
 }
 

@@ -32,6 +32,8 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
+    "@codemirror/merge": "^6.13.0",
+    "@codemirror/state": "^6.7.6",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",

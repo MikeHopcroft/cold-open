@@ -1,0 +1,2 @@
+edit {"operations":[{"op":"setField","field":"script/characters/lane/description","value":"Algernon's manservant; discreet about champagne."}]}
+read script/characters/lane/description

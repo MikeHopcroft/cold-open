@@ -190,7 +190,15 @@ define this stage.
   quote-style or line-break differences. Edits to annotated text return
   `unsupported` until annotation remapping. `invoke` is now asynchronous.
 - **Next:** `changes`, `status`, `commit`, and `history`, with text diffs from
-  `@codemirror/merge`.
+  `@codemirror/merge`. In progress: [changes.ts](changes.ts) compares two
+  snapshots by `$id` (added, removed, moved, slug changes, reordering, and
+  field changes) and produces unified line hunks with word-level changes.
+
+A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
+console's writable mode (`--new-workspace`, then `--dir <repository>
+--writable`), which refuses anything inside the ColdOpen checkout. All ten
+runnable edit cards passed an independent [check](eval/check-edits.ts) of
+every project file.
 
 ```powershell
 node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts

@@ -1,0 +1,2 @@
+edit {"operations":[{"op":"replaceText","field":"script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text","find":"I didn’t think it polite to listen, sir.","replace":"I didn’t think it proper to listen, sir.","expectedCount":1}]}
+read script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text lines=8-14

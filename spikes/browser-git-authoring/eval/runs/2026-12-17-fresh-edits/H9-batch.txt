@@ -1,0 +1,2 @@
+edit {"operations":[{"op":"replaceText","field":"script/acts/act-i/scenes/i-5-an-engagement-overruled/text","find":"She and Jack exchange kisses","replace":"She and Jack\nexchange kisses","expectedCount":1}]}
+read script/acts/act-i/scenes/i-5-an-engagement-overruled/text lines=28-33

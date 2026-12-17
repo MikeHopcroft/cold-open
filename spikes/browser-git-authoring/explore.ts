@@ -1,11 +1,17 @@
 import * as fs from 'node:fs';
-import { appendFile, readFile } from 'node:fs/promises';
+import { appendFile, readFile, realpath } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { getEncoding } from 'js-tiktoken';
 import { ProjectSession } from './api.ts';
+import type { JournalFilesystem } from './journal.ts';
+import { createFixtureRepository } from './workspace.ts';
 
-const usage = `Usage: node explore.ts [--dir <repo>] [--batch <file>] [--transcript <file>] [--compact] [command]
+const checkout = fileURLToPath(new URL('../../', import.meta.url)).replace(/[\\/]$/, '');
+
+const usage = `Usage: node explore.ts [--dir <repo>] [--writable] [--batch <file>] [--transcript <file>] [--compact] [command]
+       node explore.ts --new-workspace
 
 Commands: tool [positional] [key=value ...]   or   tool {"json": "arguments"}
   outline script/acts depth=2 limit=10
@@ -17,15 +23,23 @@ Commands: tool [positional] [key=value ...]   or   tool {"json": "arguments"}
   outline script/acts ids=true
   more $next              ($next is the last result's continuation cursor)
   describe scene
-Positional argument: address (outline, read), query (search), cursor (more), type (describe).
-Use / or "" for the root address. Lines starting with # are comments. Type exit to quit.
-Batch files must be UTF-8. Failed commands exit with code 1 and appear in the transcript.`;
+  edit replaceText field=<text field> find="old text" replace="new text" [expectedCount=2] [dryRun=true]
+  edit setField field=<field> value="new value"
+  edit retitle node=<node> title="New title"
+  edit {"operations": [ ... ], "dryRun": true}     (several operations in one batch)
+Positional argument: address (outline, read), query (search), cursor (more), type (describe), op (edit).
+Editing requires --writable on a disposable repository from --new-workspace; edits fill in the
+current revision automatically. Use / or "" for the root address. Lines starting with # are comments.
+Type exit to quit. Batch files must be UTF-8. Failed commands exit with code 1 and appear in the transcript.`;
 
 const positional: Readonly<Record<string, string>> = {
-  outline: 'address', read: 'address', search: 'query', more: 'cursor', describe: 'type',
+  outline: 'address', read: 'address', search: 'query', more: 'cursor', describe: 'type', edit: 'op',
 };
-const stringArguments = new Set(['address', 'query', 'scope', 'cursor', 'type', 'revision']);
+const stringArguments = new Set([
+  'address', 'query', 'scope', 'cursor', 'type', 'revision', 'op', 'field', 'find', 'replace', 'node', 'title',
+]);
 const listArguments = new Set(['types', 'fields']);
+const batchArguments = new Set(['revision', 'dryRun']);
 
 interface Token {
   readonly text: string;
@@ -91,6 +105,13 @@ function parseTokens(tool: string, tokens: readonly Token[]): Parsed {
       args[name] = value(name, token.text);
     }
   }
+  if (tool === 'edit' && typeof args.op === 'string') {
+    // Shorthand for one operation: edit replaceText field=... find=... replace=...
+    const operation: Record<string, unknown> = {};
+    const batch: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(args)) (batchArguments.has(key) ? batch : operation)[key] = item;
+    return { tool, args: { ...batch, operations: [operation] } };
+  }
   return { tool, args };
 }
 
@@ -115,6 +136,7 @@ async function main(argv: string[]): Promise<void> {
   let batch: string | undefined;
   let transcript: string | undefined;
   let compact = false;
+  let writable = false;
   const command: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -122,11 +144,30 @@ async function main(argv: string[]): Promise<void> {
     else if (arg === '--batch') batch = argv[++i]!;
     else if (arg === '--transcript') transcript = argv[++i]!;
     else if (arg === '--compact') compact = true;
-    else if (arg === '--help') return console.log(usage);
+    else if (arg === '--writable') writable = true;
+    else if (arg === '--new-workspace') {
+      const { workspace } = await createFixtureRepository();
+      console.log(`Workspace ${workspace.directory}\nRepository ${workspace.repositoryDirectory}`);
+      console.log('Use --dir <repository> --writable to edit it. It is retained until removed manually.');
+      return;
+    } else if (arg === '--help') return console.log(usage);
     else command.push(arg);
   }
 
-  const session = await ProjectSession.open(fs.promises, dir);
+  let session: ProjectSession;
+  if (writable) {
+    // Never edit the committed fixture or anything else inside the ColdOpen checkout.
+    const target = await realpath(resolve(dir));
+    const inside = relative(await realpath(checkout), target);
+    if (!isAbsolute(inside) && !inside.startsWith('..')) {
+      console.log(`! Refusing --writable inside the ColdOpen checkout: ${target}. Use --new-workspace.`);
+      process.exitCode = 1;
+      return;
+    }
+    session = await ProjectSession.openWritable(fs as unknown as JournalFilesystem, target);
+  } else {
+    session = await ProjectSession.open(fs.promises, dir);
+  }
   const encoding = getEncoding('o200k_base');
   let next: string | undefined;
 
@@ -145,6 +186,8 @@ async function main(argv: string[]): Promise<void> {
     }
     if (!parsed) return;
     if (parsed.tool === 'help') return console.log(usage);
+    // Like the planned agent adapter, the console supplies the session's current revision.
+    if (parsed.tool === 'edit' && parsed.args.revision === undefined) parsed.args.revision = session.revision;
     const result = await session.invoke(parsed.tool, parsed.args) as Record<string, any>;
     if (result.error) process.exitCode = 1;
     const json = JSON.stringify(result);
