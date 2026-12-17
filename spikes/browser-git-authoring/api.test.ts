@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ProjectSession } from './api.ts';
+import { ProjectError } from './project.ts';
+
+const fixture = fileURLToPath(new URL('./fixture', import.meta.url));
+const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
+const open = () => ProjectSession.open(fs.promises, fixture);
+
+function rejectsWith(code: string, run: () => unknown): void {
+  assert.throws(run, (error: unknown) => error instanceof ProjectError && error.code === code);
+}
+
+test('outline pages through Act I and continues with more', async () => {
+  const session = await open();
+  const first: any = session.outline({ address: 'script/acts/act-i', depth: 1, limit: 3 });
+  assert.equal(first.revision, session.revision);
+  assert.deepEqual(first.node, {
+    address: 'script/acts/act-i', type: 'act', $id: '085472e8-67ed-4536-ac3b-0ceccb3a68f0', depth: 0,
+    title: 'Act I', childCount: { scenes: 10 }, textChars: { title: 5 },
+  });
+  assert.deepEqual(first.entries[0], {
+    address: scene, type: 'scene', $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', depth: 1,
+    title: 'I.1 - Cucumber Sandwiches and Marriage', childCount: { beats: 4 },
+    textChars: { title: 38, text: 2131 },
+  });
+  assert.deepEqual(first.entries.map((entry: any) => entry.address.split('/').pop()), [
+    'i-1-cucumber-sandwiches-and-marriage', 'i-2-the-cigarette-case-and-bunburying', 'i-3-tea-with-lady-bracknell',
+  ]);
+  assert.deepEqual({ ...first.truncation, next: undefined },
+    { truncated: true, reason: 'limit', returned: 3, total: 10, next: undefined });
+  const rest: any = session.more({ cursor: first.truncation.next, limit: 7 });
+  assert.equal(rest.entries.length, 7);
+  assert.equal(rest.entries[6].address, 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret');
+  assert.equal(rest.truncation.next, undefined);
+});
+
+test('outline previews untitled beats, honors depth, and rejects fields', async () => {
+  const session = await open();
+  const beats: any = session.outline({ address: `${scene}/beats` });
+  assert.deepEqual(beats.node, { address: `${scene}/beats`, kind: 'collection', type: 'beat', count: 4 });
+  assert.equal(beats.entries[0].preview,
+    'Algernon prizes the expression of his piano playing over accuracy; Lane refuses…');
+  assert.equal(beats.entries[0].title, undefined);
+  const script: any = session.outline({ address: 'script', depth: 2, limit: 200 });
+  const types = new Set(script.entries.map((entry: any) => `${entry.depth}:${entry.type}`));
+  assert.deepEqual([...types].sort(), ['1:act', '1:character', '2:scene']);
+  assert.equal(script.entries.length, 9 + 3 + 31);
+  rejectsWith('wrong_kind', () => session.outline({ address: `${scene}/text` }));
+});
+
+test('read summarizes a node and returns numbered text lines with continuation', async () => {
+  const session = await open();
+  const summary: any = session.read({ address: scene });
+  assert.equal(summary.fields.title, 'I.1 - Cucumber Sandwiches and Marriage');
+  assert.deepEqual({ ...summary.fields.text, preview: undefined }, {
+    address: `${scene}/text`, storage: 'file', format: 'txt', lineCount: 73, preview: undefined,
+  });
+  assert.match(summary.fields.text.preview, /^Morning-room in Algernon’s flat/);
+  assert.deepEqual(summary.children.beats, { address: `${scene}/beats`, kind: 'collection', type: 'beat', count: 4 });
+  assert.deepEqual(summary.annotations, []);
+
+  const part: any = session.read({ address: `${scene}/text`, lines: { from: 8, to: 12 } });
+  assert.deepEqual(part.lines, [
+    [8, 'ALGERNON.'], [9, 'Did you hear what I was playing, Lane?'], [10, ''], [11, 'LANE.'],
+    [12, 'I didn’t think it polite to listen, sir.'],
+  ]);
+  assert.deepEqual({ ...part.truncation, next: undefined },
+    { truncated: true, reason: 'lines', returned: 5, total: 73, next: undefined });
+  const next: any = session.more({ cursor: part.truncation.next });
+  assert.deepEqual(next.lines.map(([line]: [number]) => line), [13, 14, 15, 16, 17]);
+
+  const whole: any = session.read({ address: `${scene}/text` });
+  assert.equal(whole.lines.length, 73);
+  assert.deepEqual(whole.truncation, { truncated: false, returned: 73, total: 73 });
+  assert.deepEqual(session.read({ address: 'transcript' }), { revision: session.revision, address: 'transcript', value: [] });
+  assert.equal((session.read({ address: 'script/acts' }) as any).entries.length, 3);
+});
+
+test('read rejects lines outside a text field or its range', async () => {
+  const session = await open();
+  rejectsWith('invalid_argument', () => session.read({ address: scene, lines: { from: 1, to: 2 } }));
+  rejectsWith('invalid_argument', () => session.read({ address: `${scene}/text`, lines: { from: 0, to: 2 } }));
+  rejectsWith('invalid_argument', () => session.read({ address: `${scene}/text`, lines: { from: 74, to: 80 } }));
+  rejectsWith('invalid_argument', () => session.read({ address: `${scene}/text`, lines: { from: 5, to: 2 } }));
+});
+
+test('search returns literal matches with excerpts, coverage, and paging', async () => {
+  const session = await open();
+  const polite: any = session.search({ query: 'polite', scope: 'script/acts/act-i', limit: 20 });
+  assert.deepEqual(polite.matches, [{
+    address: `${scene}/text`, line: 12, range: [331, 337],
+    before: 'I didn’t think it ', match: 'polite', after: ' to listen, sir.',
+  }]);
+  // Act title, 10 scene titles and texts, and 43 beat texts.
+  assert.deepEqual(polite.coverage, { scope: 'script/acts/act-i', fields: 1 + 10 * 2 + 43 });
+  assert.deepEqual(polite.truncation, { truncated: false, returned: 1, total: 1 });
+
+  const sir: any = session.search({ query: 'sir.', scope: `${scene}/text`, limit: 5 });
+  assert.deepEqual({ ...sir.truncation, next: undefined },
+    { truncated: true, reason: 'limit', returned: 5, total: 6, next: undefined });
+  const last: any = session.more({ cursor: sir.truncation.next });
+  assert.equal(last.matches.length, 1);
+  assert.equal((session.search({ query: 'Polite', scope: scene }) as any).matches.length, 0);
+  rejectsWith('invalid_argument', () => session.search({ query: '' }));
+  rejectsWith('wrong_kind', () => session.search({ query: 'x', scope: 'transcript' }));
+});
+
+test('describe lists types and a type\'s fields in presentation order', async () => {
+  const session = await open();
+  assert.deepEqual((session.describe() as any).types,
+    ['project', 'script', 'act', 'scene', 'beat', 'character', 'annotation']);
+  const described: any = session.describe({ type: 'scene' });
+  assert.deepEqual(described.fields, [
+    { name: 'title', kind: 'text' }, { name: 'text', kind: 'text' },
+    { name: 'beats', kind: 'collection', type: 'beat' },
+  ]);
+  rejectsWith('invalid_argument', () => session.describe({ type: 'chapter' }));
+});
+
+test('revisions and cursors are checked', async () => {
+  const session = await open();
+  assert.match(session.revision, /^[0-9a-f]{8}\.1$/);
+  assert.equal((session.read({ address: scene, revision: session.revision }) as any).$id,
+    '25c96788-3df6-4aa7-a532-ccc5064303e8');
+  const stale = session.revision.replace(/\.1$/, '.0');
+  rejectsWith('stale_revision', () => session.read({ address: scene, revision: stale }));
+  rejectsWith('unsupported', () => session.read({ address: scene, revision: 'HEAD' }));
+  rejectsWith('invalid_cursor', () => session.more({ cursor: 'c-unknown' }));
+  const other = await open();
+  const cursor = (other.outline({ address: 'script/acts/act-i', limit: 1 }) as any).truncation.next;
+  rejectsWith('invalid_cursor', () => session.more({ cursor }));
+});
+
+test('invoke validates tools and arguments and returns the contract error shape', async () => {
+  const session = await open();
+  assert.deepEqual(session.invoke('outline', { address: scene, offset: 2 }), {
+    error: {
+      code: 'invalid_argument', message: 'Unknown argument(s) for outline: offset.',
+      allowed: ['address', 'depth', 'limit', 'revision'],
+    },
+    revision: session.revision,
+  });
+  assert.deepEqual(session.invoke('read', { address: 'script/acts/act-iv' }), {
+    error: { code: 'not_found', message: 'No act at script/acts/act-iv', address: 'script/acts/act-iv' },
+    revision: session.revision,
+  });
+  assert.equal((session.invoke('edit', {}) as any).error.code, 'unsupported');
+  assert.equal((session.invoke('constructor', {}) as any).error.code, 'unsupported');
+  assert.equal((session.invoke('read', { address: scene }) as any).type, 'scene');
+});

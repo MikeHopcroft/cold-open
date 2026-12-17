@@ -161,10 +161,19 @@ define this stage.
   - Whole-project validation that reports each issue's rule and address,
     including identities, slugs, fields, file references, missing and orphan
     files, and text encoding.
-- **Next:** read tools (`outline`, `read`, `search`, `more`, `describe`).
+- **Done:** [read tools](api.ts) with [focused tests](api.test.ts).
+  `ProjectSession` opens a validated project and implements `outline`, `read`,
+  `search`, `more`, and `describe`, with revisions, truncation, cursors, and
+  presentation order. Its `invoke` method is the tool boundary: it rejects
+  unknown tools and arguments and returns the contract's error shape. The
+  read examples in the [API contract](api.md#worked-example) are assertions
+  in the tests. History reads and stale-cursor rejection after edits await
+  later commits.
+- **Next:** the write-ahead journal, followed by a review of its file writes
+  and deletions.
 
 ```powershell
-node --test spikes\browser-git-authoring\project.test.ts
+node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts
 ```
 
 ## Proposed architecture

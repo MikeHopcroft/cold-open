@@ -235,6 +235,82 @@ function notFound(address: string, message: string): ProjectError {
   return new ProjectError('not_found', message, { address });
 }
 
+/** Returns a text value's content and storage; file references are read from the model. */
+export function textValue(
+  model: ProjectModel, ownerId: string, fieldPath: readonly string[], value: unknown, address: string,
+): { readonly text: string; readonly location: TextStorage } {
+  if (typeof value === 'string') return { text: value, location: { storage: 'inline' } };
+  const reference = value as { $file: string };
+  const path = textFilePath(ownerId, fieldPath, reference.$file);
+  const text = model.files.get(path);
+  if (text === undefined) throw notFound(address, `Missing text file for ${address}`);
+  return { text, location: { storage: 'file', format: reference.$file.endsWith('.md') ? 'md' : 'txt', path } };
+}
+
+export type WalkItem =
+  | { readonly kind: 'node'; readonly address: string; readonly type: NodeType; readonly id: string;
+      readonly value: Record<string, unknown>; readonly depth: number }
+  | { readonly kind: 'textField'; readonly address: string; readonly owner: Owner;
+      readonly fieldPath: readonly string[]; readonly text: string; readonly location: TextStorage;
+      readonly depth: number };
+
+function* walkFields(
+  model: ProjectModel, container: Record<string, unknown>, fields: Readonly<Record<string, FieldSpec>>,
+  owner: Owner, address: string, fieldPath: readonly string[], depth: number,
+): Generator<WalkItem> {
+  for (const [field, spec] of Object.entries(fields)) {
+    const value = container[field];
+    if (value === undefined) continue;
+    const fieldAddress = child(address, field);
+    const path = [...fieldPath, field];
+    switch (spec.kind) {
+      case 'text':
+        yield { kind: 'textField', address: fieldAddress, owner, fieldPath: path, depth,
+          ...textValue(model, owner.id, path, value, fieldAddress) };
+        break;
+      case 'record':
+        yield* walkFields(model, value as Record<string, unknown>, spec.fields, owner, fieldAddress, path, depth);
+        break;
+      case 'node':
+        yield* walkNode(model, value as Record<string, unknown>, spec.type, fieldAddress, depth + 1);
+        break;
+      case 'collection':
+        for (const member of value as Record<string, unknown>[]) {
+          yield* walkNode(model, member, spec.type, child(fieldAddress, String(member.$slug)), depth + 1);
+        }
+        break;
+    }
+  }
+}
+
+function* walkNode(
+  model: ProjectModel, value: Record<string, unknown>, type: NodeType, address: string, depth: number,
+): Generator<WalkItem> {
+  const id = String(value.$id);
+  yield { kind: 'node', address, type, id, value, depth };
+  yield* walkFields(model, value, nodeTypes[type], { id, type, address }, address, [], depth);
+}
+
+/**
+ * Visits nodes and text fields at and below a resolved address, in narrative
+ * and presentation order. Depth is relative: a collection's members are at depth 1.
+ */
+export function* walkProject(model: ProjectModel, start: Resolved): Generator<WalkItem> {
+  switch (start.kind) {
+    case 'node':
+      yield* walkNode(model, start.value, start.type, start.address, 0);
+      break;
+    case 'collection':
+      for (const member of start.items) {
+        yield* walkNode(model, member, start.type, child(start.address, String(member.$slug)), 1);
+      }
+      break;
+    case 'textField':
+      yield { ...start, depth: 0 };
+      break;
+  }
+}
+
 /** Resolves a logical address against a valid model. */
 export function resolveAddress(model: ProjectModel, address: string): Resolved {
   const segments = parseAddress(address);
@@ -255,16 +331,7 @@ export function resolveAddress(model: ProjectModel, address: string): Resolved {
       if (!last) throw notFound(address, `${current} is a field and has no children`);
       const path = [...fieldPath, segment];
       if (spec.kind === 'value') return { kind: 'valueField', address, owner, fieldPath: path, value };
-      if (typeof value === 'string') {
-        return { kind: 'textField', address, owner, fieldPath: path, text: value, location: { storage: 'inline' } };
-      }
-      const reference = value as { $file: string };
-      const physical = textFilePath(owner.id, path, reference.$file);
-      const content = model.files.get(physical);
-      if (content === undefined) throw notFound(address, `Missing text file for ${current}`);
-      const format = reference.$file.endsWith('.md') ? 'md' : 'txt';
-      return { kind: 'textField', address, owner, fieldPath: path, text: content,
-        location: { storage: 'file', format, path: physical } };
+      return { kind: 'textField', address, owner, fieldPath: path, ...textValue(model, owner.id, path, value, address) };
     }
     if (spec.kind === 'record') {
       if (last) return { kind: 'valueField', address, owner, fieldPath: [...fieldPath, segment], value };

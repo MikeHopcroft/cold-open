@@ -1,0 +1,411 @@
+import { randomUUID } from 'node:crypto';
+import {
+  assertValidProject, loadProject, maxAddressLength, maxSegmentLength, nodeTypes, ProjectError, resolveAddress,
+  textValue, walkProject,
+} from './project.ts';
+import type { ErrorCode, FieldSpec, NodeType, ProjectModel, ProjectReader, TextStorage, WalkItem } from './project.ts';
+
+export interface Truncation {
+  readonly truncated: boolean;
+  readonly reason?: 'limit' | 'depth' | 'lines' | 'chars';
+  readonly returned: number;
+  readonly total: number;
+  readonly next?: string;
+}
+
+export interface ErrorResult {
+  readonly error: { readonly code: ErrorCode; readonly message: string; readonly [detail: string]: unknown };
+  readonly revision: string;
+}
+
+export const defaults = {
+  outlineLimit: 50,
+  searchLimit: 20,
+  readLines: 100,
+  maxLimit: 200,
+  maxDepth: 10,
+  previewChars: 80,
+  inlineChars: 120,
+  excerptChars: 40,
+  cursorCapacity: 100,
+} as const;
+
+type PagedTool = 'outline' | 'read' | 'search';
+type Args = Record<string, unknown>;
+
+interface CursorState {
+  readonly tool: PagedTool;
+  readonly args: Args;
+  readonly revision: string;
+  readonly offset: number;
+}
+
+const toolArguments: Readonly<Record<string, readonly string[]>> = {
+  outline: ['address', 'depth', 'limit', 'revision'],
+  read: ['address', 'lines', 'revision'],
+  search: ['query', 'scope', 'limit', 'revision'],
+  more: ['cursor', 'limit'],
+  describe: ['type'],
+};
+
+function invalid(message: string, details: Args = {}): ProjectError {
+  return new ProjectError('invalid_argument', message, details);
+}
+
+function requireString(name: string, value: unknown): string {
+  if (typeof value !== 'string') throw invalid(`${name} must be a string.`);
+  return value;
+}
+
+function integer(name: string, value: unknown, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || (value as number) < min || (value as number) > max) {
+    throw invalid(`${name} must be an integer from ${min} to ${max}.`);
+  }
+  return value as number;
+}
+
+function lines(text: string): string[] {
+  if (text === '') return [];
+  const result = text.split('\n');
+  if (text.endsWith('\n')) result.pop();
+  return result;
+}
+
+function lineOf(text: string, offset: number): number {
+  let line = 1;
+  for (let i = text.indexOf('\n'); i !== -1 && i < offset; i = text.indexOf('\n', i + 1)) line++;
+  return line;
+}
+
+function preview(text: string): string {
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  return collapsed.length > defaults.previewChars ? `${collapsed.slice(0, defaults.previewChars).trimEnd()}…` : collapsed;
+}
+
+function isShort(text: string): boolean {
+  return !text.includes('\n') && text.length <= defaults.inlineChars;
+}
+
+function format(location: TextStorage): { storage: 'inline' | 'file'; format: 'txt' | 'md' | null } {
+  return location.storage === 'file'
+    ? { storage: 'file', format: location.format }
+    : { storage: 'inline', format: null };
+}
+
+function child(address: string, segment: string): string {
+  return address ? `${address}/${segment}` : segment;
+}
+
+function describeField(name: string, spec: FieldSpec): Args {
+  switch (spec.kind) {
+    case 'text': return { name, kind: 'text', ...(spec.optional ? { optional: true } : {}) };
+    case 'value': return { name, kind: 'value', description: spec.description };
+    case 'node': return { name, kind: 'node', type: spec.type };
+    case 'collection': return { name, kind: 'collection', type: spec.type };
+    case 'record': return {
+      name, kind: 'record', fields: Object.entries(spec.fields).map(([field, inner]) => describeField(field, inner)),
+    };
+  }
+}
+
+/**
+ * Read tools over one validated project. Methods throw ProjectError; `invoke`
+ * is the tool boundary that validates argument names and returns ErrorResult.
+ */
+export class ProjectSession {
+  readonly #model: ProjectModel;
+  readonly #nonce = randomUUID().slice(0, 8);
+  readonly #counter = 1;
+  readonly #cursors = new Map<string, CursorState>();
+
+  constructor(model: ProjectModel) {
+    assertValidProject(model);
+    this.#model = model;
+  }
+
+  static async open(fs: ProjectReader, dir: string): Promise<ProjectSession> {
+    return new ProjectSession(await loadProject(fs, dir));
+  }
+
+  get revision(): string {
+    return `${this.#nonce}.${this.#counter}`;
+  }
+
+  invoke(tool: string, args: unknown = {}): Args | ErrorResult {
+    try {
+      const allowed = toolArguments[tool];
+      if (!allowed || !Object.hasOwn(toolArguments, tool)) throw new ProjectError('unsupported', `Unknown tool ${tool}.`);
+      if (args === null || typeof args !== 'object' || Array.isArray(args)) throw invalid('Arguments must be an object.');
+      const unknown = Object.keys(args).filter((key) => !allowed.includes(key));
+      if (unknown.length) throw invalid(`Unknown argument(s) for ${tool}: ${unknown.join(', ')}.`, { allowed });
+      const input = args as never;
+      switch (tool) {
+        case 'outline': return this.outline(input);
+        case 'read': return this.read(input);
+        case 'search': return this.search(input);
+        case 'more': return this.more(input);
+        default: return this.describe(input);
+      }
+    } catch (error) {
+      if (!(error instanceof ProjectError)) throw error;
+      return { error: { ...error.details, code: error.code, message: error.message }, revision: this.revision };
+    }
+  }
+
+  outline(args: { address: string; depth?: number; limit?: number; revision?: string }, offset = 0): Args {
+    this.#checkRevision(args.revision);
+    const address = requireString('address', args.address);
+    const depth = integer('depth', args.depth, 1, 0, defaults.maxDepth);
+    const limit = integer('limit', args.limit, defaults.outlineLimit, 1, defaults.maxLimit);
+    const start = resolveAddress(this.#model, address);
+    if (start.kind !== 'node' && start.kind !== 'collection') {
+      throw new ProjectError('wrong_kind', `outline accepts a node or collection, not a ${start.kind}.`,
+        { address, expected: ['node', 'collection'], actual: start.kind });
+    }
+    const node = start.kind === 'node'
+      ? this.#entry(start.value, start.type, start.address, 0)
+      : { address, kind: 'collection', type: start.type, count: start.items.length };
+    const nodes = [...walkProject(this.#model, start)]
+      .filter((item): item is Extract<WalkItem, { kind: 'node' }> =>
+        item.kind === 'node' && item.depth >= 1 && item.depth <= depth);
+    const page = nodes.slice(offset, offset + limit).map((item) => this.#entry(item.value, item.type, item.address, item.depth));
+    return {
+      revision: this.revision, node, entries: page,
+      truncation: this.#page('outline', { ...args, depth, limit }, offset, page.length, nodes.length, 'limit'),
+    };
+  }
+
+  read(args: { address: string; lines?: { from: number; to: number }; revision?: string }): Args {
+    this.#checkRevision(args.revision);
+    const address = requireString('address', args.address);
+    const target = resolveAddress(this.#model, address);
+    if (args.lines !== undefined && target.kind !== 'textField') {
+      throw invalid(`lines is accepted only with a text field, not a ${target.kind}.`, { address });
+    }
+    switch (target.kind) {
+      case 'collection':
+        return this.outline({ address, ...(args.revision ? { revision: args.revision } : {}) });
+      case 'valueField':
+        return { revision: this.revision, address, value: target.value };
+      case 'node': {
+        const fields: Args = {};
+        const children: Args = {};
+        this.#summarize(target.value, nodeTypes[target.type], target.id, address, [], fields, children);
+        return {
+          revision: this.revision, address, $id: target.id, type: target.type, fields, children,
+          annotations: this.#annotations(target.id),
+        };
+      }
+      case 'textField': {
+        const all = lines(target.text);
+        const requested = args.lines;
+        let from = 1;
+        let to = Math.min(defaults.readLines, all.length);
+        if (requested !== undefined) {
+          if (requested === null || typeof requested !== 'object') throw invalid('lines must be {from, to}.');
+          from = integer('lines.from', requested.from, 1, 1, Number.MAX_SAFE_INTEGER);
+          to = integer('lines.to', requested.to, from, from, Number.MAX_SAFE_INTEGER);
+          if (from > all.length) throw invalid(`lines.from exceeds the field's ${all.length} lines.`, { address });
+          to = Math.min(to, all.length);
+        }
+        const selected = all.length ? all.slice(from - 1, to).map((line, i) => [from + i, line]) : [];
+        const size = Math.max(to - from + 1, 1);
+        const truncation: Truncation = selected.length < all.length
+          ? {
+            truncated: true, reason: 'lines', returned: selected.length, total: all.length,
+            ...(to < all.length
+              ? { next: this.#cursor('read', { address, lines: { from: to + 1, to: to + size } }, 0) }
+              : {}),
+          }
+          : { truncated: false, returned: selected.length, total: all.length };
+        return {
+          revision: this.revision, address, ...format(target.location), lineCount: all.length, lines: selected,
+          annotations: this.#annotations(target.owner.id, target.fieldPath.join('/'), target.text),
+          truncation,
+        };
+      }
+    }
+  }
+
+  search(args: { query: string; scope?: string; limit?: number; revision?: string }, offset = 0): Args {
+    this.#checkRevision(args.revision);
+    const query = requireString('query', args.query);
+    if (!query) throw invalid('query must not be empty.');
+    const scope = requireString('scope', args.scope ?? '');
+    const limit = integer('limit', args.limit, defaults.searchLimit, 1, defaults.maxLimit);
+    const start = resolveAddress(this.#model, scope);
+    if (start.kind === 'valueField') {
+      throw new ProjectError('wrong_kind', 'search scope must be a node, collection, or text field.',
+        { address: scope, expected: ['node', 'collection', 'textField'], actual: start.kind });
+    }
+    const matches: Args[] = [];
+    let fields = 0;
+    for (const item of walkProject(this.#model, start)) {
+      if (item.kind !== 'textField') continue;
+      fields++;
+      const text = item.text;
+      for (let at = text.indexOf(query); at !== -1; at = text.indexOf(query, at + query.length)) {
+        const end = at + query.length;
+        const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+        const lineEnd = text.indexOf('\n', end) === -1 ? text.length : text.indexOf('\n', end);
+        matches.push({
+          address: item.address, line: lineOf(text, at), range: [at, end],
+          before: text.slice(Math.max(lineStart, at - defaults.excerptChars), at),
+          match: query,
+          after: text.slice(end, Math.min(lineEnd, end + defaults.excerptChars)),
+        });
+      }
+    }
+    const page = matches.slice(offset, offset + limit);
+    return {
+      revision: this.revision, matches: page, coverage: { scope, fields },
+      truncation: this.#page('search', { ...args, scope, limit }, offset, page.length, matches.length, 'limit'),
+    };
+  }
+
+  more(args: { cursor: string; limit?: number }): Args {
+    const id = requireString('cursor', args.cursor);
+    const state = this.#cursors.get(id);
+    if (!state) {
+      throw new ProjectError('invalid_cursor', 'Unknown or expired cursor.', { hint: 'Re-run the original query.' });
+    }
+    const query = { tool: state.tool, args: state.args };
+    if (state.revision !== this.revision) {
+      throw new ProjectError('stale_revision', 'The project changed since this cursor was issued.',
+        { current: this.revision, query, hint: 'Re-run the original query.' });
+    }
+    const limit = args.limit === undefined ? undefined : integer('limit', args.limit, 1, 1, defaults.maxLimit);
+    switch (state.tool) {
+      case 'outline':
+        return this.outline({ ...(state.args as Parameters<ProjectSession['outline']>[0]), ...(limit ? { limit } : {}) },
+          state.offset);
+      case 'search':
+        return this.search({ ...(state.args as Parameters<ProjectSession['search']>[0]), ...(limit ? { limit } : {}) },
+          state.offset);
+      case 'read': {
+        const read = state.args as { address: string; lines: { from: number; to: number } };
+        const lines = limit ? { from: read.lines.from, to: read.lines.from + limit - 1 } : read.lines;
+        return this.read({ address: read.address, lines });
+      }
+    }
+  }
+
+  describe(args: { type?: string } = {}): Args {
+    if (args.type === undefined) return { types: Object.keys(nodeTypes) };
+    const type = requireString('type', args.type);
+    if (!Object.hasOwn(nodeTypes, type)) throw invalid(`Unknown type ${type}.`, { types: Object.keys(nodeTypes) });
+    return {
+      type,
+      fields: Object.entries(nodeTypes[type as NodeType]).map(([name, spec]) => describeField(name, spec)),
+      slug: { pattern: '[a-z][a-z0-9]*(?:-[a-z0-9]+)*', maxLength: maxSegmentLength },
+      address: { maxLength: maxAddressLength },
+    };
+  }
+
+  #checkRevision(revision: unknown): void {
+    if (revision === undefined || revision === this.revision) return;
+    if (typeof revision === 'string' && revision.startsWith(`${this.#nonce}.`)) {
+      throw new ProjectError('stale_revision', 'The project changed since that revision.', { current: this.revision });
+    }
+    throw new ProjectError('unsupported', 'Reading other revisions or history is not implemented yet.',
+      { current: this.revision });
+  }
+
+  #cursor(tool: PagedTool, args: Args, offset: number): string {
+    const id = `c${randomUUID().slice(0, 8)}`;
+    this.#cursors.set(id, { tool, args, revision: this.revision, offset });
+    if (this.#cursors.size > defaults.cursorCapacity) this.#cursors.delete(this.#cursors.keys().next().value!);
+    return id;
+  }
+
+  #page(tool: PagedTool, args: Args, offset: number, returned: number, total: number, reason: 'limit'): Truncation {
+    const end = offset + returned;
+    if (end >= total && offset === 0) return { truncated: false, returned, total };
+    const { revision: _, ...query } = args;
+    return {
+      truncated: true, reason, returned, total,
+      ...(end < total ? { next: this.#cursor(tool, query, end) } : {}),
+    };
+  }
+
+  #text(id: string, fieldPath: readonly string[], value: unknown, address: string): { text: string; location: TextStorage } {
+    return textValue(this.#model, id, fieldPath, value, address);
+  }
+
+  #entry(value: Record<string, unknown>, type: NodeType, address: string, depth: number): Args {
+    const fields = nodeTypes[type];
+    const id = String(value.$id);
+    const childCount: Record<string, number> = {};
+    const textChars: Record<string, number> = {};
+    let title: string | undefined;
+    let first: string | undefined;
+    for (const [field, spec] of Object.entries(fields)) {
+      const fieldValue = value[field];
+      if (fieldValue === undefined) continue;
+      if (spec.kind === 'collection') childCount[field] = (fieldValue as unknown[]).length;
+      if (spec.kind !== 'text') continue;
+      const { text } = this.#text(id, [field], fieldValue, child(address, field));
+      textChars[field] = text.length;
+      if ((field === 'title' || field === 'name') && title === undefined) title = preview(text);
+      first ??= text;
+    }
+    return {
+      address, type, $id: id, depth,
+      ...(title !== undefined ? { title } : first !== undefined ? { preview: preview(first) } : {}),
+      childCount, textChars,
+    };
+  }
+
+  #summarize(
+    container: Record<string, unknown>, fields: Readonly<Record<string, FieldSpec>>, id: string, address: string,
+    fieldPath: readonly string[], output: Args, children: Args,
+  ): void {
+    for (const [field, spec] of Object.entries(fields)) {
+      const value = container[field];
+      if (value === undefined) continue;
+      const fieldAddress = child(address, field);
+      switch (spec.kind) {
+        case 'text': {
+          const { text, location } = this.#text(id, [...fieldPath, field], value, fieldAddress);
+          output[field] = isShort(text) && location.storage === 'inline'
+            ? text
+            : { address: fieldAddress, ...format(location), lineCount: lines(text).length, preview: preview(text) };
+          break;
+        }
+        case 'value':
+          output[field] = value;
+          break;
+        case 'record': {
+          const nested: Args = {};
+          this.#summarize(value as Record<string, unknown>, spec.fields, id, fieldAddress, [...fieldPath, field], nested, children);
+          output[field] = nested;
+          break;
+        }
+        case 'node':
+          children[field] = { address: fieldAddress, kind: 'node', type: spec.type };
+          break;
+        case 'collection':
+          children[field] = { address: fieldAddress, kind: 'collection', type: spec.type, count: (value as unknown[]).length };
+          break;
+      }
+    }
+  }
+
+  #annotations(ownerId: string, field?: string, text?: string): Args[] {
+    const annotations = this.#model.document.annotations as Record<string, any>[];
+    return annotations
+      .filter((annotation) => annotation.target.$ref.nodeId === ownerId
+        && (field === undefined || annotation.target.$ref.field === field))
+      .map((annotation) => {
+        const address = `annotations/${annotation.$slug}`;
+        const range = annotation.range as { from: number; to: number } | null;
+        const body = this.#text(annotation.$id, ['body'], annotation.body, `${address}/body`).text;
+        return {
+          address, field: annotation.target.$ref.field, range, resolved: annotation.resolved,
+          touched: annotation.touched, bodyPreview: preview(body),
+          ...(text !== undefined && range ? { lines: { from: lineOf(text, range.from), to: lineOf(text, range.to - 1) } } : {}),
+        };
+      });
+  }
+}

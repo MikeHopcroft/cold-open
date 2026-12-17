@@ -1,12 +1,14 @@
 # Exploration and editing API
 
-**Status: draft contract, not implemented.** This defines the API for
+**Status: draft contract, partly implemented.** This defines the API for
 [stage 3 of the plan](plan.md#3-implement-a-small-exploration-and-editing-api).
+The read tools (`outline`, `read`, `search`, `more`, `describe`) are
+implemented in [api.ts](api.ts); the change and edit tools are not yet.
 Scripted scenarios and the eventual Azure agent tools call the same functions.
 Implement each tool and operation only when a scenario needs it. Examples use
-real [fixture](fixture/project.json) addresses, text, and counts; IDs are
-shortened, and revision tokens, cursors, commit IDs, and search coverage counts
-are illustrative.
+real [fixture](fixture/project.json) addresses, text, and counts, and the read
+examples match [api.test.ts](api.test.ts). IDs are shortened, and revision
+tokens, cursors, and commit IDs are illustrative.
 
 ## Design goals
 
@@ -64,7 +66,8 @@ per-workspace nonce plus a counter.
 - Each successful `edit` returns a new revision. `commit` records the current
   revision and does not change content.
 - Reads accept an optional `revision`, a commit ID, or `HEAD` to read history.
-  Without it they read the current working copy.
+  Without it they read the current working copy. History reads are not
+  implemented yet and return `unsupported`.
 - Callers must pass back tokens they received and must not parse or construct
   them.
 
@@ -94,6 +97,11 @@ interface Truncation {
 - `total` is exact, so the caller can choose between paging and narrowing.
 - Text is truncated only at line boundaries.
 - In `outline`, a node at the depth limit keeps its `childCount`.
+- A continuation page is reported as truncated, because it omits earlier
+  items; the last page has no `next`.
+
+Defaults: `outline` returns 50 entries, `search` 20 matches, and `read` 100
+lines; `limit` may be raised to 200.
 
 Cursors are continuations, not query parameters. Only `more` accepts them:
 
@@ -103,16 +111,18 @@ more(args: { cursor: string; limit?: number })
 
 A cursor records its tool, arguments, revision, and position, so `more`
 returns the next part in the original tool's response shape, and a cursor
-cannot be combined with mismatched arguments. Cursors live in workspace memory:
+cannot be combined with mismatched arguments. `limit` sets the next page's
+size, in lines for `read`. Cursors live in session memory:
 
 - A cursor remains valid while the revision is unchanged, including across
   discussion with no edits. It then returns exactly what re-running the query
   would.
 - After any edit it is rejected with `stale_revision`.
-- Unknown, evicted, or forged cursors, including any from a closed workspace,
-  are rejected with `invalid_cursor`. The spike may evict old cursors.
+- Unknown, evicted, or forged cursors, including any from another session,
+  are rejected with `invalid_cursor`. Each session keeps its 100 most recent
+  cursors.
 
-Both errors include the original query, so the caller can re-run it.
+Stale cursors include the original query, so the caller can re-run it.
 
 ## Presentation order
 
@@ -126,7 +136,10 @@ order.
 
 ## Errors
 
-Failed calls make no changes and return:
+In [api.ts](api.ts), `ProjectSession` methods throw `ProjectError` for scripted
+callers. Its `invoke(tool, args)` method is the tool boundary: it rejects
+unknown tools and argument names, and returns failures in this shape. Failed
+calls make no changes.
 
 ```ts
 interface ErrorResult {
@@ -145,7 +158,7 @@ interface ErrorResult {
 | Code | Meaning and details |
 | --- | --- |
 | `stale_revision` | The revision or cursor is not current; includes the current revision and, for cursors, the original query. |
-| `invalid_cursor` | The cursor is unknown, evicted, or invalid; includes the original query when known. |
+| `invalid_cursor` | The cursor is unknown, evicted, or from another session. |
 | `not_found` | No node, field, or batch label at `address`. |
 | `invalid_address` | The address violates the schema's syntax rules. |
 | `wrong_kind` | The address is valid but the wrong kind or node type; includes `expected` and `actual`. |
@@ -166,11 +179,15 @@ interface ErrorResult {
 outline(args: { address: string; depth?: number; limit?: number; revision?: string })
 ```
 
-Accepts a node or collection. Returns it and its children in narrative order,
-to `depth` levels (default 1). Each entry has `address`, `type`, `$id`,
-`childCount` per collection, and `textChars` per text field. Entries include
-`title` when the type has one, otherwise a short `preview` of their primary
-text, so untitled nodes such as beats can be scanned without reading each one.
+Accepts a node or collection. Returns `node`, describing the target, and
+`entries`, the nodes below it in narrative order to `depth` levels
+(default 1). Entries are a flat list in tree order, each with its relative
+`depth`, so `limit` and continuation apply to one sequence. Each entry has
+`address`, `type`, `$id`, `depth`, `childCount` per collection, and
+`textChars` per text field. Entries include `title` from a `title` or `name`
+field, otherwise a short `preview` of their first text field, so untitled
+nodes such as beats can be scanned without reading each one. A collection
+target is described as `{address, kind: 'collection', type, count}`.
 
 ### `read`
 
@@ -180,13 +197,16 @@ read(args: { address: string; lines?: { from: number; to: number }; revision?: s
 
 The response depends on the address kind:
 
-- **Node:** a summary. Single-line text fields up to a short length are shown
-  whole; other text fields appear as `{address, format, lineCount, preview}`.
-  It also includes value fields, child counts, and annotations targeting the
-  node's fields.
-- **Text field:** 1-based numbered lines with `truncation`, plus annotations
-  on that field with their line spans. `lines` selects a range; without it,
-  a default number of lines is returned. Line numbers are always included.
+- **Node:** a summary. Inline single-line text fields up to 120 characters
+  are shown whole; other text fields appear as
+  `{address, storage, format, lineCount, preview}`. Value fields are shown
+  whole. `children` lists each child node or collection with its address,
+  kind, type, and count. `annotations` lists annotations targeting the node.
+- **Text field:** `storage` (`inline` or `file`), `format` (`txt`, `md`, or
+  null for inline), `lineCount`, 1-based numbered `lines`, `truncation`, and
+  annotations on that field with their line spans. `lines` selects a range;
+  without it, the first 100 lines are returned. Line numbers are always
+  included.
 - **Value field:** `{value}`.
 - **Collection:** the same as `outline` at depth 1.
 
@@ -201,8 +221,9 @@ search(args: { query: string; scope?: string; limit?: number; revision?: string 
 Case-sensitive literal search within `scope` (default: whole project). There
 is no stemming or regex. Each match has the text-field `address`, `line`,
 `range` (half-open UTF-16 offsets within the field), and `before`, `match`,
-and `after` excerpts; `range` is authoritative. `coverage` lists what was
-searched, so an empty result is reliable.
+and `after` excerpts limited to the match's line; `range` is authoritative.
+`coverage` reports the scope and how many text fields were searched, so an
+empty result is reliable.
 
 Search scans the in-memory project for the requested revision, which is
 expected to take milliseconds at fixture scale. Revisit an index only for much
@@ -391,11 +412,12 @@ await project.outline({ address: 'script/acts/act-i', depth: 1, limit: 3 });
 ```json
 {
   "revision": "r1",
-  "node": { "address": "script/acts/act-i", "type": "act", "title": "Act I", "$id": "085472e8…" },
-  "children": [
+  "node": { "address": "script/acts/act-i", "type": "act", "$id": "085472e8…", "depth": 0,
+            "title": "Act I", "childCount": { "scenes": 10 }, "textChars": { "title": 5 } },
+  "entries": [
     { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
-      "type": "scene", "title": "I.1 - Cucumber Sandwiches and Marriage",
-      "$id": "25c96788…", "childCount": { "beats": 4 }, "textChars": { "text": 2131 } },
+      "type": "scene", "$id": "25c96788…", "depth": 1, "title": "I.1 - Cucumber Sandwiches and Marriage",
+      "childCount": { "beats": 4 }, "textChars": { "title": 38, "text": 2131 } },
     { "address": "script/acts/act-i/scenes/i-2-the-cigarette-case-and-bunburying", "…": "…" },
     { "address": "script/acts/act-i/scenes/i-3-tea-with-lady-bracknell", "…": "…" }
   ],
@@ -419,14 +441,19 @@ await project.read({ address: scene });
 ```json
 {
   "revision": "r1",
+  "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
   "$id": "25c96788…",
   "type": "scene",
   "fields": {
     "title": "I.1 - Cucumber Sandwiches and Marriage",
     "text": { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
-              "format": "txt", "lineCount": 73, "preview": "Morning-room in Algernon’s flat…" }
+              "storage": "file", "format": "txt", "lineCount": 73,
+              "preview": "Morning-room in Algernon’s flat in Half-Moon Street. The room is luxuriously and…" }
   },
-  "children": { "beats": 4 },
+  "children": {
+    "beats": { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/beats",
+               "kind": "collection", "type": "beat", "count": 4 }
+  },
   "annotations": []
 }
 ```
@@ -438,7 +465,10 @@ await project.read({ address: `${scene}/text`, lines: { from: 8, to: 12 } });
 ```json
 {
   "revision": "r1",
+  "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+  "storage": "file",
   "format": "txt",
+  "lineCount": 73,
   "lines": [
     [8, "ALGERNON."],
     [9, "Did you hear what I was playing, Lane?"],
@@ -447,7 +477,7 @@ await project.read({ address: `${scene}/text`, lines: { from: 8, to: 12 } });
     [12, "I didn’t think it polite to listen, sir."]
   ],
   "annotations": [],
-  "truncation": { "truncated": true, "reason": "lines", "returned": 5, "total": 73 }
+  "truncation": { "truncated": true, "reason": "lines", "returned": 5, "total": 73, "next": "c2" }
 }
 ```
 
@@ -465,10 +495,12 @@ await project.search({ query: 'polite', scope: 'script/acts/act-i', limit: 20 })
       "line": 12, "range": [331, 337],
       "before": "I didn’t think it ", "match": "polite", "after": " to listen, sir." }
   ],
-  "coverage": { "scope": "script/acts/act-i", "fields": 41 },
+  "coverage": { "scope": "script/acts/act-i", "fields": 64 },
   "truncation": { "truncated": false, "returned": 1, "total": 1 }
 }
 ```
+
+The 64 fields are the act title, 10 scene titles and texts, and 43 beat texts.
 
 Edit in one batch:
 
@@ -585,8 +617,6 @@ an added scene, with every moved node keeping its `$id`.
 
 ## Open questions
 
-- Default line limit for `read`, default `limit` for list results, and cursor
-  eviction policy.
 - Whether `search` needs case-insensitive or whole-word options.
 - How type guides are stored and edited, including an explicit field-order
   list that survives alphabetical serialization.

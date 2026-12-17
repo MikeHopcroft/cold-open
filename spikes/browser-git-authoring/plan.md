@@ -208,7 +208,8 @@ truncate slugs.
 
 Build in scenario order so that each slice is independently testable:
 
-1. `outline`, `read`, `search`, and `more` over the in-memory project.
+1. **Done:** `outline`, `read`, `search`, and `more` over the in-memory
+   project, plus `describe`.
 2. `edit` with `replaceText`, `setField`, and `retitle`, plus `changes`,
    `status`, and `commit` (scenario steps 1, 2, and 4).
 3. `annotate` and annotation mapping (step 3).
