@@ -34,6 +34,14 @@ function rejectsWith(code: string, run: () => unknown): void {
   assert.throws(run, (error: unknown) => error instanceof ProjectError && error.code === code);
 }
 
+function annotation(path: string): Record<string, unknown> {
+  return {
+    $id: randomUUID(), $slug: 'note', body: 'Note.', resolved: false, range: null, touched: true,
+    target: { $ref: { nodeId: sceneId, field: 'text', path } },
+    source: { version: `sha256:${'0'.repeat(64)}`, text: 'x', from: 0, to: 1 },
+  };
+}
+
 test('text files resolve from their owner identity and field path, not the logical address', () => {
   const folder = `files/25/${sceneId}`;
   assert.equal(textFilePath(sceneId, ['text'], 'text.txt'), `${folder}/text.txt`);
@@ -139,6 +147,15 @@ test('addresses reject invalid syntax, over-limit lengths, and missing targets',
     'script/constructor', 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/tostring']) {
     rejectsWith('not_found', () => resolveAddress(model, address));
   }
+});
+
+test('validation accepts an annotation on scene text but not on another annotation', async () => {
+  const model = clone(await loadProject(fs.promises, fixture));
+  model.document.annotations.push(annotation(`${scene}/text`));
+  assert.deepEqual(validateProject(model), []);
+  model.document.annotations[0].target.$ref.path = 'annotations/other/body';
+  assert.deepEqual(validateProject(model).map((issue) => [issue.rule, issue.address]),
+    [['type', 'annotations/note/target']]);
 });
 
 test('validation reports each broken rule with the offending address', async () => {

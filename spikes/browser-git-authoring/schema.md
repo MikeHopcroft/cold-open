@@ -264,6 +264,8 @@ source: { version, text, from, to }
 - A detached annotation has `range: null` and `touched: true`. It retains the
   target identity and last known path as evidence; target deletion also
   detaches. Reusing the old path for a different node must not retarget it.
+- Targets are text fields outside the `annotations` collection; annotations
+  do not annotate other annotations.
 - `resolved`, `touched`, text staleness, and attachment are separate facts.
   Staleness can be derived by comparing source and current text hashes.
 - Known edits use deterministic change mapping. Detached annotations never

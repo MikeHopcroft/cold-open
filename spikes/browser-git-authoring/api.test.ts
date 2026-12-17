@@ -82,7 +82,8 @@ test('read summarizes a node and returns numbered text lines with continuation',
 test('read rejects lines outside a text field or its range', async () => {
   const session = await open();
   rejectsWith('invalid_argument', () => session.read({ address: scene, lines: { from: 1, to: 2 } }));
-  rejectsWith('invalid_argument', () => session.read({ address: `${scene}/text`, lines: { from: 0, to: 2 } }));
+  assert.throws(() => session.read({ address: `${scene}/text`, lines: { from: 0, to: 2 } }),
+    { message: 'lines.from must be a positive integer.' });
   rejectsWith('invalid_argument', () => session.read({ address: `${scene}/text`, lines: { from: 74, to: 80 } }));
   rejectsWith('invalid_argument', () => session.read({ address: `${scene}/text`, lines: { from: 5, to: 2 } }));
 });
@@ -136,7 +137,9 @@ test('revisions and cursors are checked', async () => {
 
 test('invoke validates tools and arguments and returns the contract error shape', async () => {
   const session = await open();
-  assert.deepEqual(session.invoke('outline', { address: scene, offset: 2 }), {
+  const unknown: any = session.invoke('outline', { address: scene, offset: 2 });
+  assert.deepEqual(Object.keys(unknown.error).slice(0, 2), ['code', 'message']);
+  assert.deepEqual(unknown, {
     error: {
       code: 'invalid_argument', message: 'Unknown argument(s) for outline: offset.',
       allowed: ['address', 'depth', 'limit', 'revision'],

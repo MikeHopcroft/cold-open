@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseCommand } from './explore.ts';
+
+test('console commands map positional and key=value arguments to tool arguments', () => {
+  assert.deepEqual(parseCommand('outline script/acts depth=2 limit=10'),
+    { tool: 'outline', args: { address: 'script/acts', depth: 2, limit: 10 } });
+  assert.deepEqual(parseCommand('read a/b/text lines=8-12'),
+    { tool: 'read', args: { address: 'a/b/text', lines: { from: 8, to: 12 } } });
+  assert.deepEqual(parseCommand('search "Lady Bracknell" scope="script/acts" limit=3'),
+    { tool: 'search', args: { query: 'Lady Bracknell', scope: 'script/acts', limit: 3 } });
+  assert.deepEqual(parseCommand('search "a=b \\"quoted\\""'), { tool: 'search', args: { query: 'a=b "quoted"' } });
+  assert.deepEqual(parseCommand('outline ""'), { tool: 'outline', args: { address: '' } });
+  assert.deepEqual(parseCommand('search 42'), { tool: 'search', args: { query: '42' } });
+  assert.deepEqual(parseCommand('read {"address": "script", "lines": {"from": 1, "to": 2}}'),
+    { tool: 'read', args: { address: 'script', lines: { from: 1, to: 2 } } });
+  assert.deepEqual(parseCommand('describe'), { tool: 'describe', args: {} });
+  assert.equal(parseCommand('  # comment'), null);
+  assert.equal(parseCommand(''), null);
+});
+
+test('console commands reject extra positional arguments and unterminated quotes', () => {
+  assert.throws(() => parseCommand('read a b'), /Unexpected positional argument "b"/);
+  assert.throws(() => parseCommand('search "open'), /Unterminated quote/);
+});

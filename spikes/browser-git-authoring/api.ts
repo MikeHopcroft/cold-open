@@ -60,7 +60,10 @@ function requireString(name: string, value: unknown): string {
 function integer(name: string, value: unknown, fallback: number, min: number, max: number): number {
   if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || (value as number) < min || (value as number) > max) {
-    throw invalid(`${name} must be an integer from ${min} to ${max}.`);
+    const range = max === Number.MAX_SAFE_INTEGER
+      ? (min === 1 ? 'a positive integer' : `an integer of at least ${min}`)
+      : `an integer from ${min} to ${max}`;
+    throw invalid(`${name} must be ${range}.`);
   }
   return value as number;
 }
@@ -149,7 +152,7 @@ export class ProjectSession {
       }
     } catch (error) {
       if (!(error instanceof ProjectError)) throw error;
-      return { error: { ...error.details, code: error.code, message: error.message }, revision: this.revision };
+      return { error: { code: error.code, message: error.message, ...error.details }, revision: this.revision };
     }
   }
 

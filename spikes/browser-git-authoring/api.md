@@ -355,7 +355,10 @@ and never appends disambiguators. Collisions and unusable results fail with
 `collision` or `invalid_slug`, including the `derived` slug, and over-limit
 paths fail with `path_too_long`. The caller then chooses a slug with `setSlug`.
 
-`annotate` creates the node `annotations/<slug>`. Its target is one of:
+`annotate` creates the node `annotations/<slug>`. It accepts any text field
+outside `annotations`, such as a title, scene text, beat text, or character
+description, whether inline or in a file. Annotating an annotation's own
+fields is rejected with `wrong_kind`. Its target is one of:
 
 - **Whole field:** no target arguments.
 - **Quote:** `find`, which must match exactly once.
@@ -618,5 +621,11 @@ an added scene, with every moved node keeping its `$id`.
 ## Open questions
 
 - Whether `search` needs case-insensitive or whole-word options.
+- Shorter node identities. A UUID costs about 21 `o200k_base` tokens, about
+  as much as a full scene address. Serializing all writes through the API
+  would allow sequential IDs; hierarchical IDs such as `a.b`, with `a`
+  allocated per session and `b` locally, would keep client-side allocation.
+  Meanwhile, omitting `$id` from `outline` entries unless requested is the
+  cheapest saving to measure.
 - How type guides are stored and edited, including an explicit field-order
   list that survives alphabetical serialization.

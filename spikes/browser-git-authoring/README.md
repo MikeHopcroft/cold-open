@@ -176,6 +176,17 @@ define this stage.
 node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts
 ```
 
+To evaluate the read tools as an agent would, use the [console](explore.ts)
+against the [candidate task cards](eval/cards.md). It accepts a tool name, a
+positional address or query, and `key=value` arguments, and reports each
+result's size in characters and `o200k_base` tokens:
+
+```powershell
+node spikes\browser-git-authoring\explore.ts                      # interactive
+node spikes\browser-git-authoring\explore.ts outline script/acts  # one command
+node spikes\browser-git-authoring\explore.ts --batch calls.txt --transcript run.md
+```
+
 ## Proposed architecture
 
 Explore a creative-authoring SPA in which the author and agent take turns

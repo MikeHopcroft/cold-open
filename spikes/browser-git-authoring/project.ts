@@ -77,9 +77,10 @@ export const nodeTypes: Readonly<Record<NodeType, Readonly<Record<string, FieldS
   character: { name: text, description: optionalText },
   annotation: {
     target: {
-      kind: 'value', description: 'text reference',
+      kind: 'value', description: 'text reference outside annotations',
       check: (v) => isRecord(v) && isRecord(v.$ref) && typeof v.$ref.nodeId === 'string'
-        && typeof v.$ref.field === 'string' && typeof v.$ref.path === 'string',
+        && typeof v.$ref.field === 'string' && typeof v.$ref.path === 'string'
+        && v.$ref.path !== 'annotations' && !v.$ref.path.startsWith('annotations/'),
     },
     body: text,
     resolved: boolean,
