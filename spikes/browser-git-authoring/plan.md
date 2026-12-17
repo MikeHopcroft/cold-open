@@ -158,6 +158,9 @@ truncation, errors, and worked examples:
   removal with mapped updates, and `commit`.
 - Branches, merges, and inline/external text migration only when the scripted
   scenario reaches them.
+- The schema is the built-in default from [project.ts](project.ts), passed to
+  every function as a value. Project-defined
+  [type guides](#deferred-type-guides) are deferred.
 
 Do not promise a literal reflog API or native Git feature parity. Verify library
 support for any reflog/recovery requirement separately. Text diffs use
@@ -300,6 +303,43 @@ access.
 validated operations as the scripts. Record tool failures, corrections,
 remaining annotation questions, and the final committed result. Do not treat
 one live success as evidence of general reliability.
+
+## Deferred type guides
+
+A type guide is project data that defines node types, their fields, and
+presentation order, so that authors and agents can change a project's
+structure. The [design](README.md#motivation-and-boundaries) expects agents to
+author type guides and perform migrations. Nothing in stages 3 to 6 requires
+this, so it is deferred.
+
+**Current state:** [project.ts](project.ts) defines one built-in `Schema`
+(`defaultSchema`). Validation, address resolution, the walker, and
+`ProjectSession` take the schema as a value, and `describe` reports it in a
+form a type guide could also produce. A test runs a session against a
+different schema: a flat list of beats without scenes. [schema.ts](schema.ts)
+describes the same built-in schema as TypeScript types; only the fixture's
+shape and validation checks keep the two aligned.
+
+**Driving scenario:** introduce a scene type into a project whose beats are a
+flat list, then group the beats into scenes, preserving every beat's identity.
+
+**Questions to resolve:**
+
+- Where guides live (inside `project.json` or in their own files), and their
+  own validation.
+- How guides are edited, and whether guide edits share `edit` batches with
+  content, so that adding a type and migrating nodes is atomic.
+- Migration when a guide changes: new required fields, renamed or removed
+  fields and types, and what happens to existing nodes.
+- An explicit field-order list, because serialization sorts object keys.
+- How guides merge across branches, and how historical snapshots are read
+  with the guide of their own commit.
+- Whether value-field checks, currently code, become declarative.
+- Whether `schema.ts` is generated from the default guide or retired.
+
+**Acceptance:** the driving scenario runs through the API in one validated
+batch; reading an older commit uses that commit's guide; and the built-in
+schema becomes a guide with no change to existing results.
 
 ## Deferred browser qualification
 

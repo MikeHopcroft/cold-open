@@ -29,8 +29,10 @@ export class ProjectError extends Error {
 }
 
 // Schema description. Field order within each type is the API's presentation order.
+// Code takes the schema as a value so that project-defined type guides can replace
+// the built-in default later.
 
-export type NodeType = 'project' | 'script' | 'act' | 'scene' | 'beat' | 'character' | 'annotation';
+export type NodeType = string;
 
 export type FieldSpec =
   | { readonly kind: 'text'; readonly optional?: boolean }
@@ -38,6 +40,14 @@ export type FieldSpec =
   | { readonly kind: 'node'; readonly type: NodeType }
   | { readonly kind: 'collection'; readonly type: NodeType }
   | { readonly kind: 'record'; readonly fields: Readonly<Record<string, FieldSpec>> };
+
+export type TypeFields = Readonly<Record<string, FieldSpec>>;
+
+export interface Schema {
+  /** The root node's type. */
+  readonly root: NodeType;
+  readonly types: Readonly<Record<NodeType, TypeFields>>;
+}
 
 const text: FieldSpec = { kind: 'text' };
 const optionalText: FieldSpec = { kind: 'text', optional: true };
@@ -56,7 +66,7 @@ const deferred: FieldSpec = {
   kind: 'value', description: 'empty array (schema deferred)', check: (v) => Array.isArray(v) && v.length === 0,
 };
 
-export const nodeTypes: Readonly<Record<NodeType, Readonly<Record<string, FieldSpec>>>> = {
+export const nodeTypes = {
   project: {
     treatment: optionalText,
     script: { kind: 'node', type: 'script' },
@@ -101,7 +111,28 @@ export const nodeTypes: Readonly<Record<NodeType, Readonly<Record<string, FieldS
       },
     },
   },
-};
+} satisfies Readonly<Record<string, TypeFields>>;
+
+/** The built-in schema, used until projects can define their own type guides. */
+export const defaultSchema: Schema = { root: 'project', types: nodeTypes };
+
+/** Returns a type's fields, failing if the schema does not define it. */
+export function typeFields(schema: Schema, type: NodeType): TypeFields {
+  if (!Object.hasOwn(schema.types, type)) throw new Error(`Schema does not define type ${type}.`);
+  return schema.types[type]!;
+}
+
+/** Checks that a schema's root and every referenced child type are defined. */
+export function assertValidSchema(schema: Schema): void {
+  typeFields(schema, schema.root);
+  const check = (fields: TypeFields): void => {
+    for (const spec of Object.values(fields)) {
+      if (spec.kind === 'node' || spec.kind === 'collection') typeFields(schema, spec.type);
+      if (spec.kind === 'record') check(spec.fields);
+    }
+  };
+  for (const fields of Object.values(schema.types)) check(fields);
+}
 
 // Model, loading, and serialization.
 
@@ -256,7 +287,7 @@ export type WalkItem =
       readonly depth: number };
 
 function* walkFields(
-  model: ProjectModel, container: Record<string, unknown>, fields: Readonly<Record<string, FieldSpec>>,
+  model: ProjectModel, schema: Schema, container: Record<string, unknown>, fields: TypeFields,
   owner: Owner, address: string, fieldPath: readonly string[], depth: number,
 ): Generator<WalkItem> {
   for (const [field, spec] of Object.entries(fields)) {
@@ -270,14 +301,14 @@ function* walkFields(
           ...textValue(model, owner.id, path, value, fieldAddress) };
         break;
       case 'record':
-        yield* walkFields(model, value as Record<string, unknown>, spec.fields, owner, fieldAddress, path, depth);
+        yield* walkFields(model, schema, value as Record<string, unknown>, spec.fields, owner, fieldAddress, path, depth);
         break;
       case 'node':
-        yield* walkNode(model, value as Record<string, unknown>, spec.type, fieldAddress, depth + 1);
+        yield* walkNode(model, schema, value as Record<string, unknown>, spec.type, fieldAddress, depth + 1);
         break;
       case 'collection':
         for (const member of value as Record<string, unknown>[]) {
-          yield* walkNode(model, member, spec.type, child(fieldAddress, String(member.$slug)), depth + 1);
+          yield* walkNode(model, schema, member, spec.type, child(fieldAddress, String(member.$slug)), depth + 1);
         }
         break;
     }
@@ -285,25 +316,25 @@ function* walkFields(
 }
 
 function* walkNode(
-  model: ProjectModel, value: Record<string, unknown>, type: NodeType, address: string, depth: number,
+  model: ProjectModel, schema: Schema, value: Record<string, unknown>, type: NodeType, address: string, depth: number,
 ): Generator<WalkItem> {
   const id = String(value.$id);
   yield { kind: 'node', address, type, id, value, depth };
-  yield* walkFields(model, value, nodeTypes[type], { id, type, address }, address, [], depth);
+  yield* walkFields(model, schema, value, typeFields(schema, type), { id, type, address }, address, [], depth);
 }
 
 /**
  * Visits nodes and text fields at and below a resolved address, in narrative
  * and presentation order. Depth is relative: a collection's members are at depth 1.
  */
-export function* walkProject(model: ProjectModel, start: Resolved): Generator<WalkItem> {
+export function* walkProject(model: ProjectModel, start: Resolved, schema: Schema = defaultSchema): Generator<WalkItem> {
   switch (start.kind) {
     case 'node':
-      yield* walkNode(model, start.value, start.type, start.address, 0);
+      yield* walkNode(model, schema, start.value, start.type, start.address, 0);
       break;
     case 'collection':
       for (const member of start.items) {
-        yield* walkNode(model, member, start.type, child(start.address, String(member.$slug)), 1);
+        yield* walkNode(model, schema, member, start.type, child(start.address, String(member.$slug)), 1);
       }
       break;
     case 'textField':
@@ -313,11 +344,11 @@ export function* walkProject(model: ProjectModel, start: Resolved): Generator<Wa
 }
 
 /** Resolves a logical address against a valid model. */
-export function resolveAddress(model: ProjectModel, address: string): Resolved {
+export function resolveAddress(model: ProjectModel, address: string, schema: Schema = defaultSchema): Resolved {
   const segments = parseAddress(address);
-  let node = { value: model.document, type: 'project' as NodeType, address: '' };
+  let node = { value: model.document, type: schema.root, address: '' };
   let owner: Owner = { id: String(node.value.$id), type: node.type, address: '' };
-  let fields = nodeTypes.project;
+  let fields = typeFields(schema, schema.root);
   let container: Record<string, unknown> = node.value;
   let fieldPath: string[] = [];
   let current = '';
@@ -355,7 +386,7 @@ export function resolveAddress(model: ProjectModel, address: string): Resolved {
     }
     node = { value: next, type: spec.type, address: current };
     owner = { id: String(next.$id), type: spec.type, address: current };
-    fields = nodeTypes[spec.type];
+    fields = typeFields(schema, spec.type);
     container = next;
     fieldPath = [];
   }
@@ -372,6 +403,7 @@ export interface ValidationIssue {
 
 interface ValidationContext {
   readonly model: ProjectModel;
+  readonly schema: Schema;
   readonly issues: ValidationIssue[];
   readonly identities: Set<string>;
   readonly referenced: Set<string>;
@@ -451,7 +483,7 @@ function validateField(
 }
 
 function validateFields(
-  context: ValidationContext, value: unknown, fields: Readonly<Record<string, FieldSpec>>, address: string,
+  context: ValidationContext, value: unknown, fields: TypeFields, address: string,
   owner: { id: string } | null, fieldPath: readonly string[],
 ): void {
   if (!isRecord(value)) {
@@ -481,11 +513,12 @@ function validateNode(context: ValidationContext, value: unknown, type: NodeType
     issue(context, address, 'type', `Expected a ${type} node.`);
     return;
   }
-  const allowed = new Set(['$id', ...(member ? ['$slug'] : []), ...(type === 'project' ? ['$format'] : [])]);
+  const root = type === context.schema.root && address === '';
+  const allowed = new Set(['$id', ...(member ? ['$slug'] : []), ...(root ? ['$format'] : [])]);
   for (const key of Object.keys(value)) {
     if (key.startsWith('$') && !allowed.has(key)) issue(context, address, 'metadata', `Unexpected metadata ${key}.`);
   }
-  if (type === 'project' && value.$format !== projectFormat) {
+  if (root && value.$format !== projectFormat) {
     issue(context, address, 'format', `Expected $format ${projectFormat}.`);
   }
   const id = value.$id;
@@ -498,21 +531,22 @@ function validateNode(context: ValidationContext, value: unknown, type: NodeType
     context.identities.add(id);
     owner = { id };
   }
-  validateFields(context, value, nodeTypes[type], address, owner, []);
+  validateFields(context, value, typeFields(context.schema, type), address, owner, []);
 }
 
 /** Returns every schema issue in the model; an empty list means it is valid. */
-export function validateProject(model: ProjectModel): ValidationIssue[] {
-  const context: ValidationContext = { model, issues: [], identities: new Set(), referenced: new Set() };
-  validateNode(context, model.document, 'project', '', false);
+export function validateProject(model: ProjectModel, schema: Schema = defaultSchema): ValidationIssue[] {
+  assertValidSchema(schema);
+  const context: ValidationContext = { model, schema, issues: [], identities: new Set(), referenced: new Set() };
+  validateNode(context, model.document, schema.root, '', false);
   for (const path of model.files.keys()) {
     if (!context.referenced.has(path)) issue(context, '', 'orphan-file', `Unreferenced text file ${path}`);
   }
   return context.issues;
 }
 
-export function assertValidProject(model: ProjectModel): void {
-  const issues = validateProject(model);
+export function assertValidProject(model: ProjectModel, schema: Schema = defaultSchema): void {
+  const issues = validateProject(model, schema);
   if (issues.length) {
     throw new ProjectError('schema_violation', `Project has ${issues.length} schema issue(s); first: ${issues[0]!.message}`,
       { issues });

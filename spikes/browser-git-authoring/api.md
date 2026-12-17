@@ -628,4 +628,6 @@ an added scene, with every moved node keeping its `$id`.
   Meanwhile, omitting `$id` from `outline` entries unless requested is the
   cheapest saving to measure.
 - How type guides are stored and edited, including an explicit field-order
-  list that survives alphabetical serialization.
+  list that survives alphabetical serialization. See
+  [deferred type guides](plan.md#deferred-type-guides); `describe` currently
+  reports the built-in schema.

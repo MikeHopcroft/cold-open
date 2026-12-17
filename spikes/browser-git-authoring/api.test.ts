@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ProjectSession } from './api.ts';
-import { ProjectError } from './project.ts';
+import { ProjectError, projectFormat } from './project.ts';
+import type { Schema } from './project.ts';
 
 const fixture = fileURLToPath(new URL('./fixture', import.meta.url));
 const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
@@ -119,6 +121,30 @@ test('describe lists types and a type\'s fields in presentation order', async ()
     { name: 'beats', kind: 'collection', type: 'beat' },
   ]);
   rejectsWith('invalid_argument', () => session.describe({ type: 'chapter' }));
+});
+
+test('a session can use another schema, such as a flat list of beats', () => {
+  const schema: Schema = {
+    root: 'draft',
+    types: { draft: { beats: { kind: 'collection', type: 'beat' } }, beat: { text: { kind: 'text' } } },
+  };
+  const beat = (slug: string, text: string) => ({ $id: randomUUID(), $slug: slug, text });
+  const model = {
+    document: {
+      $format: projectFormat, $id: randomUUID(),
+      beats: [beat('opening', 'Lane arranges tea.'), beat('arrival', 'Jack arrives as Ernest.')],
+    },
+    files: new Map<string, string>(),
+  };
+  const session = new ProjectSession(model, schema);
+  assert.deepEqual((session.describe() as any).types, ['draft', 'beat']);
+  assert.deepEqual((session.outline({ address: 'beats' }) as any).entries.map((entry: any) => entry.preview),
+    ['Lane arranges tea.', 'Jack arrives as Ernest.']);
+  assert.equal((session.search({ query: 'Ernest' }) as any).matches[0].address, 'beats/arrival/text');
+  assert.deepEqual((session.read({ address: '' }) as any).children.beats.count, 2);
+  rejectsWith('schema_violation', () => new ProjectSession(model));
+  assert.throws(() => new ProjectSession(model, { root: 'draft', types: { draft: schema.types.draft! } }),
+    /Schema does not define type beat/);
 });
 
 test('revisions and cursors are checked', async () => {
