@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ProjectSession } from '../api.ts';
+import type { JournalFilesystem } from '../journal.ts';
+import * as fs from 'node:fs';
+import { cleanupWorkspace, createFixtureRepository } from '../workspace.ts';
+import { checkEdit, editCardIds } from './check-edits.ts';
+import { checkRead, editCards, loadFixture, readCards } from './regression.ts';
+
+const fixture = loadFixture();
+const card = (id: string) => readCards.find((item) => item.id === id)!;
+const i1 = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
+
+test('computed keys agree with the facts found by earlier runs', () => {
+  const key = (id: string) => card(id).expected(fixture) as any;
+  assert.deepEqual(key('A1'), [10, 14, 7]);
+  assert.deepEqual(key('A4').map((address: string) => address.split('/').pop()),
+    ['iii-3-fortune-guardianship-and-a-standoff', 'iii-7-ernest-john-moncrieff']);
+  assert.equal(key('A10'), 'script/acts/act-iii');
+  assert.deepEqual(key('B1'), { address: 'script/acts/act-i/scenes/i-3-tea-with-lady-bracknell/text', lines: [9] });
+  assert.deepEqual(key('B10').lines, [30]);
+  assert.deepEqual(key('C1'), { address: `${i1}/text`, lines: [12] });
+  assert.equal(key('C6').address, 'script/acts/act-i/scenes/i-6-the-hand-bag-interview/text');
+  assert.equal(key('D4'), 'script/acts/act-i/scenes/i-4-the-importance-of-the-name-ernest');
+  assert.equal(key('B6').length, 7);
+  assert.equal(key('D5').length, 3);
+  assert(key('B8').includes('script/title'));
+  assert.deepEqual(key('F1'), { count: 30 });
+});
+
+test('correct answers pass and wrong ones fail with a reason', () => {
+  for (const item of readCards) {
+    const expected = item.expected(fixture) as any;
+    const answer = expected && typeof expected === 'object' && 'lines' in expected
+      ? { address: expected.address, line: expected.lines[0] }
+      : expected;
+    assert.equal(checkRead(item, answer, fixture), null, item.id);
+  }
+  assert.equal(checkRead(card('A4'), [...card('A4').expected(fixture) as string[]].reverse(), fixture), null);
+  assert.equal(checkRead(card('C6'), { address: 'script/acts/act-i/scenes/i-6-the-hand-bag-interview/text', line: 112 }, fixture), null);
+  assert.match(checkRead(card('B1'), { address: 'script/acts/act-i/scenes/i-3-tea-with-lady-bracknell/text', line: 11 }, fixture)!, /line 9 or 10/);
+  assert.match(checkRead(card('E1'), { quote: 'sir.' }, fixture)!, /polite/);
+  assert.match(checkRead(card('E1'), { quote: 'think it polite, sir' }, fixture)!, /occurs 0 times/);
+  assert.match(checkRead(card('F1'), { count: 29 }, fixture)!, /expected 30 or/);
+  assert.equal(checkRead(card('A2'), undefined, fixture), 'no answer');
+});
+
+test('every regression edit card has a check, and H16 accepts only the first three replies', async (t) => {
+  assert.deepEqual(editCards.map((item) => item.id).filter((id) => !editCardIds.includes(id)), []);
+  const { workspace } = await createFixtureRepository();
+  t.diagnostic(`disk workspace: ${workspace.directory}`);
+  try {
+    const session = await ProjectSession.openWritable(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
+    await session.edit({
+      revision: session.revision,
+      operations: [{ op: 'replaceText', field: `${i1}/text`, find: 'sir.', replace: 'sir!', expectedCount: 3, lines: { from: 12, to: 27 } }],
+    });
+    assert.equal((await checkEdit('H16', workspace.repositoryDirectory)).passed, true);
+    assert.equal((await checkEdit('H8', workspace.repositoryDirectory)).passed, false);
+  } finally {
+    await cleanupWorkspace(workspace);
+  }
+});

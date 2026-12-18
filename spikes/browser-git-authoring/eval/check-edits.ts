@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProject, projectFiles } from '../project.ts';
 import type { ProjectModel } from '../project.ts';
@@ -60,6 +61,12 @@ const cards: Record<string, Record<string, Expected>> = {
       scene(document, 'i-10-the-shirt-cuff-secret').title = 'I.10 - A Secret Written on a Cuff';
     },
   },
+  H16: {
+    'first three': ({ files }) => {
+      const parts = files.get(i1)!.split('sir.');
+      files.set(i1, parts.reduce((text, part, index) => text + (index === 0 ? '' : index <= 3 ? 'sir!' : 'sir.') + part, ''));
+    },
+  },
 };
 
 function differences(expected: Map<string, string>, actual: Map<string, string>): string[] {
@@ -67,12 +74,13 @@ function differences(expected: Map<string, string>, actual: Map<string, string>)
   return [...paths].filter((path) => expected.get(path) !== actual.get(path)).sort();
 }
 
-const base: ProjectModel = await loadProject(fs.promises, fixture);
-let failures = 0;
-for (const argument of process.argv.slice(2)) {
-  const [card, repository] = argument.split(/=(.*)/s) as [string, string];
+export const editCardIds = Object.keys(cards);
+
+/** Compares a workspace with each acceptable result for the card; reports the closest. */
+export async function checkEdit(card: string, repository: string): Promise<{ passed: boolean; name: string; diff: string[] }> {
   const alternatives = cards[card];
-  if (!alternatives || !repository) throw new Error(`Usage: CARD=<repository>; unknown or missing: ${argument}`);
+  if (!alternatives) throw new Error(`Unknown edit card ${card}`);
+  const base: ProjectModel = await loadProject(fs.promises, fixture);
   const actual = projectFiles(await loadProject(fs.promises, repository));
   let best: { name: string; diff: string[] } | undefined;
   for (const [name, apply] of Object.entries(alternatives)) {
@@ -81,8 +89,18 @@ for (const argument of process.argv.slice(2)) {
     const diff = differences(projectFiles(expected), actual);
     if (!best || diff.length < best.diff.length) best = { name, diff };
   }
-  const passed = best!.diff.length === 0;
-  if (!passed) failures++;
-  console.log(`${card}: ${passed ? `PASS (${best!.name})` : `FAIL; closest "${best!.name}" differs in ${best!.diff.join(', ')}`}`);
+  return { passed: best!.diff.length === 0, ...best! };
 }
-process.exitCode = failures ? 1 : 0;
+
+const invoked = process.argv[1] ? resolve(process.argv[1]).toLowerCase() : '';
+if (invoked === fileURLToPath(import.meta.url).toLowerCase()) {
+  let failures = 0;
+  for (const argument of process.argv.slice(2)) {
+    const [card, repository] = argument.split(/=(.*)/s) as [string, string];
+    if (!cards[card] || !repository) throw new Error(`Usage: CARD=<repository>; unknown or missing: ${argument}`);
+    const { passed, name, diff } = await checkEdit(card, repository);
+    if (!passed) failures++;
+    console.log(`${card}: ${passed ? `PASS (${name})` : `FAIL; closest "${name}" differs in ${diff.join(', ')}`}`);
+  }
+  process.exitCode = failures ? 1 : 0;
+}

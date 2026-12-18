@@ -1,6 +1,7 @@
 # Read-tool task cards: candidates
 
-**Status: candidates for curation; no answer keys yet.** These cards evaluate
+**Status: candidates; 32 are curated into the [regression set](regression.md),
+which has scripted answer keys.** These cards evaluate
 whether the [read tools](../api.md) give an agent what each next step needs.
 Each is phrased as a writer would ask, not in API terms. After curation, keep
 about 20 and generate verifiable answer keys from the
@@ -119,3 +120,4 @@ for their tools. Results are checked by script against the edited workspace.
 | H13 | In one edit, retitle I.9 "I.9 - Packing for the Country" and I.10 "I.10 - The Cuff Secret". | 2 | A batch with several operations | now |
 | H14 | Move I.9 to the start of Act II. | 1 | Reporting `unsupported` rather than improvising | now |
 | H15 | Retitle the last scene of Act I "I.10 - A Secret Written on a Cuff". | 1 | Finding the last item by `position` or count, then `retitle` | now |
+| H16 | In I.1, change "sir." to "sir!" in Lane's first three replies only. | 2 | Some occurrences of a repeated phrase: `lines` or more context | now |

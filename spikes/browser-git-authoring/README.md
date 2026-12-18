@@ -203,8 +203,12 @@ define this stage.
   `outline` and `read` report each collection member's 1-based `position`
   and omit empty objects. The [agent brief](eval/agent-brief.md) and
   [cards](eval/cards.md) (A11, H15) are updated.
-- **Next:** rerun the affected edit cards with fresh agents, then curate a
-  regression set.
+- **Done:** the [regression set](eval/regression.md): 20 read cards with
+  answer keys computed from the fixture and 12 edit cards (including H16,
+  which needs `lines` or more context), checked together by
+  [check-regression.ts](eval/check-regression.ts).
+- **Next:** a baseline regression run with a fresh agent, then
+  `annotate` and annotation remapping.
 
 A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
 console's writable mode (`--new-workspace`, then `--dir <repository>
@@ -213,7 +217,7 @@ runnable edit cards passed an independent [check](eval/check-edits.ts) of
 every project file.
 
 ```powershell
-node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts
+node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts spikes\browser-git-authoring\eval\regression.test.ts
 ```
 
 To evaluate the read tools as an agent would, use the [console](explore.ts)
