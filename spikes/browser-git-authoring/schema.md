@@ -281,7 +281,8 @@ Its `body` can use `{"$file": "body.md"}`, stored at
 `files/<shard>/<annotation $id>/source/text.txt`.
 These source records are inline owned data, not separate nodes.
 Removing resolved/obsolete annotations is allowed; commits retain old versions.
-This stage defines the representation; it adds no new mapping implementation.
+Mapping through edits is implemented in
+[annotations.ts](annotations.ts), adapted from the CodeMirror experiment.
 
 ## Serialization and fixture evidence
 

@@ -219,9 +219,11 @@ define this stage.
   operation (whole field, quote, span, or lines), stored with the source text
   and its `sha256:` version; validation that ranges, versions, and targets
   agree with the text; `setField` limited to an annotation's `body` and
-  `resolved`; and a `quote` preview in `read`. Next: remapping annotations
-  through `replaceText` and `setField`, then reporting annotation effects in
-  results, with annotation cards.
+  `resolved`; and a `quote` preview in `read`. Also done: remapping through
+  `replaceText`, `setField`, and `retitle` with [annotations.ts](annotations.ts)
+  (boundary insertions stay outside, interior ones join, partial
+  replacement clips and touches, full replacement detaches). Next: reporting
+  annotation effects in results, with annotation cards.
 
 A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
 console's writable mode (`--new-workspace`, then `--dir <repository>
@@ -230,7 +232,7 @@ runnable edit cards passed an independent [check](eval/check-edits.ts) of
 every project file.
 
 ```powershell
-node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts spikes\browser-git-authoring\eval\regression.test.ts
+node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts spikes\browser-git-authoring\annotations.test.ts spikes\browser-git-authoring\eval\regression.test.ts
 ```
 
 To evaluate the read tools as an agent would, use the [console](explore.ts)

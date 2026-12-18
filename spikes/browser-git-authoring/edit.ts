@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { mapAnchor } from './annotations.ts';
+import type { TextChange } from './annotations.ts';
 import {
   assertValidProject, isValidSlug, ProjectError, resolveAddress, textFilePath, textVersion, typeFields,
 } from './project.ts';
@@ -106,18 +108,33 @@ function field(base: ProjectModel, schema: Schema, address: string, accepted: re
   return target as FieldTarget;
 }
 
-/** Edits to annotated text would need annotation remapping, which arrives in the next commit. */
-function assertNotAnnotated(draft: Draft, target: FieldTarget): void {
+/**
+ * Applies changes to a text field and maps the annotations on that field
+ * through them (see annotations.ts). Every text edit goes through here.
+ */
+function changeText(draft: Draft, target: FieldTarget, changes: readonly TextChange[]): void {
+  const effective = changes.filter((change) => change.from !== change.to || change.insert !== '');
+  if (!effective.length) return;
+  const before = draft.getText(target);
+  let after = before;
+  for (const change of [...effective].sort((a, b) => b.from - a.from)) {
+    after = after.slice(0, change.from) + change.insert + after.slice(change.to);
+  }
+  draft.setText(target, after);
   const annotations = draft.document.annotations;
   if (!Array.isArray(annotations)) return;
   const field = target.fieldPath.join('/');
-  const annotated = annotations.filter((annotation: any) =>
-    annotation?.target?.$ref?.nodeId === target.owner.id && annotation.target.$ref.field === field);
-  if (annotated.length) {
-    throw new ProjectError('unsupported', 'Editing annotated text is not supported until annotation remapping exists.', {
-      address: target.address, annotations: annotated.map((annotation: any) => `annotations/${annotation.$slug}`),
-    });
+  for (const annotation of annotations as any[]) {
+    if (annotation?.target?.$ref?.nodeId !== target.owner.id || annotation.target.$ref.field !== field) continue;
+    const mapped = mapAnchor({ range: annotation.range, touched: annotation.touched }, effective, before.length);
+    annotation.range = mapped.range;
+    annotation.touched = mapped.touched;
   }
+}
+
+/** Replaces the whole text, which detaches every annotation on the field (the contract's full replacement). */
+function replaceWholeText(draft: Draft, target: FieldTarget, text: string): void {
+  changeText(draft, target, [{ from: 0, to: draft.getText(target).length, insert: text }]);
 }
 
 /** Offsets of the start of line `from` and the end of line `to` (1-based, inclusive, excluding the final newline). */
@@ -183,7 +200,6 @@ function replaceText(base: ProjectModel, schema: Schema, draft: Draft, op: Args,
   if (!Number.isSafeInteger(expectedCount) || (expectedCount as number) < 1) {
     throw invalid('expectedCount must be a positive integer.');
   }
-  assertNotAnnotated(draft, target);
   const text = draft.getText(target);
   const matches = requireMatches(text, find, lineRange(op, text, target.address), withinLines(op), target.address,
     expectedCount as number, 'Quote more surrounding text, limit the search with lines, or set expectedCount to replace every match.');
@@ -197,11 +213,10 @@ function replaceText(base: ProjectModel, schema: Schema, draft: Draft, op: Args,
   if (replacements.some(({ removed, inserted }) => removed.includes('\n') && !inserted.includes('\n'))) {
     notes.push(`Operation ${index}: the match spanned a line break that the replacement does not keep.`);
   }
-  let result = text;
-  for (const [i, { from, to }] of [...matches.entries()].reverse()) {
-    result = result.slice(0, from) + replacements[i]!.text + result.slice(to);
-  }
-  draft.setText(target, result);
+  // Only the changed middle of each match is replaced, so annotations over unchanged words stay untouched.
+  changeText(draft, target, matches.map((match, i) => ({
+    from: match.from + replacements[i]!.from, to: match.from + replacements[i]!.to, insert: replacements[i]!.inserted,
+  })));
   return target;
 }
 
@@ -218,8 +233,7 @@ function setField(base: ProjectModel, schema: Schema, draft: Draft, op: Args): F
   }
   if (target.kind === 'textField') {
     if (typeof op.value !== 'string') throw invalid('A text field\'s value must be a string.', { address: target.address });
-    assertNotAnnotated(draft, target);
-    draft.setText(target, op.value);
+    replaceWholeText(draft, target, op.value);
   } else {
     draft.setValue(target, op.value);
   }
@@ -239,8 +253,7 @@ function retitle(base: ProjectModel, schema: Schema, draft: Draft, op: Args, not
   }
   const title = string(op, 'title');
   const target = field(base, schema, address ? `${address}/title` : 'title', ['textField']);
-  assertNotAnnotated(draft, target);
-  draft.setText(target, title);
+  replaceWholeText(draft, target, title);
   notes.push(`Operation ${index}: the title changed; the node's address (slug) is unchanged.`);
   return target;
 }

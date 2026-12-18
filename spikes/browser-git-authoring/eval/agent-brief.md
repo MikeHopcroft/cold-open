@@ -121,8 +121,11 @@ read again.
 | `annotate` | `field` (text field address), `slug` (lowercase words joined by hyphens), `body`, and optionally `find`, `findEnd`, `lines` | Attaches a note at `annotations/<slug>` to the whole field, to the text matching `find` (exactly once), to the span from `find` to `findEnd`, or to whole `lines`. Resolve it with `setField` on `annotations/<slug>/resolved`. |
 
 Other operations (`insert`, `move`, `remove`, `setSlug`, `freshenSlug`) are
-not available yet and return `unsupported`. Editing text that has annotations
-also returns `unsupported` for now.
+not available yet and return `unsupported`.
+
+Annotations follow the text they cover. `replaceText` changes only the words
+that differ, so annotations on the rest stay attached; `setField` and
+`retitle` replace a whole field, which detaches its annotations.
 
 To change only some occurrences of a repeated phrase, quote enough context to
 make each one unique, or use `lines`; `dryRun` shows what would change.

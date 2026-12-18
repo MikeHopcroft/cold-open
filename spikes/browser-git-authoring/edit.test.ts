@@ -8,7 +8,7 @@ import type { TestContext } from 'node:test';
 import { memfs } from 'memfs';
 import { ProjectSession } from './api.ts';
 import type { JournalFilesystem } from './journal.ts';
-import { loadProject, ProjectError, textVersion } from './project.ts';
+import { loadProject, ProjectError } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from './workspace.ts';
 
 const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
@@ -223,27 +223,62 @@ test('dryRun reports changes and files without writing', async (t) => {
   await cleanup();
 });
 
-test('edits to annotated text, unimplemented operations, and read-only sessions are refused', async (t) => {
+test('unimplemented operations, unknown operations, and read-only sessions are refused', async (t) => {
   const { fs: filesystem, dir, open, cleanup } = await workspace(t);
-  const path = join(dir, 'project.json');
-  const project = JSON.parse(await filesystem.promises.readFile(path, 'utf8'));
-  project.annotations.push({
-    $id: randomUUID(), $slug: 'check-reply', body: 'Check.', resolved: false, range: { from: 313, to: 353 },
-    touched: false, target: { $ref: { nodeId: '25c96788-3df6-4aa7-a532-ccc5064303e8', field: 'text', path: `${scene}/text` } },
-    source: { version: textVersion(polite), text: polite, from: 0, to: polite.length },
-  });
-  const { serializeProject } = await import('./serialize.ts');
-  await filesystem.promises.writeFile(path, serializeProject(project));
   const session = await open();
-  await rejectsWith('unsupported', () => session.edit({
-    revision: session.revision, operations: [{ op: 'replaceText', field: `${scene}/text`, find: polite, replace: 'x' }],
-  }), { annotations: ['annotations/check-reply'] });
   await rejectsWith('unsupported', () => session.edit({
     revision: session.revision, operations: [{ op: 'move', node: scene, toCollection: 'script/acts/act-ii/scenes' }],
   }));
   await rejectsWith('invalid_argument', () => session.edit({ revision: session.revision, operations: [{ op: 'explode' }] }));
   const readOnly = await ProjectSession.open(filesystem.promises, dir);
   await rejectsWith('unsupported', () => readOnly.edit({ revision: readOnly.revision, operations: [] }));
+  await cleanup();
+});
+
+test('edits remap annotations: unchanged words keep them, partial changes touch them, full replacement detaches', async (t) => {
+  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const session = await open();
+  const text = `${scene}/text`;
+  const beat = `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing/text`;
+  await session.edit({
+    revision: session.revision,
+    operations: [
+      { op: 'annotate', field: text, slug: 'reply', body: 'Whole reply.', find: polite },
+      { op: 'annotate', field: text, slug: 'word', body: 'Just the word.', find: 'polite' },
+      { op: 'annotate', field: text, slug: 'question', body: 'Earlier line.', find: 'Did you hear what I was playing, Lane?' },
+      { op: 'annotate', field: beat, slug: 'beat', body: 'Beat note.' },
+    ],
+  });
+  const anchors = () => Object.fromEntries((session.outline({ address: 'annotations' }) as any).entries.map((entry: any) => {
+    const slug = entry.address.split('/').pop();
+    const { fields } = session.read({ address: entry.address }) as any;
+    return [slug, { range: fields.range, touched: fields.touched }];
+  }));
+
+  // "Lane" -> "Mr. Lane" before the reply shifts it; "polite" -> "proper" replaces all of "word" and part of "reply".
+  await session.edit({
+    revision: session.revision,
+    operations: [
+      { op: 'replaceText', field: text, find: 'playing, Lane?', replace: 'playing, Mr. Lane?' },
+      { op: 'replaceText', field: text, find: "I didn't think it polite", replace: "I didn't think it proper" },
+      { op: 'setField', field: beat, value: 'Algernon plays.' },
+    ],
+  });
+  assert.deepEqual(anchors(), {
+    reply: { range: { from: 317, to: 357 }, touched: true },
+    word: { range: null, touched: true },
+    question: { range: { from: 267, to: 309 }, touched: true },
+    beat: { range: null, touched: true },
+  });
+  const quotes = (session.read({ address: text, lines: { from: 9, to: 12 } }) as any).annotations
+    .map((annotation: any) => [annotation.address, annotation.quote]);
+  assert.deepEqual(quotes, [
+    ['annotations/reply', 'I didn’t think it proper to listen, sir.'],
+    ['annotations/word', undefined],
+    ['annotations/question', 'Did you hear what I was playing, Mr. Lane?'],
+  ], 'a detached annotation is still listed on its field, without a range or quote');
+  const reopened = await ProjectSession.open(filesystem.promises, dir);
+  assert.equal((reopened.outline({ address: 'annotations' }) as any).entries.length, 4, 'the remapped project is valid');
   await cleanup();
 });
 
@@ -311,13 +346,15 @@ test('annotate rejects bad slugs, collisions, annotations of annotations, and un
     revision: session.revision,
     operations: [{ op: 'setField', field: 'annotations/note/range', value: { from: 0, to: 1 } }],
   }), { settable: ['body', 'resolved'] });
-  await rejectsWith('unsupported', () => session.edit({
+  await session.edit({
     revision: session.revision,
     operations: [
       { op: 'annotate', field: `${scene}/title`, slug: 'title-note', body: 'Shorter?' },
       { op: 'retitle', node: scene, title: 'I.1' },
     ],
-  }), { operation: 1 });
+  });
+  assert.deepEqual((session.read({ address: 'annotations/title-note/range' }) as any).value, null,
+    'an annotation made earlier in the batch is remapped by later operations');
   await cleanup();
 });
 

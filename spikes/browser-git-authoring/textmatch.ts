@@ -154,6 +154,9 @@ export interface Replacement {
   /** The part of `replace` inserted as typed, and the matched text it replaced. */
   readonly inserted: string;
   readonly removed: string;
+  /** Where `removed` lies within the match. */
+  readonly from: number;
+  readonly to: number;
   /** True when kept original text differs from the corresponding part of `replace`. */
   readonly keptOriginal: boolean;
 }
@@ -166,7 +169,7 @@ export interface Replacement {
  * cannot be aligned with `find`.
  */
 export function preserveUnchanged(matched: string, find: string, replace: string): Replacement {
-  const verbatim = { text: replace, inserted: replace, removed: matched, keptOriginal: false };
+  const verbatim = { text: replace, inserted: replace, removed: matched, from: 0, to: matched.length, keptOriginal: false };
   const m = fold(matched);
   const f = fold(find);
   const r = fold(replace);
@@ -195,7 +198,7 @@ export function preserveUnchanged(matched: string, find: string, replace: string
   const inserted = replace.slice(typedStart, typedEnd);
   return {
     text: matched.slice(0, keptStart) + inserted + matched.slice(keptEnd),
-    inserted, removed: matched.slice(keptStart, keptEnd),
+    inserted, removed: matched.slice(keptStart, keptEnd), from: keptStart, to: keptEnd,
     keptOriginal: matched.slice(0, keptStart) !== replace.slice(0, typedStart)
       || matched.slice(keptEnd) !== replace.slice(typedEnd),
   };

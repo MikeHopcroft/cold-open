@@ -412,8 +412,8 @@ session keeps its previous state; reopening the session completes the batch.
 
 The `changes` in an edit result are the comparison of the batch's base and
 final states, in the same shape as the `changes` tool, so text edits include
-their `diff` and `words`. Editing a text field that has annotations returns
-`unsupported` until annotation remapping exists.
+their `diff` and `words`. Annotations on edited text are remapped as described
+under `annotate` below.
 
 A batch can be planned entirely from one read:
 
@@ -516,11 +516,29 @@ the one `sir.` on line 20 of six in a scene.
 
 Every operation that changes text maps the affected annotations itself, through
 that operation's own change set, using the
-[annotation contract](schema.md#annotation-contract) and the shared
-text-change model from the
-[CodeMirror exercise](../text-editing-annotations/README.md). Results report
-each annotation that was remapped, touched, or detached. Offset-based range
-edits are reserved for the browser editor, which already tracks positions.
+[annotation contract](schema.md#annotation-contract) as implemented in
+[annotations.ts](annotations.ts), adapted from the
+[CodeMirror exercise](../text-editing-annotations/README.md):
+
+- Text inserted at an annotation's start or end stays outside it; text
+  inserted strictly inside joins it and sets `touched`.
+- Replacing part of the annotated text clips the annotation to the original
+  text that survives and sets `touched`. Changes elsewhere shift it without
+  touching it.
+- Replacing all of the annotated text detaches it: `range` becomes null and
+  `touched` true, even if the new text is identical. A detached annotation
+  never reattaches by itself and is still listed on its field by `read`.
+
+`replaceText` changes only the middle of each match that differs (see above),
+so an annotation over a whole line survives a one-word change as touched,
+while an annotation over exactly that word detaches. `setField` on a text
+field and `retitle` replace the whole text and so detach every annotation on
+that field; use `replaceText` to keep annotations attached. Annotations created
+earlier in a batch are remapped by later operations in it. Each annotation's
+`source` keeps the text it was created on. Results do not yet report
+annotation effects directly; the `changes` show each annotation's new `range`
+and `touched` as field changes. Offset-based range edits are reserved for the
+browser editor, which already tracks positions.
 
 ### `commit`
 
