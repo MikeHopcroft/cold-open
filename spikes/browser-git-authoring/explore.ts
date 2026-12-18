@@ -26,6 +26,7 @@ Commands: tool [positional] [key=value ...]   or   tool {"json": "arguments"}
   edit replaceText field=<text field> find="old text" replace="new text" [expectedCount=2] [dryRun=true]
   edit setField field=<field> value="new value"
   edit retitle node=<node> title="New title"
+  edit annotate field=<text field> slug=<slug> body="Note" [find="quote" [findEnd="end quote"]] [lines=1-33]
   edit {"operations": [ ... ], "dryRun": true}     (several operations in one batch)
   status
   changes HEAD [to=<commit>] [scope=<address>]   (from HEAD or a commit ID to the working copy)
@@ -43,7 +44,7 @@ const positional: Readonly<Record<string, string>> = {
 };
 const stringArguments = new Set([
   'address', 'query', 'scope', 'cursor', 'type', 'revision', 'op', 'field', 'find', 'replace', 'node', 'title',
-  'from', 'to',
+  'from', 'to', 'slug', 'body', 'findEnd',
 ]);
 const listArguments = new Set(['types', 'fields']);
 const batchArguments = new Set(['revision', 'dryRun']);

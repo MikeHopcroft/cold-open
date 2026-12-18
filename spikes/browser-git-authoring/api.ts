@@ -691,7 +691,10 @@ export class ProjectSession {
         return {
           address, field: annotation.target.$ref.field, range, resolved: annotation.resolved,
           touched: annotation.touched, bodyPreview: preview(body),
-          ...(text !== undefined && range ? { lines: { from: lineOf(text, range.from), to: lineOf(text, range.to - 1) } } : {}),
+          ...(text !== undefined && range ? {
+            lines: { from: lineOf(text, range.from), to: lineOf(text, range.to - 1) },
+            quote: preview(text.slice(range.from, range.to)),
+          } : {}),
         };
       });
   }

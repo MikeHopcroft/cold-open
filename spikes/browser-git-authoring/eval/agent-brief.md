@@ -118,9 +118,11 @@ read again.
 | `replaceText` | `field` (text field address), `find`, `replace`, `expectedCount` (default 1), `lines` (optional `{from, to}`) | Replaces text. `find` must match exactly `expectedCount` times, using the same matching as `search` (case-sensitive). With `lines`, only matches within those lines count. Words you leave unchanged keep the text's original quotes and line breaks. |
 | `setField` | `field`, `value` | Replaces a whole field's value. |
 | `retitle` | `node`, `title` | Changes a node's title; its address stays the same. |
+| `annotate` | `field` (text field address), `slug` (lowercase words joined by hyphens), `body`, and optionally `find`, `findEnd`, `lines` | Attaches a note at `annotations/<slug>` to the whole field, to the text matching `find` (exactly once), to the span from `find` to `findEnd`, or to whole `lines`. Resolve it with `setField` on `annotations/<slug>/resolved`. |
 
-Other operations (`insert`, `move`, `remove`, `setSlug`, `freshenSlug`,
-`annotate`) are not available yet and return `unsupported`.
+Other operations (`insert`, `move`, `remove`, `setSlug`, `freshenSlug`) are
+not available yet and return `unsupported`. Editing text that has annotations
+also returns `unsupported` for now.
 
 To change only some occurrences of a repeated phrase, quote enough context to
 make each one unique, or use `lines`; `dryRun` shows what would change.

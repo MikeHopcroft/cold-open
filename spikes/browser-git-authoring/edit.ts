@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import {
-  assertValidProject, ProjectError, resolveAddress, textFilePath, typeFields,
+  assertValidProject, isValidSlug, ProjectError, resolveAddress, textFilePath, textVersion, typeFields,
 } from './project.ts';
 import type { ProjectModel, Resolved, Schema } from './project.ts';
 import { excerpt, findAll, isBlankQuery, preserveUnchanged } from './textmatch.ts';
+import type { TextMatch } from './textmatch.ts';
 
 /**
  * Applies an edit batch to a copy of a project. Every address resolves against
@@ -18,8 +20,8 @@ export interface BatchResult {
 type Args = Record<string, unknown>;
 type FieldTarget = Extract<Resolved, { kind: 'textField' | 'valueField' }>;
 
-const supported = ['replaceText', 'setField', 'retitle'];
-const planned = ['insert', 'move', 'freshenSlug', 'setSlug', 'remove', 'annotate'];
+const supported = ['replaceText', 'setField', 'retitle', 'annotate'];
+const planned = ['insert', 'move', 'freshenSlug', 'setSlug', 'remove'];
 const candidateLimit = 5;
 const curly = /[\u2018\u2019\u201C\u201D]/;
 const straight = /['"]/;
@@ -104,9 +106,9 @@ function field(base: ProjectModel, schema: Schema, address: string, accepted: re
   return target as FieldTarget;
 }
 
-/** Edits to annotated text would need annotation remapping, which arrives with annotate. */
-function assertNotAnnotated(base: ProjectModel, target: FieldTarget): void {
-  const annotations = base.document.annotations;
+/** Edits to annotated text would need annotation remapping, which arrives in the next commit. */
+function assertNotAnnotated(draft: Draft, target: FieldTarget): void {
+  const annotations = draft.document.annotations;
   if (!Array.isArray(annotations)) return;
   const field = target.fieldPath.join('/');
   const annotated = annotations.filter((annotation: any) =>
@@ -142,6 +144,35 @@ function lineRange(op: Args, text: string, address: string): { from: number; to:
   return { from: start, to: end };
 }
 
+/** Where a line range limits matching, for messages. */
+function withinLines(op: Args): string {
+  const lines = op.lines as { from?: unknown; to?: unknown } | undefined;
+  return lines ? ` within lines ${String(lines.from)}-${String(lines.to)}` : '';
+}
+
+/** Matches of `find` lying within `range`, which must number `expected`; otherwise no_match or ambiguous_match. */
+function requireMatches(
+  text: string, find: string, range: { from: number; to: number } | undefined, where: string, address: string,
+  expected: number, hint: string,
+): TextMatch[] {
+  const matches = findAll(text, find).filter((match) => !range || (match.from >= range.from && match.to <= range.to));
+  if (matches.length === 0) {
+    throw new ProjectError('no_match', `No match for ${JSON.stringify(find)} in ${address}${where}.`,
+      { address, hint: 'Read or search the field and quote its text exactly.' });
+  }
+  if (matches.length !== expected) {
+    throw new ProjectError('ambiguous_match',
+      `Expected ${String(expected)} match(es) of ${JSON.stringify(find)}${where}; found ${matches.length}.`, {
+        address, found: matches.length,
+        candidates: matches.slice(0, candidateLimit).map((match) => excerpt(text, match)),
+        truncation: { truncated: matches.length > candidateLimit, returned: Math.min(matches.length, candidateLimit),
+          total: matches.length },
+        hint,
+      });
+  }
+  return matches;
+}
+
 function replaceText(base: ProjectModel, schema: Schema, draft: Draft, op: Args, notes: string[], index: number): FieldTarget {
   allowOnly(op, ['field', 'find', 'replace', 'expectedCount', 'lines']);
   const target = field(base, schema, string(op, 'field'), ['textField']);
@@ -152,25 +183,10 @@ function replaceText(base: ProjectModel, schema: Schema, draft: Draft, op: Args,
   if (!Number.isSafeInteger(expectedCount) || (expectedCount as number) < 1) {
     throw invalid('expectedCount must be a positive integer.');
   }
-  assertNotAnnotated(base, target);
+  assertNotAnnotated(draft, target);
   const text = draft.getText(target);
-  const range = lineRange(op, text, target.address);
-  const matches = findAll(text, find).filter((match) => !range || (match.from >= range.from && match.to <= range.to));
-  const where = range ? ` within lines ${String((op.lines as Args).from)}-${String((op.lines as Args).to)}` : '';
-  if (matches.length === 0) {
-    throw new ProjectError('no_match', `No match for ${JSON.stringify(find)} in ${target.address}${where}.`,
-      { address: target.address, hint: 'Read or search the field and quote its text exactly.' });
-  }
-  if (matches.length !== expectedCount) {
-    throw new ProjectError('ambiguous_match',
-      `Expected ${String(expectedCount)} match(es) of ${JSON.stringify(find)}${where}; found ${matches.length}.`, {
-        address: target.address, found: matches.length,
-        candidates: matches.slice(0, candidateLimit).map((match) => excerpt(text, match)),
-        truncation: { truncated: matches.length > candidateLimit, returned: Math.min(matches.length, candidateLimit),
-          total: matches.length },
-        hint: 'Quote more surrounding text, limit the search with lines, or set expectedCount to replace every match.',
-      });
-  }
+  const matches = requireMatches(text, find, lineRange(op, text, target.address), withinLines(op), target.address,
+    expectedCount as number, 'Quote more surrounding text, limit the search with lines, or set expectedCount to replace every match.');
   const replacements = matches.map(({ from, to }) => preserveUnchanged(text.slice(from, to), find, replace));
   if (replacements.some(({ keptOriginal }) => keptOriginal)) {
     notes.push(`Operation ${index}: unchanged words kept the field's original form (such as quotes, spacing, or line breaks); only the changed words were inserted as typed.`);
@@ -189,13 +205,20 @@ function replaceText(base: ProjectModel, schema: Schema, draft: Draft, op: Args,
   return target;
 }
 
+/** Annotation fields that callers may set; the rest are maintained by annotate and remapping. */
+const settableAnnotationFields = ['body', 'resolved'];
+
 function setField(base: ProjectModel, schema: Schema, draft: Draft, op: Args): FieldTarget {
   allowOnly(op, ['field', 'value']);
   const target = field(base, schema, string(op, 'field'), ['textField', 'valueField']);
   if (!('value' in op)) throw invalid('setField requires value.');
+  if (target.owner.type === 'annotation' && !settableAnnotationFields.includes(target.fieldPath.join('/'))) {
+    throw invalid(`An annotation's ${target.fieldPath.join('/')} is maintained by the API.`,
+      { address: target.address, settable: settableAnnotationFields });
+  }
   if (target.kind === 'textField') {
     if (typeof op.value !== 'string') throw invalid('A text field\'s value must be a string.', { address: target.address });
-    assertNotAnnotated(base, target);
+    assertNotAnnotated(draft, target);
     draft.setText(target, op.value);
   } else {
     draft.setValue(target, op.value);
@@ -216,10 +239,80 @@ function retitle(base: ProjectModel, schema: Schema, draft: Draft, op: Args, not
   }
   const title = string(op, 'title');
   const target = field(base, schema, address ? `${address}/title` : 'title', ['textField']);
-  assertNotAnnotated(base, target);
+  assertNotAnnotated(draft, target);
   draft.setText(target, title);
   notes.push(`Operation ${index}: the title changed; the node's address (slug) is unchanged.`);
   return target;
+}
+
+const inlineTextLimit = 200;
+
+function lineOf(text: string, offset: number): number {
+  return text.slice(0, offset).split('\n').length;
+}
+
+/**
+ * Creates annotations/<slug> on a text field: the whole field, a quote (find),
+ * a span (find to findEnd), or whole lines (lines). With find, lines limits
+ * where the quotes may match. Quotes must match exactly once.
+ */
+function annotate(base: ProjectModel, schema: Schema, draft: Draft, op: Args, notes: string[], index: number): void {
+  allowOnly(op, ['field', 'slug', 'body', 'find', 'findEnd', 'lines']);
+  const target = field(base, schema, string(op, 'field'), ['textField']);
+  if (target.owner.type === 'annotation') {
+    throw new ProjectError('wrong_kind', 'Annotations cannot annotate annotations.',
+      { address: target.address, expected: ['text field outside annotations'], actual: 'annotation field' });
+  }
+  const slug = string(op, 'slug');
+  if (!isValidSlug(slug)) {
+    throw new ProjectError('invalid_slug', `Invalid slug ${JSON.stringify(slug)}: use lowercase words joined by hyphens.`,
+      { slug, pattern: '[a-z][a-z0-9]*(?:-[a-z0-9]+)*' });
+  }
+  const annotations = draft.document.annotations;
+  if (!Array.isArray(annotations)) throw new ProjectError('unsupported', 'This project has no annotations collection.');
+  if (annotations.some((annotation: any) => annotation?.$slug === slug)) {
+    throw new ProjectError('collision', `annotations/${slug} already exists.`, { address: `annotations/${slug}` });
+  }
+  const body = string(op, 'body');
+  if (!body.trim()) throw invalid('annotate requires a nonempty body.');
+  const text = draft.getText(target);
+  const lines = lineRange(op, text, target.address);
+  let range: { from: number; to: number };
+  if (op.find === undefined) {
+    if (op.findEnd !== undefined) throw invalid('findEnd requires find.');
+    range = lines ?? { from: 0, to: text.length };
+  } else {
+    const find = string(op, 'find');
+    if (isBlankQuery(find)) throw invalid('find must not be empty.');
+    const hint = 'Quote more surrounding text, or limit the search with lines.';
+    const [start] = requireMatches(text, find, lines, withinLines(op), target.address, 1, hint);
+    range = start!;
+    if (op.findEnd !== undefined) {
+      const findEnd = string(op, 'findEnd');
+      if (isBlankQuery(findEnd)) throw invalid('findEnd must not be empty.');
+      const after = { from: start!.to, to: lines?.to ?? text.length };
+      const [end] = requireMatches(text, findEnd, after, ' after find', target.address, 1, `${hint} findEnd must match once after find.`);
+      range = { from: start!.from, to: end!.to };
+    }
+  }
+  if (range.from >= range.to) throw invalid('The annotated range is empty.', { address: target.address });
+  const id = randomUUID();
+  const store = (fieldPath: string[], value: string, filename: string): unknown => {
+    if (!value.includes('\n') && value.length <= inlineTextLimit) return value;
+    draft.files.set(textFilePath(id, fieldPath, filename), value);
+    return { $file: filename };
+  };
+  annotations.push({
+    $id: id, $slug: slug,
+    target: { $ref: { nodeId: target.owner.id, field: target.fieldPath.join('/'), path: target.address } },
+    body: store(['body'], body, 'body.md'),
+    resolved: false,
+    range,
+    touched: false,
+    source: { version: textVersion(text), text: store(['source', 'text'], text, 'text.txt'), from: range.from, to: range.to },
+  });
+  const [first, last] = [lineOf(text, range.from), lineOf(text, range.to - 1)];
+  notes.push(`Operation ${index}: annotations/${slug} covers ${first === last ? `line ${first}` : `lines ${first}-${last}`} of ${target.address}.`);
 }
 
 export function applyBatch(base: ProjectModel, schema: Schema, operations: unknown): BatchResult {
@@ -237,6 +330,7 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
       if (!supported.includes(name)) throw new ProjectError('unsupported', `${name} is not implemented yet.`);
       if (name === 'replaceText') replaceText(base, schema, draft, op, notes, index);
       else if (name === 'setField') setField(base, schema, draft, op);
+      else if (name === 'annotate') annotate(base, schema, draft, op, notes, index);
       else retitle(base, schema, draft, op, notes, index);
     } catch (error) {
       if (error instanceof ProjectError) {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { serializeProject } from './serialize.ts';
 import type { WorkspaceFilesystem } from './workspace.ts';
@@ -228,6 +229,12 @@ export function isTextFilePath(path: string): boolean {
 
 // Addresses.
 
+/** True when `slug` may name a node: lowercase kebab-case, not reserved, within the length limit. */
+export function isValidSlug(slug: unknown): slug is string {
+  return typeof slug === 'string' && segmentPattern.test(slug) && !reservedPattern.test(slug)
+    && slug.length <= maxSegmentLength;
+}
+
 export function parseAddress(address: string): string[] {
   if (address === '') return [];
   const segments = address.split('/');
@@ -444,6 +451,8 @@ interface ValidationContext {
   readonly issues: ValidationIssue[];
   readonly identities: Set<string>;
   readonly referenced: Set<string>;
+  /** Every node with a valid identity, for checking references after the walk. */
+  readonly nodes: Map<string, { readonly value: Record<string, unknown>; readonly type: NodeType; readonly address: string }>;
 }
 
 function issue(context: ValidationContext, address: string, rule: string, message: string): void {
@@ -499,8 +508,7 @@ function validateField(
       const slugs = new Set<string>();
       for (const member of value) {
         const slug = isRecord(member) ? member.$slug : undefined;
-        if (typeof slug !== 'string' || !segmentPattern.test(slug) || reservedPattern.test(slug)
-          || slug.length > maxSegmentLength) {
+        if (!isValidSlug(slug)) {
           issue(context, address, 'slug', `Invalid slug ${JSON.stringify(slug)}.`);
           continue;
         }
@@ -566,16 +574,109 @@ function validateNode(context: ValidationContext, value: unknown, type: NodeType
     issue(context, address, 'duplicate-identity', `Duplicate $id ${id}.`);
   } else {
     context.identities.add(id);
+    context.nodes.set(id, { value, type, address });
     owner = { id };
   }
   validateFields(context, value, typeFields(context.schema, type), address, owner, []);
 }
 
+/** SHA-256 of the UTF-8 bytes, as an annotation source version. */
+export function textVersion(text: string): string {
+  return `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
+}
+
+function splitsSurrogate(text: string, offset: number): boolean {
+  const before = text.charCodeAt(offset - 1);
+  const after = text.charCodeAt(offset);
+  return before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF;
+}
+
+function validRange(text: string, from: number, to: number): boolean {
+  return from < to && to <= text.length && !splitsSurrogate(text, from) && !splitsSurrogate(text, to);
+}
+
+/** The text spec at a slash-separated field path, or undefined if it is not a text field. */
+function textFieldSpec(schema: Schema, type: NodeType, field: string): FieldSpec | undefined {
+  let fields: TypeFields = typeFields(schema, type);
+  const steps = field.split('/');
+  for (const [index, step] of steps.entries()) {
+    const spec = Object.hasOwn(fields, step) ? fields[step] : undefined;
+    if (!spec) return undefined;
+    if (index === steps.length - 1) return spec.kind === 'text' ? spec : undefined;
+    if (spec.kind !== 'record') return undefined;
+    fields = spec.fields;
+  }
+  return undefined;
+}
+
+/**
+ * Checks what the per-field schema cannot: each annotation's source range and
+ * version agree with its source text, and an attached annotation targets an
+ * existing text field outside annotations, with a range inside that text.
+ * Detached annotations (range null) must be touched and may name missing targets.
+ */
+function validateAnnotations(context: ValidationContext): void {
+  const annotations = context.model.document.annotations;
+  if (!Array.isArray(annotations)) return;
+  const readText = (ownerId: string, ownerAddress: string, field: string, value: unknown): string | undefined => {
+    try {
+      return textValue(context.model, ownerId, field.split('/'), value, child(ownerAddress, field)).text;
+    } catch {
+      return undefined; // A missing file is already reported by the field walk.
+    }
+  };
+  for (const annotation of annotations) {
+    if (!isRecord(annotation) || typeof annotation.$id !== 'string' || !context.nodes.has(annotation.$id)) continue;
+    const { address, type } = context.nodes.get(annotation.$id)!;
+    const fields = typeFields(context.schema, type);
+    const source = annotation.source;
+    if (fields.source?.kind === 'record' && isRecord(source)) {
+      const sourceText = readText(annotation.$id, address, 'source/text', source.text);
+      if (sourceText !== undefined) {
+        if (source.version !== textVersion(sourceText)) {
+          issue(context, `${address}/source/version`, 'annotation-version', 'source.version must be the sha256 of source.text.');
+        }
+        if (typeof source.from !== 'number' || typeof source.to !== 'number'
+          || !validRange(sourceText, source.from, source.to)) {
+          issue(context, `${address}/source`, 'annotation-range', 'source.from and source.to must be a nonempty range in source.text.');
+        }
+      }
+    }
+    const range = annotation.range;
+    if (range === null) {
+      if (annotation.touched !== true) issue(context, `${address}/touched`, 'annotation-detached', 'A detached annotation must be touched.');
+      continue;
+    }
+    const reference = isRecord(annotation.target) && isRecord(annotation.target.$ref) ? annotation.target.$ref : undefined;
+    if (!reference || typeof reference.nodeId !== 'string' || typeof reference.field !== 'string') continue;
+    const target = context.nodes.get(reference.nodeId);
+    // Annotations do not annotate annotations.
+    const spec = target && target.type !== type ? textFieldSpec(context.schema, target.type, reference.field) : undefined;
+    if (!target || !spec) {
+      issue(context, `${address}/target`, 'annotation-target',
+        'An attached annotation must target an existing text field outside annotations.');
+      continue;
+    }
+    let value: unknown = target.value;
+    for (const step of reference.field.split('/')) value = isRecord(value) ? value[step] : undefined;
+    const targetText = value === undefined ? undefined : readText(reference.nodeId, target.address, reference.field, value);
+    if (targetText === undefined) {
+      issue(context, `${address}/target`, 'annotation-target', 'The annotated text field is missing.');
+    } else if (!isRecord(range) || typeof range.from !== 'number' || typeof range.to !== 'number'
+      || !validRange(targetText, range.from, range.to)) {
+      issue(context, `${address}/range`, 'annotation-range', 'range must be a nonempty range inside the annotated text.');
+    }
+  }
+}
+
 /** Returns every schema issue in the model; an empty list means it is valid. */
 export function validateProject(model: ProjectModel, schema: Schema = defaultSchema): ValidationIssue[] {
   assertValidSchema(schema);
-  const context: ValidationContext = { model, schema, issues: [], identities: new Set(), referenced: new Set() };
+  const context: ValidationContext = {
+    model, schema, issues: [], identities: new Set(), referenced: new Set(), nodes: new Map(),
+  };
   validateNode(context, model.document, schema.root, '', false);
+  validateAnnotations(context);
   for (const path of model.files.keys()) {
     if (!context.referenced.has(path)) issue(context, '', 'orphan-file', `Unreferenced text file ${path}`);
   }

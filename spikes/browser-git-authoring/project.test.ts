@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { memfs } from 'memfs';
 import {
-  loadProject, parseAddress, projectFiles, ProjectError, resolveAddress, textFilePath, isTextFilePath, validateProject,
+  loadProject, parseAddress, projectFiles, ProjectError, resolveAddress, textFilePath, isTextFilePath, textVersion, validateProject,
 } from './project.ts';
 import type { ProjectModel } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from './workspace.ts';
@@ -38,7 +38,7 @@ function annotation(path: string): Record<string, unknown> {
   return {
     $id: randomUUID(), $slug: 'note', body: 'Note.', resolved: false, range: null, touched: true,
     target: { $ref: { nodeId: sceneId, field: 'text', path } },
-    source: { version: `sha256:${'0'.repeat(64)}`, text: 'x', from: 0, to: 1 },
+    source: { version: textVersion('x'), text: 'x', from: 0, to: 1 },
   };
 }
 
@@ -157,6 +157,40 @@ test('validation accepts an annotation on scene text but not on another annotati
   model.document.annotations[0].target.$ref.path = 'annotations/other/body';
   assert.deepEqual(validateProject(model).map((issue) => [issue.rule, issue.address]),
     [['type', 'annotations/note/target']]);
+});
+
+test('validation checks annotation ranges, versions, and targets against the text', async () => {
+  const base = await loadProject(fs.promises, fixture);
+  const attached = (model: ReturnType<typeof clone>) => {
+    const note = annotation(`${scene}/text`) as any;
+    Object.assign(note, { range: { from: 313, to: 353 }, touched: false });
+    model.document.annotations.push(note);
+    return note;
+  };
+  const valid = clone(base);
+  attached(valid);
+  assert.deepEqual(validateProject(valid), []);
+  const cases: [string, (note: any, model: ReturnType<typeof clone>) => void, string][] = [
+    ['annotation-version', (note) => { note.source.version = textVersion('y'); }, 'annotations/note/source/version'],
+    ['annotation-range', (note) => { note.source.to = 2; }, 'annotations/note/source'],
+    ['annotation-range', (note) => { note.range = { from: 2000, to: 9999 }; }, 'annotations/note/range'],
+    ['annotation-target', (note) => { note.target.$ref.nodeId = randomUUID(); }, 'annotations/note/target'],
+    ['annotation-target', (note) => { note.target.$ref.field = 'beats'; }, 'annotations/note/target'],
+    ['annotation-target', (note, model) => {
+      const other = annotation(`${scene}/text`) as any;
+      other.$slug = 'other';
+      model.document.annotations.push(other);
+      note.target.$ref.nodeId = other.$id;
+      note.target.$ref.field = 'body';
+    }, 'annotations/note/target'],
+    ['annotation-detached', (note) => { note.range = null; }, 'annotations/note/touched'],
+  ];
+  for (const [rule, mutate, address] of cases) {
+    const model = clone(base);
+    mutate(attached(model), model);
+    const issues = validateProject(model);
+    assert(issues.some((issue) => issue.rule === rule && issue.address === address), `${rule}: ${JSON.stringify(issues)}`);
+  }
 });
 
 test('validation reports each broken rule with the offending address', async () => {

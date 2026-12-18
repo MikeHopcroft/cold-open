@@ -4,7 +4,7 @@
 [stage 3 of the plan](plan.md#3-implement-a-small-exploration-and-editing-api).
 The read tools (`outline`, `read`, `search`, `more`, `describe`) are
 implemented in [api.ts](api.ts). `edit` is implemented in [edit.ts](edit.ts)
-for `replaceText`, `setField`, and `retitle`, writing through the
+for `replaceText`, `setField`, `retitle`, and `annotate`, writing through the
 [journal](journal.ts); the other operations return `unsupported`. The change
 tools (`changes`, `status`, `history`, `commit`) are implemented with
 [changes.ts](changes.ts) and [history.ts](history.ts).
@@ -249,7 +249,8 @@ The response depends on the address kind:
   `annotations` are omitted.
 - **Text field:** `storage` (`inline` or `file`), `format` (`txt`, `md`, or
   null for inline), `lineCount`, 1-based numbered `lines`, `truncation`, and
-  any annotations on that field with their line spans. `lines` selects a range;
+  any annotations on that field with their line spans and a `quote` preview of
+  the annotated text. `lines` selects a range;
   without it, the first 100 lines are returned. Line numbers are always
   included.
 - **Value field:** `{value}`.
@@ -475,9 +476,22 @@ fields is rejected with `wrong_kind`. Its target is one of:
   line `to`, excluding its newline. The revision guarantees the numbers still
   refer to the text the caller read.
 
-The result reports the resolved `range` and line span. Annotations are
-resolved with `setField` on `annotations/<slug>/resolved` and removed with
-`remove`.
+With `find`, `lines` instead limits where the quotes may match, as in
+`replaceText`. The annotated range must be nonempty, and the slug must be
+unique among annotations (`collision`) and valid (`invalid_slug`).
+
+The new annotation records the target's `$id`, field path, and address; its
+`range`; and its `source`: the whole field text when annotated, its
+`sha256:` version, and the range within it. A body or source text that is
+multiline or longer than 200 characters is stored by identity, as
+`files/<shard>/<annotation $id>/body.md` or `.../source/text.txt`. The
+result's notes give the line span, for example
+`annotations/lane-reply covers line 12 of .../text`, and `read` on the text
+field lists the annotation with its `lines` and a `quote` preview.
+Annotations are resolved with `setField` on `annotations/<slug>/resolved` and
+removed with `remove`. `setField` may change only an annotation's `body` and
+`resolved`; `target`, `range`, `touched`, and `source` are maintained by the
+API.
 
 `replaceText`, `find`, and `findEnd` use [text matching](#text-matching), so a
 quote typed with straight quotes or across a line break still matches.
