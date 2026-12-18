@@ -21,6 +21,11 @@ followed by `/` and the field name, for example `.../characters/lane/description
 When searching for short tokens such as scene numbers (`I.1`) or names, use
 `wholeWord=true` so that `I.1` does not also match `I.10` or `II.1`.
 
+Prefer `search`, then `read` only the lines you need, over reading whole
+texts. Numbers in titles (`I.1`) are part of the text; `position` in
+`outline` and `read` is a node's place in its collection, so "the third scene
+of Act II" is the scene with `position` 3.
+
 Results that can be partial include `truncation`. `truncated` is true exactly
 when more follows; pass `truncation.next` to `more` to continue, or narrow the
 request. `total` is always the full count.
@@ -44,8 +49,9 @@ Lists a node's or collection's descendants in narrative order.
 | `limit` | integer, default 50, max 200 | Entries per page. |
 | `ids` | boolean, default false | Include each entry's stable `$id`. |
 
-Each entry has `address`, `type`, `depth`, `title` or short `fields` or a
-`preview`, `childCount` per collection, and `textChars` per text field.
+Each entry has `address`, `type`, `depth`, `position` (1-based, for members of
+a collection), `title` or short `fields` or a `preview`, `childCount` per
+collection, and `textChars` per text field.
 
 ### read
 
@@ -107,18 +113,22 @@ read again.
 
 | Operation | Arguments | Effect |
 | --- | --- | --- |
-| `replaceText` | `field` (text field address), `find`, `replace`, `expectedCount` (default 1) | Replaces text. `find` must match exactly `expectedCount` times, using the same matching as `search` (case-sensitive). |
+| `replaceText` | `field` (text field address), `find`, `replace`, `expectedCount` (default 1), `lines` (optional `{from, to}`) | Replaces text. `find` must match exactly `expectedCount` times, using the same matching as `search` (case-sensitive). With `lines`, only matches within those lines count. Words you leave unchanged keep the text's original quotes and line breaks. |
 | `setField` | `field`, `value` | Replaces a whole field's value. |
 | `retitle` | `node`, `title` | Changes a node's title; its address stays the same. |
 
 Other operations (`insert`, `move`, `remove`, `setSlug`, `freshenSlug`,
 `annotate`) are not available yet and return `unsupported`.
 
-The result has `changes` (what changed, by address), `notes` (for example,
-when your replacement's quote style differs from the text it replaced), and
-`files`. Failures make no changes: `no_match` means `find` was not found;
-`ambiguous_match` lists `candidates` with context so you can quote more
-precisely.
+To change only some occurrences of a repeated phrase, quote enough context to
+make each one unique, or use `lines`; `dryRun` shows what would change.
+
+The result has `changes` (what changed, by address, with a `diff` and changed
+`words` for text), `notes` (for example, when original text was kept), and
+`files`. The diff shows exactly what changed, so there is no need to read the
+text again to check an edit. Failures make no changes: `no_match` means `find`
+was not found; `ambiguous_match` lists `candidates` with context so you can
+quote more precisely.
 
 ## Console
 

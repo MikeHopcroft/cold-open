@@ -148,6 +148,59 @@ export function isBlankQuery(query: string): boolean {
   return fold(query).text.length === 0;
 }
 
+export interface Replacement {
+  /** The text to insert in place of the match. */
+  readonly text: string;
+  /** The part of `replace` inserted as typed, and the matched text it replaced. */
+  readonly inserted: string;
+  readonly removed: string;
+  /** True when kept original text differs from the corresponding part of `replace`. */
+  readonly keptOriginal: boolean;
+}
+
+/**
+ * Builds the replacement for one match of `find`, keeping the matched text's
+ * original form (typography, whitespace, line breaks) for the whole words at
+ * the start and end that `find` and `replace` share, and inserting only the
+ * changed middle as typed. Falls back to `replace` verbatim when the match
+ * cannot be aligned with `find`.
+ */
+export function preserveUnchanged(matched: string, find: string, replace: string): Replacement {
+  const verbatim = { text: replace, inserted: replace, removed: matched, keptOriginal: false };
+  const m = fold(matched);
+  const f = fold(find);
+  const r = fold(replace);
+  if (m.text !== f.text) return verbatim;
+  const word = (text: string, index: number) => index >= 0 && index < text.length && wordCharacter.test(text[index]!);
+  // Unchanged means the caller typed the same thing in find and replace, not merely something equivalent.
+  const same = (i: number, j: number) => f.text[i] === r.text[j]
+    && find.slice(f.starts[i], f.ends[i]) === replace.slice(r.starts[j], r.ends[j]);
+  const limit = Math.min(f.text.length, r.text.length);
+  let prefix = 0;
+  while (prefix < limit && same(prefix, prefix)) prefix++;
+  // Shrink to a word boundary and to the end of a source span on every side.
+  while (prefix > 0 && ((word(f.text, prefix - 1) && (word(f.text, prefix) || word(r.text, prefix)))
+    || !m.last[prefix - 1] || !f.last[prefix - 1] || !r.last[prefix - 1])) prefix--;
+  let suffix = 0;
+  while (suffix < limit - prefix && same(f.text.length - 1 - suffix, r.text.length - 1 - suffix)) suffix++;
+  const fStart = () => f.text.length - suffix;
+  const rStart = () => r.text.length - suffix;
+  while (suffix > 0 && ((word(f.text, fStart()) && (word(f.text, fStart() - 1) || word(r.text, rStart() - 1)))
+    || !m.first[fStart()] || !f.first[fStart()] || !r.first[rStart()])) suffix--;
+  if (prefix === 0 && suffix === 0) return verbatim;
+  const keptStart = prefix ? m.ends[prefix - 1]! : 0;
+  const keptEnd = suffix ? m.starts[fStart()]! : matched.length;
+  const typedStart = prefix ? r.ends[prefix - 1]! : 0;
+  const typedEnd = suffix ? r.starts[rStart()]! : replace.length;
+  const inserted = replace.slice(typedStart, typedEnd);
+  return {
+    text: matched.slice(0, keptStart) + inserted + matched.slice(keptEnd),
+    inserted, removed: matched.slice(keptStart, keptEnd),
+    keptOriginal: matched.slice(0, keptStart) !== replace.slice(0, typedStart)
+      || matched.slice(keptEnd) !== replace.slice(typedEnd),
+  };
+}
+
 /** 1-based line number containing `offset`. */
 export function lineOf(text: string, offset: number): number {
   let line = 1;

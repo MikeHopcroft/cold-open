@@ -20,11 +20,11 @@ test('outline pages through Act I and continues with more', async () => {
   const first: any = session.outline({ address: 'script/acts/act-i', depth: 1, limit: 3 });
   assert.equal(first.revision, session.revision);
   assert.deepEqual(first.node, {
-    address: 'script/acts/act-i', type: 'act', $id: '085472e8-67ed-4536-ac3b-0ceccb3a68f0', depth: 0,
+    address: 'script/acts/act-i', type: 'act', $id: '085472e8-67ed-4536-ac3b-0ceccb3a68f0', depth: 0, position: 1,
     title: 'Act I', childCount: { scenes: 10 }, textChars: { title: 5 },
   });
   assert.deepEqual(first.entries[0], {
-    address: scene, type: 'scene', depth: 1,
+    address: scene, type: 'scene', depth: 1, position: 1,
     title: 'I.1 - Cucumber Sandwiches and Marriage', childCount: { beats: 4 },
     textChars: { title: 38, text: 2131 },
   });
@@ -35,10 +35,13 @@ test('outline pages through Act I and continues with more', async () => {
   ]);
   assert.deepEqual({ ...first.truncation, next: undefined },
     { truncated: true, reason: 'limit', returned: 3, total: 10, next: undefined });
-  const rest: any = session.more({ cursor: first.truncation.next, limit: 7 });
+  const rest: any = await session.more({ cursor: first.truncation.next, limit: 7 });
   assert.equal(rest.entries.length, 7);
   assert.equal(rest.entries[6].address, 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret');
+  assert.equal(rest.entries[6].position, 10);
   assert.equal(rest.truncation.next, undefined);
+  const beat: any = session.outline({ address: `${scene}/beats`, limit: 1 });
+  assert.equal(beat.entries[0].childCount, undefined, 'empty objects are omitted');
 });
 
 test('outline shows short texts whole, honors depth, and rejects fields', async () => {
@@ -68,7 +71,9 @@ test('read summarizes a node and returns numbered text lines with continuation',
   });
   assert.match(summary.fields.text.preview, /^Morning-room in Algernon’s flat/);
   assert.deepEqual(summary.children.beats, { address: `${scene}/beats`, kind: 'collection', type: 'beat', count: 4 });
-  assert.deepEqual(summary.annotations, []);
+  assert.equal(summary.position, 1);
+  assert.equal(summary.annotations, undefined, 'empty annotations are omitted');
+  assert.equal((session.read({ address: 'script/acts/act-ii/scenes' }) as any).entries[2].position, 3);
 
   const part: any = session.read({ address: `${scene}/text`, lines: { from: 8, to: 12 } });
   assert.deepEqual(part.lines, [

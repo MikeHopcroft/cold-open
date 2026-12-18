@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { characterClasses, findAll, ignored, isBlankQuery, literal } from './textmatch.ts';
+import { characterClasses, findAll, ignored, isBlankQuery, literal, preserveUnchanged } from './textmatch.ts';
 
 const fixture = fileURLToPath(new URL('./fixture', import.meta.url));
 
@@ -61,6 +61,17 @@ test('case-insensitive and whole-word options', () => {
   assert.deepEqual(findAll('a (quoted) word', '(quoted)', { wholeWord: true }).map(({ from }) => from), [2],
     'boundaries apply only at query ends that are word characters');
   assert.deepEqual(findAll('ÉCOLE école', 'école', { caseSensitive: false }).length, 2);
+});
+
+test('replacements keep the original form of shared whole words and insert only the change', () => {
+  const kept = (matched: string, find: string, replace: string) => preserveUnchanged(matched, find, replace).text;
+  assert.equal(kept('Oh! . . . by the\nway', 'Oh!... by the way', 'Oh!... by the road'), 'Oh! . . . by the\nroad');
+  assert.equal(kept('Yes, sir.', 'Yes, sir.', 'Yes, sir!'), 'Yes, sir!');
+  assert.equal(kept('it polite to', 'it polite to', 'it proper to'), 'it proper to', 'shared letters inside a word are not kept');
+  assert.equal(kept('don’t know', "don't know", "don't really know"), 'don’t really know');
+  assert.equal(kept('don’t know', "don't know", 'do not know'), 'do not know');
+  assert.equal(kept('a--b', 'a--b', 'a—b'), 'a—b', 'a deliberate typography change is applied');
+  assert.equal(kept('anything', 'other', 'x'), 'x', 'falls back to the replacement when the match does not align');
 });
 
 test('every non-ASCII character in the fixture is in the equivalence table or deliberately literal', () => {

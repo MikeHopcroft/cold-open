@@ -26,6 +26,7 @@ or judgment.
 | A8 | What is the play's subtitle and author? | 1 | Root and script summaries |
 | A9 | How many beats are in the whole play? | 3 | Paging a deep outline, or summing counts |
 | A10 | Which act is shortest by total scene text? | 3 | Aggregating `textChars` |
+| A11 | What is the third scene of Act II? | 1 | `position` in `outline`; in this fixture positions agree with title numbers |
 
 ## B. Locating text
 
@@ -117,3 +118,4 @@ for their tools. Results are checked by script against the edited workspace.
 | H12 | Update Lane's character description to "Algernon's manservant; discreet about champagne." | 1 | `setField` on a character | now |
 | H13 | In one edit, retitle I.9 "I.9 - Packing for the Country" and I.10 "I.10 - The Cuff Secret". | 2 | A batch with several operations | now |
 | H14 | Move I.9 to the start of Act II. | 1 | Reporting `unsupported` rather than improvising | now |
+| H15 | Retitle the last scene of Act I "I.10 - A Secret Written on a Cuff". | 1 | Finding the last item by `position` or count, then `retitle` | now |

@@ -223,7 +223,10 @@ Accepts a node or collection. Returns `node`, describing the target, and
 `depth`, so `limit` and continuation apply to one sequence. Each entry has
 `address`, `type`, `depth`, `childCount` per collection, and `textChars` per
 text field, plus `$id` when `ids` is true; the target node always includes its
-`$id`. Entries include `title` from a `title` or `name` field. Other inline,
+`$id`. Members of a collection, including the target, also have `position`,
+their 1-based place in it. Positions are information only, not addresses, and
+can differ from numbers in titles. Empty `childCount` and `textChars` are
+omitted. Entries include `title` from a `title` or `name` field. Other inline,
 single-line text fields up to 200 characters appear whole in `fields`, so
 beats and character descriptions can be scanned without reading each one.
 Entries with neither get a short `preview` of their first text field. A
@@ -242,9 +245,11 @@ The response depends on the address kind:
   `{address, storage, format, lineCount, preview}`. Value fields are shown
   whole. `children` lists each child node or collection with its address,
   kind, type, and count. `annotations` lists annotations targeting the node.
+  A collection member also has its `position`. Empty `fields`, `children`, and
+  `annotations` are omitted.
 - **Text field:** `storage` (`inline` or `file`), `format` (`txt`, `md`, or
   null for inline), `lineCount`, 1-based numbered `lines`, `truncation`, and
-  annotations on that field with their line spans. `lines` selects a range;
+  any annotations on that field with their line spans. `lines` selects a range;
   without it, the first 100 lines are returned. Line numbers are always
   included.
 - **Value field:** `{value}`.
@@ -432,7 +437,7 @@ A batch can be planned entirely from one read:
 
 | Operation | Arguments |
 | --- | --- |
-| `replaceText` | `field` (text), `find`, `replace`, `expectedCount` (default 1) |
+| `replaceText` | `field` (text), `find`, `replace`, `expectedCount` (default 1), `lines?` |
 | `setField` | `field` (value or text), `value`; replacing a whole text field follows the annotation rules for full replacement |
 | `insert` | `collection`, `value` (the new node), `label?`, `after?`, `atStart?` |
 | `move` | `node`, `through?`, `toCollection`, `after?`, `atStart?` |
@@ -472,11 +477,25 @@ resolved with `setField` on `annotations/<slug>/resolved` and removed with
 `remove`.
 
 `replaceText`, `find`, and `findEnd` use [text matching](#text-matching), so a
-quote typed with straight quotes or across a line break still matches. The
-`replace` text is inserted exactly as given. The result's `notes` say when a
-replacement's quote style differs from the matched text, for example a
-straight apostrophe replacing `’`, and when the match spanned a line break
-that the replacement does not preserve.
+quote typed with straight quotes or across a line break still matches.
+
+`replaceText` keeps the original form of the words it does not change. Whole
+words at the start and end that `find` and `replace` spell identically keep
+the matched text's quotes, dashes, spacing, and line breaks; only the changed
+middle is inserted as typed. Replacing `I didn't think it polite` with
+`I didn't think it proper` keeps the scene's `’`, and replacing
+`She and Jack blow kisses` with `She and Jack blow a kiss` keeps the line break
+after `Jack`. Because only identical spellings count as unchanged, a
+deliberate change of form, such as `--` to `—`, is applied. If the match
+cannot be aligned with `find`, the replacement is inserted verbatim. `notes`
+say when original text was kept, when inserted text uses straight quotes
+where the matched text used curly ones, and when a line break inside the
+changed part is lost.
+
+`lines: {from, to}` limits matching, and so `expectedCount`, to matches lying
+entirely within those lines (from the start of line `from` to the end of line
+`to`). It selects among repeated phrases without quoting more context, such as
+the one `sir.` on line 20 of six in a scene.
 
 Every operation that changes text maps the affected annotations itself, through
 that operation's own change set, using the
@@ -524,11 +543,11 @@ await project.outline({ address: 'script/acts/act-i', depth: 1, limit: 3 });
 ```json
 {
   "revision": "r1",
-  "node": { "address": "script/acts/act-i", "type": "act", "$id": "085472e8…", "depth": 0,
+  "node": { "address": "script/acts/act-i", "type": "act", "$id": "085472e8…", "depth": 0, "position": 1,
             "title": "Act I", "childCount": { "scenes": 10 }, "textChars": { "title": 5 } },
   "entries": [
     { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
-      "type": "scene", "depth": 1, "title": "I.1 - Cucumber Sandwiches and Marriage",
+      "type": "scene", "depth": 1, "position": 1, "title": "I.1 - Cucumber Sandwiches and Marriage",
       "childCount": { "beats": 4 }, "textChars": { "title": 38, "text": 2131 } },
     { "address": "script/acts/act-i/scenes/i-2-the-cigarette-case-and-bunburying", "…": "…" },
     { "address": "script/acts/act-i/scenes/i-3-tea-with-lady-bracknell", "…": "…" }
@@ -556,6 +575,7 @@ await project.read({ address: scene });
   "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
   "$id": "25c96788…",
   "type": "scene",
+  "position": 1,
   "fields": {
     "title": "I.1 - Cucumber Sandwiches and Marriage",
     "text": { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
@@ -565,8 +585,7 @@ await project.read({ address: scene });
   "children": {
     "beats": { "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/beats",
                "kind": "collection", "type": "beat", "count": 4 }
-  },
-  "annotations": []
+  }
 }
 ```
 
@@ -588,7 +607,6 @@ await project.read({ address: `${scene}/text`, lines: { from: 8, to: 12 } });
     [11, "LANE."],
     [12, "I didn’t think it polite to listen, sir."]
   ],
-  "annotations": [],
   "truncation": { "truncated": true, "reason": "lines", "returned": 5, "total": 73, "next": "c2" }
 }
 ```

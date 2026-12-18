@@ -251,7 +251,7 @@ export type TextStorage =
 
 export type Resolved =
   | { readonly kind: 'node'; readonly address: string; readonly type: NodeType; readonly id: string;
-      readonly value: Record<string, unknown> }
+      readonly value: Record<string, unknown>; readonly position?: number }
   | { readonly kind: 'collection'; readonly address: string; readonly type: NodeType; readonly owner: Owner;
       readonly items: readonly Record<string, unknown>[] }
   | { readonly kind: 'textField'; readonly address: string; readonly owner: Owner;
@@ -292,7 +292,9 @@ export function textValue(
 
 export type WalkItem =
   | { readonly kind: 'node'; readonly address: string; readonly type: NodeType; readonly id: string;
-      readonly value: Record<string, unknown>; readonly depth: number }
+      readonly value: Record<string, unknown>; readonly depth: number;
+      /** 1-based position within its collection; absent for nodes outside collections. */
+      readonly position?: number }
   | { readonly kind: 'textField'; readonly address: string; readonly owner: Owner;
       readonly fieldPath: readonly string[]; readonly text: string; readonly location: TextStorage;
       readonly depth: number };
@@ -318,8 +320,8 @@ function* walkFields(
         yield* walkNode(model, schema, value as Record<string, unknown>, spec.type, fieldAddress, depth + 1);
         break;
       case 'collection':
-        for (const member of value as Record<string, unknown>[]) {
-          yield* walkNode(model, schema, member, spec.type, child(fieldAddress, String(member.$slug)), depth + 1);
+        for (const [index, member] of (value as Record<string, unknown>[]).entries()) {
+          yield* walkNode(model, schema, member, spec.type, child(fieldAddress, String(member.$slug)), depth + 1, index + 1);
         }
         break;
     }
@@ -328,9 +330,10 @@ function* walkFields(
 
 function* walkNode(
   model: ProjectModel, schema: Schema, value: Record<string, unknown>, type: NodeType, address: string, depth: number,
+  position?: number,
 ): Generator<WalkItem> {
   const id = String(value.$id);
-  yield { kind: 'node', address, type, id, value, depth };
+  yield { kind: 'node', address, type, id, value, depth, ...(position !== undefined ? { position } : {}) };
   yield* walkFields(model, schema, value, typeFields(schema, type), { id, type, address }, address, [], depth);
 }
 
@@ -341,11 +344,11 @@ function* walkNode(
 export function* walkProject(model: ProjectModel, start: Resolved, schema: Schema = defaultSchema): Generator<WalkItem> {
   switch (start.kind) {
     case 'node':
-      yield* walkNode(model, schema, start.value, start.type, start.address, 0);
+      yield* walkNode(model, schema, start.value, start.type, start.address, 0, start.position);
       break;
     case 'collection':
-      for (const member of start.items) {
-        yield* walkNode(model, schema, member, start.type, child(start.address, String(member.$slug)), 1);
+      for (const [index, member] of start.items.entries()) {
+        yield* walkNode(model, schema, member, start.type, child(start.address, String(member.$slug)), 1, index + 1);
       }
       break;
     case 'textField':
@@ -363,6 +366,7 @@ export function resolveAddress(model: ProjectModel, address: string, schema: Sch
   let container: Record<string, unknown> = node.value;
   let fieldPath: string[] = [];
   let current = '';
+  let position: number | undefined;
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i]!;
     const spec = Object.hasOwn(fields, segment) ? fields[segment] : undefined;
@@ -388,28 +392,34 @@ export function resolveAddress(model: ProjectModel, address: string, schema: Sch
       continue;
     }
     let next: Record<string, unknown>;
+    let memberPosition: number | undefined;
     if (spec.kind === 'collection') {
       const items = value as Record<string, unknown>[];
       if (last) return { kind: 'collection', address, type: spec.type, owner, items };
       const slug = segments[++i]!;
       const collection = current;
       current = child(current, slug);
-      const member = items.find((item) => item.$slug === slug);
-      if (!member) {
+      const index = items.findIndex((item) => item.$slug === slug);
+      if (index === -1) {
         throw notFound(address, `No ${spec.type} at ${current}`,
           { parent: collection, suggestions: suggest(slug, items.map((item) => String(item.$slug))) });
       }
-      next = member;
+      next = items[index]!;
+      memberPosition = index + 1;
     } else {
       next = value as Record<string, unknown>;
     }
+    position = memberPosition;
     node = { value: next, type: spec.type, address: current };
     owner = { id: String(next.$id), type: spec.type, address: current };
     fields = typeFields(schema, spec.type);
     container = next;
     fieldPath = [];
   }
-  return { kind: 'node', address, type: node.type, id: owner.id, value: node.value };
+  return {
+    kind: 'node', address, type: node.type, id: owner.id, value: node.value,
+    ...(position !== undefined ? { position } : {}),
+  };
 }
 
 // Whole-project validation.

@@ -197,9 +197,14 @@ define this stage.
   log. `changes`, `status`, `commit`, and `history` (optionally for one node or
   field, followed by `$id`) are session tools, and edit results now include
   diffs. Committing advances the revision because `HEAD` moved.
-- **Next:** keep the original form of unchanged words in replacements,
-  `lines` on `replaceText`, `position` in `outline` and `read`, then rerun the
-  affected edit cards.
+- **Done:** replacements keep the original form (quotes, spacing, line
+  breaks) of whole words that `find` and `replace` spell identically, inserting
+  only the changed middle; `replaceText` accepts `lines` to limit matching;
+  `outline` and `read` report each collection member's 1-based `position`
+  and omit empty objects. The [agent brief](eval/agent-brief.md) and
+  [cards](eval/cards.md) (A11, H15) are updated.
+- **Next:** rerun the affected edit cards with fresh agents, then curate a
+  regression set.
 
 A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
 console's writable mode (`--new-workspace`, then `--dir <repository>

@@ -144,6 +144,11 @@ function child(address: string, segment: string): string {
   return address ? `${address}/${segment}` : segment;
 }
 
+/** The given objects, leaving out any that are empty. */
+function nonEmpty(objects: Record<string, Args>): Args {
+  return Object.fromEntries(Object.entries(objects).filter(([, value]) => Object.keys(value).length > 0));
+}
+
 function describeField(name: string, spec: FieldSpec): Args {
   switch (spec.kind) {
     case 'text': return { name, kind: 'text', ...(spec.optional ? { optional: true } : {}) };
@@ -394,13 +399,13 @@ export class ProjectSession {
       });
     }
     const node = start.kind === 'node'
-      ? this.#entry(start.value, start.type, start.address, 0, true)
+      ? this.#entry(start.value, start.type, start.address, 0, true, start.position)
       : { address, kind: 'collection', type: start.type, count: start.items.length };
     const nodes = [...walkProject(this.#model, start, this.#schema)]
       .filter((item): item is Extract<WalkItem, { kind: 'node' }> =>
         item.kind === 'node' && item.depth >= 1 && item.depth <= depth);
     const page = nodes.slice(offset, offset + limit)
-      .map((item) => this.#entry(item.value, item.type, item.address, item.depth, ids));
+      .map((item) => this.#entry(item.value, item.type, item.address, item.depth, ids, item.position));
     return {
       revision: this.revision, node, entries: page,
       truncation: this.#page('outline', { ...args, depth, limit }, offset, page.length, nodes.length, 'limit'),
@@ -430,9 +435,11 @@ export class ProjectSession {
         const fields: Args = {};
         const children: Args = {};
         this.#summarize(target.value, typeFields(this.#schema, target.type), target.id, address, [], fields, children);
+        const annotations = this.#annotations(target.id);
         return {
-          revision: this.revision, address, $id: target.id, type: target.type, fields, children,
-          annotations: this.#annotations(target.id),
+          revision: this.revision, address, $id: target.id, type: target.type,
+          ...(target.position !== undefined ? { position: target.position } : {}),
+          ...nonEmpty({ fields, children }), ...(annotations.length ? { annotations } : {}),
         };
       }
       case 'textField': {
@@ -456,9 +463,10 @@ export class ProjectSession {
             next: this.#cursor('read', { address, lines: { from: to + 1, to: to + size } }, 0),
           }
           : { truncated: false, returned: selected.length, total: all.length };
+        const annotations = this.#annotations(target.owner.id, target.fieldPath.join('/'), target.text);
         return {
           revision: this.revision, address, ...format(target.location), lineCount: all.length, lines: selected,
-          annotations: this.#annotations(target.owner.id, target.fieldPath.join('/'), target.text),
+          ...(annotations.length ? { annotations } : {}),
           truncation,
         };
       }
@@ -599,7 +607,9 @@ export class ProjectSession {
     return textValue(this.#model, id, fieldPath, value, address);
   }
 
-  #entry(value: Record<string, unknown>, type: NodeType, address: string, depth: number, ids: boolean): Args {
+  #entry(
+    value: Record<string, unknown>, type: NodeType, address: string, depth: number, ids: boolean, position?: number,
+  ): Args {
     const fields = typeFields(this.#schema, type);
     const id = String(value.$id);
     const childCount: Record<string, number> = {};
@@ -621,11 +631,11 @@ export class ProjectSession {
     }
     const hasFields = Object.keys(shown).length > 0;
     return {
-      address, type, ...(ids ? { $id: id } : {}), depth,
+      address, type, ...(ids ? { $id: id } : {}), depth, ...(position !== undefined ? { position } : {}),
       ...(title !== undefined ? { title } : {}),
       ...(hasFields ? { fields: shown } : {}),
       ...(title === undefined && !hasFields && first !== undefined ? { preview: preview(first) } : {}),
-      childCount, textChars,
+      ...nonEmpty({ childCount, textChars }),
     };
   }
 

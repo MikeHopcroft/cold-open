@@ -55,6 +55,11 @@ const cards: Record<string, Record<string, Expected>> = {
     },
   },
   H14: { unchanged: () => {} },
+  H15: {
+    retitled: ({ document }) => {
+      scene(document, 'i-10-the-shirt-cuff-secret').title = 'I.10 - A Secret Written on a Cuff';
+    },
+  },
 };
 
 function differences(expected: Map<string, string>, actual: Map<string, string>): string[] {

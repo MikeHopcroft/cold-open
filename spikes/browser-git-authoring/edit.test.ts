@@ -97,8 +97,16 @@ test('replaceText matches typed quotes, reports notes, and rejects missing or am
     revision: session.revision,
     operations: [{ op: 'replaceText', field: `${scene}/text`, find: "I didn't think it polite", replace: "I didn't think it proper" }],
   });
-  assert.match(await sceneText(), /I didn't think it proper to listen/);
+  assert.match(await sceneText(), /I didn’t think it proper to listen/, 'the unchanged words keep their curly quote');
   assert.deepEqual(result.notes, [
+    'Operation 0: unchanged words kept the field\'s original form (such as quotes, spacing, or line breaks); only the changed words were inserted as typed.',
+  ]);
+  const typed: any = await session.edit({
+    revision: session.revision,
+    operations: [{ op: 'replaceText', field: `${scene}/text`, find: 'I don’t play', replace: "I don't play" }],
+  });
+  assert.match(await sceneText(), /I don't play accurately/, 'a deliberate typography change is applied');
+  assert.deepEqual(typed.notes, [
     'Operation 0: the replacement uses straight quotes where the matched text uses curly ones; it was inserted as given.',
   ]);
   const all: any = await session.edit({
@@ -107,6 +115,37 @@ test('replaceText matches typed quotes, reports notes, and rejects missing or am
   });
   assert.equal(all.changes.length, 1);
   assert.equal((await sceneText()).match(/sir!/g)?.length, 6);
+  await cleanup();
+});
+
+test('replaceText keeps original line breaks in unchanged words and limits matching to lines', async (t) => {
+  const { open, cleanup } = await workspace(t);
+  const session = await open();
+  const scene5 = 'script/acts/act-i/scenes/i-5-an-engagement-overruled/text';
+  const kiss: any = await session.edit({
+    revision: session.revision,
+    operations: [{ op: 'replaceText', field: scene5, find: 'She and Jack blow kisses', replace: 'She and Jack blow a kiss' }],
+  });
+  assert.deepEqual((session.read({ address: scene5, lines: { from: 30, to: 31 } }) as any).lines.map(([, line]: any) => line)
+    .join('\n').match(/She and Jack\nblow a kiss/)?.length, 1);
+  assert.equal(kiss.notes.length, 1);
+  assert.match(kiss.notes[0], /original form/);
+
+  const sir = `${scene}/text`;
+  await rejectsWith('ambiguous_match', () => session.edit({
+    revision: session.revision,
+    operations: [{ op: 'replaceText', field: sir, find: 'sir.', replace: 'sir!', lines: { from: 12, to: 27 } }],
+  }), { found: 3 });
+  await rejectsWith('invalid_argument', () => session.edit({
+    revision: session.revision,
+    operations: [{ op: 'replaceText', field: sir, find: 'sir.', replace: 'sir!', lines: { from: 80, to: 90 } }],
+  }), { lineCount: 73 });
+  await session.edit({
+    revision: session.revision,
+    operations: [{ op: 'replaceText', field: sir, find: 'sir.', replace: 'sir!', lines: { from: 20, to: 20 } }],
+  });
+  const lines = (session.read({ address: sir, lines: { from: 12, to: 20 } }) as any).lines;
+  assert.deepEqual([lines[0][1], lines[8][1]], ['I didn’t think it polite to listen, sir.', 'Yes, sir!']);
   await cleanup();
 });
 
