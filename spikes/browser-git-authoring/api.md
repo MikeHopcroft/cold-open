@@ -843,6 +843,20 @@ an added scene, with every moved node keeping its `$id`.
 ## Open questions
 
 - Whether matching needs further folding, such as accents.
+- How search handles word variants and synonyms. Search is literal, and the
+  [agent brief](eval/agent-brief.md) tells agents to search for the shortest
+  form of a word (`muffin` also finds `muffins`); this covers regular
+  inflection but not irregular forms (`lose`, `lost`) or synonyms (`NYC`,
+  `New York`). The preferred next step, if a card needs it, is `query` as a
+  list of alternatives, `string | string[]`: each string is matched as today,
+  matches are merged in narrative order with overlaps dropped, and each match
+  reports which query found it. It stays literal, keeps counts exact, needs no
+  query syntax, and leaves `search` and `replaceText` sharing one matcher.
+  Stemming (for example Snowball) is not planned for agent search: it
+  conflates words (`universe` and `university`), which distorts counts and
+  "every scene where" answers, and edits must stay literal, so search and
+  edits would match differently. It may suit the author's search box, where a
+  person reviews the results.
 - Shorter node identities. A UUID costs about 21 `o200k_base` tokens, about
   as much as a full scene address. Serializing all writes through the API
   would allow sequential IDs; hierarchical IDs such as `a.b`, with `a`

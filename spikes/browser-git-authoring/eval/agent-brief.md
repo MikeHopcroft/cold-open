@@ -22,9 +22,11 @@ When searching for short tokens such as scene numbers (`I.1`) or names, use
 `wholeWord=true` so that `I.1` does not also match `I.10` or `II.1`.
 
 Prefer `search`, then `read` only the lines you need, over reading whole
-texts. Numbers in titles (`I.1`) are part of the text; `position` in
-`outline` and `read` is a node's place in its collection, so "the third scene
-of Act II" is the scene with `position` 3.
+texts. Search matches text literally, so search for the shortest form of a
+word: `muffin` also finds `muffins`. Outline the narrowest address that
+answers the question, at depth 1 first. Numbers in titles (`I.1`) are part of
+the text; `position` in `outline` and `read` is a node's place in its
+collection, so "the third scene of Act II" is the scene with `position` 3.
 
 Results that can be partial include `truncation`. `truncated` is true exactly
 when more follows; pass `truncation.next` to `more` to continue, or narrow the
