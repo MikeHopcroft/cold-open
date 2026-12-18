@@ -96,3 +96,22 @@ node spikes\browser-git-authoring\eval\check-regression.ts <run folder>\answers.
 `--cards` instead of a file lists the cards and their answer shapes. The
 [keys test](regression.test.ts) checks that the computed keys agree with
 facts found by earlier runs.
+
+## Measuring cost
+
+A single run per card is a noisy measure of cost: the same agent may answer
+a card with one narrow call in one run and a deep outline costing six times
+as much in the next (A4 in [run 2](runs/2026-12-18-regression-2/results.md)).
+Correctness is judged per run, but cost is compared across repeated runs.
+After a change to the tools or the brief, run the read cards three times with
+separate fresh agents, check each run with `--read-only`, and compare
+medians:
+
+```powershell
+node spikes\browser-git-authoring\eval\check-regression.ts <run folder>\answers.json --read-only
+node spikes\browser-git-authoring\eval\run-stats.ts <run 1> <run 2> <run 3>
+```
+
+[run-stats.ts](run-stats.ts) reports each card's median calls and tokens,
+its token range, and the total of the medians. A wide range points at a
+card where the brief or the tools leave the cheap path unclear.

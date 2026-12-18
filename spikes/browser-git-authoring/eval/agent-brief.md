@@ -23,10 +23,12 @@ When searching for short tokens such as scene numbers (`I.1`) or names, use
 
 Prefer `search`, then `read` only the lines you need, over reading whole
 texts. Search matches text literally, so search for the shortest form of a
-word: `muffin` also finds `muffins`. Outline the narrowest address that
-answers the question, at depth 1 first. Numbers in titles (`I.1`) are part of
-the text; `position` in `outline` and `read` is a node's place in its
-collection, so "the third scene of Act II" is the scene with `position` 3.
+word: `muffin` also finds `muffins`. For "how many" questions, use `search`
+with `summary=true`. Outline the narrowest address that answers the question,
+at depth 1 first; each entry's `childCount` already counts its children, so
+you rarely need to go deeper to count. Numbers in titles (`I.1`) are part of the
+text; `position` in `outline` and `read` is a node's place in its collection,
+so "the third scene of Act II" is the scene with `position` 3.
 
 Results that can be partial include `truncation`. `truncated` is true exactly
 when more follows; pass `truncation.next` to `more` to continue, or narrow the

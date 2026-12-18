@@ -9,8 +9,10 @@ import { checkRead, editCards, loadFixture, readCards } from './regression.ts';
  *   node spikes/browser-git-authoring/eval/check-regression.ts --cards     (list cards and answer shapes)
  */
 
-const [argument] = process.argv.slice(2);
-if (!argument) throw new Error('Usage: check-regression.ts <answers.json> | --cards');
+const [argument, flag] = process.argv.slice(2);
+if (!argument) throw new Error('Usage: check-regression.ts <answers.json> [--read-only] | --cards');
+// --read-only checks only the read cards, for repeated read runs.
+const readOnly = flag === '--read-only';
 if (argument === '--cards') {
   for (const card of [...readCards, ...editCards]) console.log(`${card.id}\t${card.shape}`);
 } else {
@@ -21,7 +23,7 @@ if (argument === '--cards') {
     const reason = checkRead(card, answers[card.id], fixture);
     rows.push([card.id, reason ? `FAIL: ${reason}` : 'PASS']);
   }
-  for (const card of editCards) {
+  for (const card of readOnly ? [] : editCards) {
     const answer = answers[card.id];
     if (typeof answer?.repository !== 'string') {
       rows.push([card.id, 'FAIL: no repository']);

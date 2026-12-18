@@ -923,3 +923,11 @@ an added scene, with every moved node keeping its `$id`.
   list that survives alphabetical serialization. See
   [deferred type guides](plan.md#deferred-type-guides); `describe` currently
   reports the built-in schema.
+- How to keep deep outlines cheap. Agents asked about beats sometimes outline
+  every beat with its text (about 14k tokens) where scene `childCount`
+  suffices ([variance run](eval/runs/2026-12-18-variance/results.md)); a
+  sentence in the brief did not stop it. Omitting text from deep entries is
+  not safe in general, since a text field need not be longer than the
+  others. Candidates: a heuristic based on length, or notes in a type guide,
+  written by the author or an agent, saying what an outline of that type
+  should show.

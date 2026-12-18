@@ -346,6 +346,10 @@ flat list, then group the beats into scenes, preserving every beat's identity.
   with the guide of their own commit.
 - Whether value-field checks, currently code, become declarative.
 - Whether `schema.ts` is generated from the default guide or retired.
+- Presentation notes in a guide, written by the author or an agent, that say
+  what tools should show for a type, for example that an outline of beats
+  should give counts rather than text. This is one candidate for keeping deep
+  outlines cheap (see the open questions in [api.md](api.md#open-questions)).
 
 **Acceptance:** the driving scenario runs through the API in one validated
 batch; reading an older commit uses that commit's guide; and the built-in
