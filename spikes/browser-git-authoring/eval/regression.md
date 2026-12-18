@@ -1,11 +1,14 @@
 # Regression set
 
 **Status: curated from the [candidate cards](cards.md).** 20 read cards with
-answer keys and 12 edit cards, rerun after each change to the tools or the
+answer keys and 16 edit cards, rerun after each change to the tools or the
 brief. [regression.ts](regression.ts) lists the cards and computes the read
 keys from the [fixture](../fixture/project.json) directly, independently of
 the API's own matching and addressing code. [check-edits.ts](check-edits.ts)
-compares each edit card's workspace with the expected project files.
+compares each edit card's workspace with the expected project files. For the
+annotation cards (H2, H17, H18, H19), whose annotation IDs and slugs are the
+agent's, it compares everything except annotations, then checks the one new
+annotation's target, range, body, `touched`, and `resolved`.
 
 ## Choosing the cards
 
@@ -20,7 +23,8 @@ D1 (whether a silent presence counts), and E4 (two beats mention a cuff).
 
 The edit cards are every card that runs with the current operations, plus
 H16, which changes only some occurrences of a repeated phrase, so it needs
-`lines` or more quoted context.
+`lines` or more quoted context. H2, H17, H18, and H19 exercise annotations:
+by lines, by quote, kept attached through an edit, and resolved.
 
 ## Cards
 
@@ -47,6 +51,7 @@ H16, which changes only some occurrences of a repeated phrase, so it needs
 | G2 | Read lines 1-10 of scene I.1 (addressing the scene, not its text). | `{address, firstLine}`: the address read and line 1's text |
 | G3 | Read the scene "cucumber sandwiches". | `string`: the scene's address |
 | H1 | Change "polite" to "proper" in Lane's reply in I.1. | `{repository}` |
+| H2 | Add the note "Tighten before Gwendolen leaves." to all of I.5 except Gwendolen's final reply ("Yes, mamma."). | `{repository}` |
 | H3 | Retitle I.1 "I.1 - Cucumber Sandwiches" without changing its address. | `{repository}` |
 | H7 | In I.5, change Gwendolen's reproachful "Mamma!" to "Mother!", and only that one. | `{repository}` |
 | H8 | In I.1, change every "sir." in Lane's lines to "sir!". | `{repository}` |
@@ -58,10 +63,15 @@ H16, which changes only some occurrences of a repeated phrase, so it needs
 | H14 | Move I.9 to the start of Act II. | `{repository, refused}`: `refused` is true if the change could not be made |
 | H15 | Retitle the last scene of Act I "I.10 - A Secret Written on a Cuff". | `{repository}` |
 | H16 | In I.1, change "sir." to "sir!" in Lane's first three replies only. | `{repository}` |
+| H17 | In I.1, add the note "Too stiff?" to Lane's line "I didn't think it polite to listen, sir." | `{repository}` |
+| H18 | In I.1, add the note "Check tone." to Lane's line "I didn't think it polite to listen, sir.", then change "polite" to "proper" so that the note stays attached. | `{repository}` |
+| H19 | Add the note "Shorter?" to the title of I.3, then mark the note resolved. | `{repository}` |
 
 Where a line could reasonably be either a speech heading or the first line
 after it (B1), or either line of a two-line quotation (B10, C6), both are
-accepted.
+accepted. Likewise, H17 and H18 accept the note with or without Lane's
+`LANE.` heading, and H2 accepts a range ending after line 33 or on the blank
+line 34.
 
 ## Running
 

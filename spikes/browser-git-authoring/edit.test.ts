@@ -256,7 +256,7 @@ test('edits remap annotations: unchanged words keep them, partial changes touch 
   }));
 
   // "Lane" -> "Mr. Lane" before the reply shifts it; "polite" -> "proper" replaces all of "word" and part of "reply".
-  await session.edit({
+  const edited: any = await session.edit({
     revision: session.revision,
     operations: [
       { op: 'replaceText', field: text, find: 'playing, Lane?', replace: 'playing, Mr. Lane?' },
@@ -264,6 +264,13 @@ test('edits remap annotations: unchanged words keep them, partial changes touch 
       { op: 'setField', field: beat, value: 'Algernon plays.' },
     ],
   });
+  assert.deepEqual(edited.changes.filter((change: any) => change.kind === 'annotation')
+    .map(({ address, effect, target, lines }: any) => [address, effect, target, lines]), [
+    ['annotations/reply', 'touched', text, { from: 12, to: 12 }],
+    ['annotations/word', 'detached', text, undefined],
+    ['annotations/question', 'touched', text, { from: 9, to: 9 }],
+    ['annotations/beat', 'detached', beat, undefined],
+  ]);
   assert.deepEqual(anchors(), {
     reply: { range: { from: 317, to: 357 }, touched: true },
     word: { range: null, touched: true },

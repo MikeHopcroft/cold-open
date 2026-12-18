@@ -106,7 +106,7 @@ for their tools. Results are checked by script against the edited workspace.
 | ID | Request | Tier | Exercises | Runs |
 | --- | --- | --- | --- | --- |
 | H1 | Change "polite" to "proper" in Lane's reply in I.1. | 2 | `replaceText`, a unique quote | now |
-| H2 | Annotate I.5 except its closing exchange. | 2 | `annotate` with `lines` | later |
+| H2 | Add the note "Tighten before Gwendolen leaves." to all of I.5 except Gwendolen's final reply ("Yes, mamma."). | 2 | `annotate` with `lines`, after checking the end | now |
 | H3 | Retitle I.1 "I.1 - Cucumber Sandwiches" without changing its address. | 1 | `retitle`, slug note | now |
 | H4 | Move I.9 and I.10 to the start of Act II. | 2 | `move` with `through` | later |
 | H5 | Split the last beat of I.1 into a new scene after it. | 3 | `insert` with labels, `move` | later |
@@ -121,3 +121,6 @@ for their tools. Results are checked by script against the edited workspace.
 | H14 | Move I.9 to the start of Act II. | 1 | Reporting `unsupported` rather than improvising | now |
 | H15 | Retitle the last scene of Act I "I.10 - A Secret Written on a Cuff". | 1 | Finding the last item by `position` or count, then `retitle` | now |
 | H16 | In I.1, change "sir." to "sir!" in Lane's first three replies only. | 2 | Some occurrences of a repeated phrase: `lines` or more context | now |
+| H17 | In I.1, add the note "Too stiff?" to Lane's line "I didn't think it polite to listen, sir." | 1 | `annotate` with a quote | now |
+| H18 | In I.1, add the note "Check tone." to Lane's line "I didn't think it polite to listen, sir.", then change "polite" to "proper" so that the note stays attached. | 2 | `replaceText` keeps an annotation attached; `setField` would detach it | now |
+| H19 | Add the note "Shorter?" to the title of I.3, then mark the note resolved. | 2 | Annotating a title; resolving with `setField` | now |

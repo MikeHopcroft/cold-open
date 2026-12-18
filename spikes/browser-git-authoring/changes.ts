@@ -220,6 +220,31 @@ export function nodeAddress(model: ProjectModel, schema: Schema, id: string): st
   return indexNodes(model, schema).get(id)?.address;
 }
 
+/**
+ * How an edit affected an annotation: detached (it lost its range), touched (its
+ * text was partly changed for the first time), or remapped (its range moved).
+ */
+function annotationEffect(before: Record<string, unknown>, after: Record<string, unknown>): string | undefined {
+  if (before.range !== null && after.range === null) return 'detached';
+  if (before.touched === false && after.touched === true) return 'touched';
+  return JSON.stringify(before.range) !== JSON.stringify(after.range) ? 'remapped' : undefined;
+}
+
+/** An annotation's target address, range, and line span in the current target text. */
+function anchorDetails(
+  model: ProjectModel, nodes: Map<string, NodeInfo>, annotation: Record<string, unknown>, schema: Schema,
+): Record<string, unknown> {
+  const reference = (annotation.target as { $ref?: { nodeId?: string; field?: string; path?: string } } | undefined)?.$ref;
+  const range = annotation.range as { from: number; to: number } | null;
+  const details: Record<string, unknown> = { target: reference?.path ?? null, range };
+  const owner = reference?.nodeId ? nodes.get(reference.nodeId) : undefined;
+  if (!owner || !range || !reference?.field) return details;
+  const text = fieldValues(model, owner, typeFields(schema, owner.type)).get(reference.field);
+  if (text?.kind !== 'text') return details;
+  const lineAt = (offset: number) => text.text.slice(0, offset).split('\n').length;
+  return { ...details, target: child(owner.address, reference.field), lines: { from: lineAt(range.from), to: lineAt(range.to - 1) } };
+}
+
 /** Changes from `before` to `after`, in the after snapshot's narrative order, then removals. */
 export function compareProjects(before: ProjectModel, after: ProjectModel, schema: Schema, scope = ''): Change[] {
   const old = indexNodes(before, schema);
@@ -247,7 +272,12 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
     if (!nodeInScope && !fieldScope) continue;
     const common = { $id: id, address: node.address };
     if (!previous) {
-      if (nodeInScope) changes.push({ kind: 'added', ...common, type: node.type, ...label(after, node, schema) });
+      if (nodeInScope) {
+        changes.push({
+          kind: 'added', ...common, type: node.type, ...label(after, node, schema),
+          ...(node.type === 'annotation' ? anchorDetails(after, current, node.value, schema) : {}),
+        });
+      }
       continue;
     }
     if (nodeInScope && previous.collection?.key !== node.collection?.key) {
@@ -262,7 +292,10 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
     const fields = typeFields(schema, node.type);
     const was = fieldValues(before, previous, fields);
     const now = fieldValues(after, node, fields);
+    const isAnnotation = node.type === 'annotation';
     for (const name of new Set([...was.keys(), ...now.keys()])) {
+      // An annotation's range and touched are reported together as one annotation change below.
+      if (isAnnotation && (name === 'range' || name === 'touched')) continue;
       const from = was.get(name);
       const to = now.get(name);
       const address = child(node.address, name);
@@ -275,6 +308,10 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
       } else {
         changes.push({ kind: 'fieldChanged', $id: id, address, from: fromValue ?? null, to: toValue ?? null });
       }
+    }
+    if (isAnnotation && nodeInScope) {
+      const effect = annotationEffect(previous.value, node.value);
+      if (effect) changes.push({ kind: 'annotation', ...common, effect, ...anchorDetails(after, current, node.value, schema) });
     }
   }
   for (const [id, node] of old) {

@@ -45,6 +45,27 @@ test('correct answers pass and wrong ones fail with a reason', () => {
   assert.equal(checkRead(card('A2'), undefined, fixture), 'no answer');
 });
 
+test('annotation cards check the note, and H18 fails when the note detaches', async (t) => {
+  const run = async (operations: unknown[][]) => {
+    const { workspace } = await createFixtureRepository();
+    t.diagnostic(`disk workspace: ${workspace.directory}`);
+    try {
+      const session = await ProjectSession.openWritable(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
+      for (const batch of operations) await session.edit({ revision: session.revision, operations: batch });
+      return await checkEdit('H18', workspace.repositoryDirectory);
+    } finally {
+      await cleanupWorkspace(workspace);
+    }
+  };
+  const note = { op: 'annotate', field: `${i1}/text`, slug: 'tone', body: 'Check tone.', find: "I didn't think it polite to listen, sir." };
+  const kept = await run([[note], [{ op: 'replaceText', field: `${i1}/text`, find: 'it polite', replace: 'it proper' }]]);
+  assert.deepEqual(kept, { passed: true, name: 'curly kept', diff: [] });
+  const sceneText = fixture.scenes[0]!.text;
+  const detached = await run([[note], [{ op: 'setField', field: `${i1}/text`, value: sceneText.replace('it polite', 'it proper') }]]);
+  assert.equal(detached.passed, false);
+  assert(detached.diff.includes('annotation range null'), JSON.stringify(detached.diff));
+});
+
 test('every regression edit card has a check, and H16 accepts only the first three replies', async (t) => {
   assert.deepEqual(editCards.map((item) => item.id).filter((id) => !editCardIds.includes(id)), []);
   const { workspace } = await createFixtureRepository();

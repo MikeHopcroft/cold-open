@@ -215,15 +215,16 @@ define this stage.
 - **Done:** the first [regression run](eval/runs/2026-12-18-regression-1/results.md)
   (31 of 32), and two brief sentences that fixed its failure and halved the
   cost of deep outlines.
-- **In progress:** annotations, in three commits. Done: the `annotate`
+- **Done:** annotations, in three commits: the `annotate`
   operation (whole field, quote, span, or lines), stored with the source text
   and its `sha256:` version; validation that ranges, versions, and targets
   agree with the text; `setField` limited to an annotation's `body` and
   `resolved`; and a `quote` preview in `read`. Also done: remapping through
   `replaceText`, `setField`, and `retitle` with [annotations.ts](annotations.ts)
   (boundary insertions stay outside, interior ones join, partial
-  replacement clips and touches, full replacement detaches). Next: reporting
-  annotation effects in results, with annotation cards.
+  replacement clips and touches, full replacement detaches), and an
+  `annotation` change kind reporting each effect with its line span. H2 is
+  runnable, and H17-H19 add annotation cards to the regression set.
 
 A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
 console's writable mode (`--new-workspace`, then `--dir <repository>

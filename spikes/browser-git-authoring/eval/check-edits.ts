@@ -67,7 +67,79 @@ const cards: Record<string, Record<string, Expected>> = {
       files.set(i1, parts.reduce((text, part, index) => text + (index === 0 ? '' : index <= 3 ? 'sir!' : 'sir.') + part, ''));
     },
   },
+  H2: { 'text unchanged': () => {} },
+  H17: { 'text unchanged': () => {} },
+  H18: { 'curly kept': ({ files }) => replaceOnce(files, i1, curlyLine, curlyLine.replace('polite', 'proper')) },
+  H19: { 'text unchanged': () => {} },
 };
+
+interface AnnotationExpectation {
+  readonly nodeId: string;
+  readonly field: string;
+  /** Acceptable ranges, as offsets in the target text after the card's edits. */
+  readonly ranges: readonly { readonly from: number; readonly to: number }[];
+  readonly body: string;
+  readonly touched?: boolean;
+  readonly resolved?: boolean;
+}
+
+const i1Id = '25c96788-3df6-4aa7-a532-ccc5064303e8';
+const i5Id = 'ca642216-9ee6-4630-a237-3ca195bffe10';
+const i3Id = '914f8acd-2a2a-4863-b2d8-47f765642fc9';
+
+/** Cards whose result is one new annotation; its slug is the agent's choice and its ID is random. */
+const annotationCards: Record<string, (base: ProjectModel) => AnnotationExpectation> = {
+  H2: (base) => {
+    // All of I.5 except Gwendolen's final reply: through line 33, or the blank line 34 after it.
+    const end = base.files.get(i5)!.indexOf('Gwendolen, the carriage!') + 'Gwendolen, the carriage!'.length;
+    return { nodeId: i5Id, field: 'text', ranges: [{ from: 0, to: end }, { from: 0, to: end + 1 }],
+      body: 'Tighten before Gwendolen leaves.' };
+  },
+  H17: (base) => ({ nodeId: i1Id, field: 'text', ranges: laneLine(base), body: 'Too stiff?' }),
+  H18: (base) => ({ nodeId: i1Id, field: 'text', ranges: laneLine(base), body: 'Check tone.', touched: true }),
+  H19: (base) => ({
+    nodeId: i3Id, field: 'title', body: 'Shorter?', resolved: true,
+    ranges: [{ from: 0, to: scene(base.document, 'i-3-tea-with-lady-bracknell').title.length }],
+  }),
+};
+
+/** Lane's reply on line 12 of I.1, with or without its LANE. heading. */
+function laneLine(base: ProjectModel): { from: number; to: number }[] {
+  const from = base.files.get(i1)!.indexOf(curlyLine);
+  return [{ from, to: from + curlyLine.length }, { from: from - 'LANE.\n'.length, to: from + curlyLine.length }];
+}
+
+function checkAnnotation(model: ProjectModel, expected: AnnotationExpectation): string[] {
+  const annotations = model.document.annotations as any[];
+  if (annotations.length !== 1) return [`expected one annotation, found ${annotations.length}`];
+  const [annotation] = annotations;
+  const body = typeof annotation.body === 'string'
+    ? annotation.body : model.files.get(`files/${annotation.$id.slice(0, 2)}/${annotation.$id}/body.md`);
+  const problems: string[] = [];
+  if (annotation.target.$ref.nodeId !== expected.nodeId || annotation.target.$ref.field !== expected.field) {
+    problems.push(`annotation target ${annotation.target.$ref.path}`);
+  }
+  if (!expected.ranges.some((range) => JSON.stringify(range) === JSON.stringify(annotation.range))) {
+    problems.push(`annotation range ${JSON.stringify(annotation.range)}`);
+  }
+  if (normalizeBody(body) !== normalizeBody(expected.body)) problems.push(`annotation body ${JSON.stringify(body)}`);
+  if (annotation.touched !== (expected.touched ?? false)) problems.push(`annotation touched ${annotation.touched}`);
+  if (annotation.resolved !== (expected.resolved ?? false)) problems.push(`annotation resolved ${annotation.resolved}`);
+  return problems;
+}
+
+function normalizeBody(text: unknown): string {
+  return String(text).replace(/[’‘]/g, '\'').replace(/[“”]/g, '"').trim();
+}
+
+/** The model without annotations or their files, for comparing everything else. */
+function withoutAnnotations(model: ProjectModel): ProjectModel {
+  const ids = new Set((model.document.annotations as any[]).map((annotation) => annotation.$id as string));
+  return {
+    document: { ...model.document, annotations: [] },
+    files: new Map([...model.files].filter(([path]) => !ids.has(path.split('/')[2]!))),
+  };
+}
 
 function differences(expected: Map<string, string>, actual: Map<string, string>): string[] {
   const paths = new Set([...expected.keys(), ...actual.keys()]);
@@ -81,7 +153,9 @@ export async function checkEdit(card: string, repository: string): Promise<{ pas
   const alternatives = cards[card];
   if (!alternatives) throw new Error(`Unknown edit card ${card}`);
   const base: ProjectModel = await loadProject(fs.promises, fixture);
-  const actual = projectFiles(await loadProject(fs.promises, repository));
+  const model = await loadProject(fs.promises, repository);
+  const annotation = annotationCards[card];
+  const actual = projectFiles(annotation ? withoutAnnotations(model) : model);
   let best: { name: string; diff: string[] } | undefined;
   for (const [name, apply] of Object.entries(alternatives)) {
     const expected = { document: structuredClone(base.document), files: new Map(base.files) };
@@ -89,7 +163,8 @@ export async function checkEdit(card: string, repository: string): Promise<{ pas
     const diff = differences(projectFiles(expected), actual);
     if (!best || diff.length < best.diff.length) best = { name, diff };
   }
-  return { passed: best!.diff.length === 0, ...best! };
+  const diff = [...best!.diff, ...(annotation ? checkAnnotation(model, annotation(base)) : [])];
+  return { passed: diff.length === 0, name: best!.name, diff };
 }
 
 const invoked = process.argv[1] ? resolve(process.argv[1]).toLowerCase() : '';

@@ -342,7 +342,12 @@ node that moved is in scope if either its old or new address is.
 | `slugChanged` | `from` and `to` addresses |
 | `fieldChanged` | Value or single-line text field (up to 200 characters) `address`, `from`, `to` |
 | `textEdited` | Text field `address`, a unified `diff` with two context lines, and `words` |
-| `annotation` | `effect`: `remapped`, `touched`, or `detached` (not implemented yet) |
+| `annotation` | An annotation's `address`, `effect` (`remapped`, `touched`, or `detached`), `target` text field, `range`, and `lines` in the current target text |
+
+An annotation's `range` and `touched` are reported only through this kind,
+not as field changes. A new annotation is reported as `added`, with the same
+`target`, `range`, and `lines`. A detached annotation reports its last known
+`target` address and a null `range`.
 
 Changes are listed in narrative order, each node's fields in schema order,
 then removals.
@@ -535,10 +540,10 @@ while an annotation over exactly that word detaches. `setField` on a text
 field and `retitle` replace the whole text and so detach every annotation on
 that field; use `replaceText` to keep annotations attached. Annotations created
 earlier in a batch are remapped by later operations in it. Each annotation's
-`source` keeps the text it was created on. Results do not yet report
-annotation effects directly; the `changes` show each annotation's new `range`
-and `touched` as field changes. Offset-based range edits are reserved for the
-browser editor, which already tracks positions.
+`source` keeps the text it was created on. Results report each annotation an
+edit affected as an `annotation` change with its effect and new line span.
+Offset-based range edits are reserved for the browser editor, which already
+tracks positions.
 
 ### `commit`
 
