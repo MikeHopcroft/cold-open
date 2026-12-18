@@ -218,6 +218,14 @@ export function textFilePath(ownerId: string, fieldPath: readonly string[], file
   return ['files', ownerId.slice(0, 2), ownerId, ...steps, filename].join('/');
 }
 
+/** True exactly when `path` is a path that textFilePath can produce. */
+export function isTextFilePath(path: string): boolean {
+  const [root, shard, id, ...rest] = path.split('/');
+  const filename = /^(.+)\.(?:txt|md)$/.exec(rest.pop() ?? '');
+  return root === 'files' && id !== undefined && uuidPattern.test(id) && shard === id.slice(0, 2)
+    && filename !== null && [...rest, filename[1]!].every((step) => segmentPattern.test(step));
+}
+
 // Addresses.
 
 export function parseAddress(address: string): string[] {

@@ -1,5 +1,6 @@
 import { dirname, join } from 'node:path';
 import git from 'isomorphic-git';
+import { isTextFilePath } from './project.ts';
 import type { WorkspaceFilesystem } from './workspace.ts';
 
 /**
@@ -44,7 +45,6 @@ export interface JournalOptions {
 
 const defaultRetryDelays = [20, 40, 80, 160, 320];
 const transientRenameErrors = new Set(['EPERM', 'EACCES', 'EBUSY']);
-const textPath = /^files\/([0-9a-f]{2})\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/)*[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.(?:txt|md)$/;
 const oidPattern = /^[0-9a-f]{40}$/;
 
 export class JournalError extends Error {
@@ -54,10 +54,9 @@ export class JournalError extends Error {
   }
 }
 
-/** Throws unless the path is project.json or a text file under its owner's shard folder. */
+/** Throws unless the path is project.json or a text file path that textFilePath can produce. */
 export function assertWritablePath(path: string): void {
-  const match = textPath.exec(path);
-  if (path !== 'project.json' && !(match && match[2]!.startsWith(match[1]!))) {
+  if (path !== 'project.json' && !(typeof path === 'string' && isTextFilePath(path))) {
     throw new JournalError(`Journal writes are limited to project.json and files/<shard>/<id>/...: ${path}`);
   }
 }
@@ -129,10 +128,18 @@ function parseJournal(text: string): Journal {
 
 async function removeEmptyParents(fs: JournalFilesystem, dir: string, path: string): Promise<void> {
   // Remove the owner and shard folders when they become empty; never files/ itself.
+  // A folder may already be gone if a replay repeats this after a crash.
   const steps = path.split('/');
   for (let depth = steps.length - 1; depth > 1; depth--) {
     const folder = local(dir, steps.slice(0, depth).join('/'));
-    if ((await fs.promises.readdir(folder)).length) return;
+    let entries: unknown[];
+    try {
+      entries = await fs.promises.readdir(folder);
+    } catch (error) {
+      if (code(error) === 'ENOENT') continue;
+      throw error;
+    }
+    if (entries.length) return;
     await fs.promises.rmdir(folder);
   }
 }
@@ -155,8 +162,10 @@ async function apply(
       await fs.promises.mkdir(dirname(target), { recursive: true });
       if (options.unlinkBeforeReplace && await exists(fs, target)) await fs.promises.unlink(target);
       await renameWithRetry(fs, temporary, target, options.retryDelays);
-    } else if (await exists(fs, target)) {
-      await fs.promises.unlink(target);
+    } else {
+      if (await exists(fs, target)) await fs.promises.unlink(target);
+      await options.afterStep?.(`deleted:${entry.path}`);
+      // Runs even if the file was already gone, so a crash before this point leaves no empty folders.
       await removeEmptyParents(fs, dir, entry.path);
     }
     await options.afterStep?.(`applied:${entry.path}`);

@@ -50,6 +50,14 @@ function batch(before: ReadonlyMap<string, string>): { changes: FileChange[]; af
   return { changes: diffFiles(before, after), after };
 }
 
+async function isFolder(filesystem: JournalFilesystem, path: string): Promise<boolean> {
+  try {
+    return (await filesystem.promises.lstat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 async function leftovers(filesystem: JournalFilesystem, dir: string): Promise<string[]> {
   const folder = join(dir, '.git', 'cold-open');
   try {
@@ -86,7 +94,7 @@ test('a crash at any step recovers to the previous batch or the new one, never a
   }
   assert.deepEqual(steps, [
     'blobs', 'written', 'published', `applied:${sceneText}`, `applied:${added}`,
-    `applied:${deletedOwner}/text.txt`, 'applied:project.json', 'finished',
+    `deleted:${deletedOwner}/text.txt`, `applied:${deletedOwner}/text.txt`, 'applied:project.json', 'finished',
   ]);
   for (const crash of steps.slice(0, -1)) {
     const { fs: filesystem, dir, options, cleanup } = await repository(t, 'memory');
@@ -100,8 +108,50 @@ test('a crash at any step recovers to the previous batch or the new one, never a
     assert.equal(await replayJournal(filesystem, dir, options), published, crash);
     assert.deepEqual(await snapshot(filesystem, dir), published ? after : before, crash);
     assert.deepEqual(await leftovers(filesystem, dir), [], crash);
+    // Snapshots list files only, so check separately that no empty owner folder is left behind.
+    assert.equal(await isFolder(filesystem, join(dir, ...deletedOwner.split('/'))), !published, crash);
     await cleanup();
   }
+});
+
+test('a crash during replay is completed by the next replay', async (t) => {
+  const replaySteps: string[] = [];
+  {
+    const { fs: filesystem, dir, options, cleanup } = await repository(t, 'memory');
+    await assert.rejects(writeBatch(filesystem, dir, batch(await snapshot(filesystem, dir)).changes, {
+      ...options, afterStep: (step) => { if (step === 'published') throw new Error('crash'); },
+    }));
+    await replayJournal(filesystem, dir, { ...options, afterStep: (step) => { replaySteps.push(step); } });
+    await cleanup();
+  }
+  assert.equal(replaySteps.length, 5);
+  for (const crash of replaySteps) {
+    const { fs: filesystem, dir, options, cleanup } = await repository(t, 'memory');
+    const { changes, after } = batch(await snapshot(filesystem, dir));
+    await assert.rejects(writeBatch(filesystem, dir, changes, {
+      ...options, afterStep: (step) => { if (step === 'published') throw new Error('crash'); },
+    }));
+    await assert.rejects(replayJournal(filesystem, dir, {
+      ...options, afterStep: (step) => { if (step === crash) throw new Error(`crash after ${step}`); },
+    }), /crash after/);
+    assert.equal(await replayJournal(filesystem, dir, options), true, crash);
+    assert.deepEqual(await snapshot(filesystem, dir), after, crash);
+    assert.deepEqual(await leftovers(filesystem, dir), [], crash);
+    assert.equal(await isFolder(filesystem, join(dir, ...deletedOwner.split('/'))), false, crash);
+    await cleanup();
+  }
+});
+
+test('memfs still mishandles a rename over an existing file, so unlinkBeforeReplace is still needed', async () => {
+  // When this fails, memfs has fixed the bug: remove unlinkBeforeReplace and this test.
+  const { fs: memory } = memfs();
+  await memory.promises.mkdir('/folder');
+  await memory.promises.writeFile('/folder/new', 'new');
+  await memory.promises.writeFile('/folder/old', 'old');
+  await memory.promises.rename('/folder/new', '/folder/old');
+  await memory.promises.unlink('/folder/old');
+  assert.deepEqual(await memory.promises.readdir('/folder'), []);
+  await assert.rejects(memory.promises.rmdir('/folder'), { code: 'ENOTEMPTY' });
 });
 
 test('an unfinished journal blocks new batches, and an unreadable one is left in place', async (t) => {

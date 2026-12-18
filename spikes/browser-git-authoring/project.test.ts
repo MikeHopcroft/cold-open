@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { memfs } from 'memfs';
 import {
-  loadProject, parseAddress, projectFiles, ProjectError, resolveAddress, textFilePath, validateProject,
+  loadProject, parseAddress, projectFiles, ProjectError, resolveAddress, textFilePath, isTextFilePath, validateProject,
 } from './project.ts';
 import type { ProjectModel } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from './workspace.ts';
@@ -49,6 +49,7 @@ test('text files resolve from their owner identity and field path, not the logic
   const annotation = 'c53d45e3-6a8f-441d-bfcc-eddcf9f17342';
   assert.equal(textFilePath(annotation, ['source', 'text'], 'text.txt'),
     `files/c5/${annotation}/source/text.txt`);
+  for (const path of [`${folder}/text.txt`, `files/c5/${annotation}/source/text.txt`]) assert(isTextFilePath(path), path);
 });
 
 test('text references reject arbitrary paths, mismatched fields, unsupported extensions, and bad owners', () => {
