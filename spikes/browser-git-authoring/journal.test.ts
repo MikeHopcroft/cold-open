@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { memfs } from 'memfs';
@@ -173,6 +173,18 @@ test('an unfinished journal blocks new batches, and an unreadable one is left in
     assert.equal(await filesystem.promises.readFile(journal, 'utf8'), content);
   }
   await filesystem.promises.unlink(journal);
+  await cleanup();
+});
+
+test('the journal refuses a repository directory that is empty, relative, or not a project repository', async (t) => {
+  const { fs: filesystem, dir, options, cleanup } = await repository(t, 'memory');
+  const before = await snapshot(filesystem, dir);
+  const change: FileChange[] = [{ path: sceneText, content: 'x' }];
+  for (const bad of ['', 'repo', '.', dirname(dir), join(dir, 'files')]) {
+    await assert.rejects(writeBatch(filesystem, bad, change, options), JournalError, JSON.stringify(bad));
+    await assert.rejects(replayJournal(filesystem, bad, options), JournalError, JSON.stringify(bad));
+  }
+  assert.deepEqual(await snapshot(filesystem, dir), before);
   await cleanup();
 });
 

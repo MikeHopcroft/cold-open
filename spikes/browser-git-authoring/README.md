@@ -174,7 +174,9 @@ define this stage.
   journal listing paths and blob IDs is published by atomic rename in
   `.git/cold-open/`; files are applied with `project.json` last; and the
   journal is removed. `replayJournal` completes a published batch after a
-  crash and discards an unpublished one. Writes are confined to
+  crash and discards an unpublished one. Both first check that the repository
+  directory is absolute and holds `.git` and `project.json`, so an empty or
+  wrong directory cannot redirect writes. Writes are confined to
   `project.json` and the paths `textFilePath` can produce, checked by the same
   rules; deletions remove emptied owner and shard folders, even when a replay
   finds the file already gone; and renames retry briefly on transient Windows

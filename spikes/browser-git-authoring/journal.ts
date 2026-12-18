@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import git from 'isomorphic-git';
 import { isTextFilePath } from './project.ts';
 import type { WorkspaceFilesystem } from './workspace.ts';
@@ -58,6 +58,29 @@ export class JournalError extends Error {
 export function assertWritablePath(path: string): void {
   if (path !== 'project.json' && !(typeof path === 'string' && isTextFilePath(path))) {
     throw new JournalError(`Journal writes are limited to project.json and files/<shard>/<id>/...: ${path}`);
+  }
+}
+
+/**
+ * Throws unless `dir` is an absolute path to a folder holding a .git folder and a
+ * project.json file. Journal paths are confined to `dir`, so `dir` must be right:
+ * an empty or relative one would resolve against the current working directory.
+ */
+export async function assertRepositoryDir(fs: JournalFilesystem, dir: string): Promise<void> {
+  if (typeof dir !== 'string' || !isAbsolute(dir)) {
+    throw new JournalError(`The repository directory must be an absolute path: ${JSON.stringify(dir)}`);
+  }
+  const kind = async (path: string) => {
+    try {
+      const stat = await fs.promises.lstat(path);
+      return stat.isDirectory() ? 'folder' : stat.isFile() ? 'file' : 'other';
+    } catch (error) {
+      if (code(error) === 'ENOENT') return 'missing';
+      throw error;
+    }
+  };
+  if (await kind(join(dir, '.git')) !== 'folder' || await kind(join(dir, 'project.json')) !== 'file') {
+    throw new JournalError(`Not a project repository (expected .git and project.json): ${dir}`);
   }
 }
 
@@ -189,6 +212,7 @@ async function finish(fs: JournalFilesystem, dir: string): Promise<void> {
 export async function writeBatch(
   fs: JournalFilesystem, dir: string, changes: readonly FileChange[], options: JournalOptions = {},
 ): Promise<void> {
+  await assertRepositoryDir(fs, dir);
   for (const change of changes) {
     assertWritablePath(change.path);
     if (change.path === 'project.json' && 'delete' in change) throw new JournalError('project.json cannot be deleted.');
@@ -225,6 +249,7 @@ export async function writeBatch(
  * Returns true if a published journal was replayed.
  */
 export async function replayJournal(fs: JournalFilesystem, dir: string, options: JournalOptions = {}): Promise<boolean> {
+  await assertRepositoryDir(fs, dir);
   const folder = journalDir(dir);
   const unpublished = join(folder, 'journal.json.tmp');
   if (await exists(fs, unpublished)) await fs.promises.unlink(unpublished);
