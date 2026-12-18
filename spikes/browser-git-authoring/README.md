@@ -189,10 +189,17 @@ define this stage.
   `expectedCount` matches, lists candidates for ambiguous quotes, and notes
   quote-style or line-break differences. Edits to annotated text return
   `unsupported` until annotation remapping. `invoke` is now asynchronous.
-- **Next:** `changes`, `status`, `commit`, and `history`, with text diffs from
-  `@codemirror/merge`. In progress: [changes.ts](changes.ts) compares two
-  snapshots by `$id` (added, removed, moved, slug changes, reordering, and
-  field changes) and produces unified line hunks with word-level changes.
+- **Done:** the change tools, with [tests](history.test.ts).
+  [changes.ts](changes.ts) compares two snapshots by `$id` (added, removed,
+  moved, slug changes, reordering, and field changes) and produces unified
+  line hunks with word-level changes; [history.ts](history.ts) loads commits
+  with isomorphic-git, commits only `project.json` and `files/`, and lists the
+  log. `changes`, `status`, `commit`, and `history` (optionally for one node or
+  field, followed by `$id`) are session tools, and edit results now include
+  diffs. Committing advances the revision because `HEAD` moved.
+- **Next:** keep the original form of unchanged words in replacements,
+  `lines` on `replaceText`, `position` in `outline` and `read`, then rerun the
+  affected edit cards.
 
 A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
 console's writable mode (`--new-workspace`, then `--dir <repository>
@@ -201,7 +208,7 @@ runnable edit cards passed an independent [check](eval/check-edits.ts) of
 every project file.
 
 ```powershell
-node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts
+node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts
 ```
 
 To evaluate the read tools as an agent would, use the [console](explore.ts)

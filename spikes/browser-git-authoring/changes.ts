@@ -198,6 +198,11 @@ function reorderedItems(before: readonly string[], after: readonly string[]): Se
   return new Set(after.filter((id) => !kept.has(id)));
 }
 
+/** The node's address in `model`, or undefined when it has no node with that ID. */
+export function nodeAddress(model: ProjectModel, schema: Schema, id: string): string | undefined {
+  return indexNodes(model, schema).get(id)?.address;
+}
+
 /** Changes from `before` to `after`, in the after snapshot's narrative order, then removals. */
 export function compareProjects(before: ProjectModel, after: ProjectModel, schema: Schema, scope = ''): Change[] {
   const old = indexNodes(before, schema);
@@ -220,19 +225,21 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
   const changes: Change[] = [];
   for (const [id, node] of current) {
     const previous = old.get(id);
-    if (!inScope(node.address) && !(previous && inScope(previous.address))) continue;
+    const nodeInScope = inScope(node.address) || (previous !== undefined && inScope(previous.address));
+    const fieldScope = !nodeInScope && (scope.startsWith(`${node.address}/`) || (node.address === '' && scope !== ''));
+    if (!nodeInScope && !fieldScope) continue;
     const common = { $id: id, address: node.address };
     if (!previous) {
-      changes.push({ kind: 'added', ...common, type: node.type, ...label(after, node, schema) });
+      if (nodeInScope) changes.push({ kind: 'added', ...common, type: node.type, ...label(after, node, schema) });
       continue;
     }
-    if (previous.collection?.key !== node.collection?.key) {
+    if (nodeInScope && previous.collection?.key !== node.collection?.key) {
       changes.push({ kind: 'moved', $id: id, from: previous.address, to: node.address });
-    } else if (previous.value.$slug !== node.value.$slug) {
+    } else if (nodeInScope && previous.value.$slug !== node.value.$slug) {
       // Only the renamed node is reported; its descendants' addresses follow from it.
       changes.push({ kind: 'slugChanged', $id: id, from: previous.address, to: node.address });
     }
-    if (reordered.has(id)) {
+    if (nodeInScope && reordered.has(id)) {
       changes.push({ kind: 'reordered', ...common, collection: node.collection!.address, position: node.collection!.index + 1 });
     }
     const fields = typeFields(schema, node.type);
@@ -242,6 +249,7 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
       const from = was.get(name);
       const to = now.get(name);
       const address = child(node.address, name);
+      if (!nodeInScope && !inScope(address)) continue;
       const fromValue = from?.kind === 'text' ? from.text : from?.value;
       const toValue = to?.kind === 'text' ? to.text : to?.value;
       if (JSON.stringify(fromValue) === JSON.stringify(toValue)) continue;

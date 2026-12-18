@@ -12,7 +12,6 @@ import { excerpt, findAll, isBlankQuery } from './textmatch.ts';
 
 export interface BatchResult {
   readonly model: ProjectModel;
-  readonly changes: readonly Record<string, unknown>[];
   readonly notes: readonly string[];
 }
 
@@ -22,7 +21,6 @@ type FieldTarget = Extract<Resolved, { kind: 'textField' | 'valueField' }>;
 const supported = ['replaceText', 'setField', 'retitle'];
 const planned = ['insert', 'move', 'freshenSlug', 'setSlug', 'remove', 'annotate'];
 const candidateLimit = 5;
-const shortText = 200;
 const curly = /[\u2018\u2019\u201C\u201D]/;
 const straight = /['"]/;
 
@@ -193,15 +191,10 @@ function retitle(base: ProjectModel, schema: Schema, draft: Draft, op: Args, not
   return target;
 }
 
-function isShort(text: unknown): text is string {
-  return typeof text === 'string' && !text.includes('\n') && text.length <= shortText;
-}
-
 export function applyBatch(base: ProjectModel, schema: Schema, operations: unknown): BatchResult {
   if (!Array.isArray(operations) || operations.length === 0) throw invalid('operations must be a nonempty array.');
   const draft = new Draft(base);
   const notes: string[] = [];
-  const touched = new Map<string, { target: FieldTarget; before: unknown }>();
   for (const [index, raw] of operations.entries()) {
     try {
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('Each operation must be an object.');
@@ -211,14 +204,9 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
         throw invalid(`Unknown operation ${String(name)}.`, { operations: [...supported, ...planned] });
       }
       if (!supported.includes(name)) throw new ProjectError('unsupported', `${name} is not implemented yet.`);
-      const target = name === 'replaceText' ? replaceText(base, schema, draft, op, notes, index)
-        : name === 'setField' ? setField(base, schema, draft, op)
-          : retitle(base, schema, draft, op, notes, index);
-      const key = `${target.owner.id}:${target.fieldPath.join('/')}`;
-      if (!touched.has(key)) {
-        const before = target.kind === 'textField' ? target.text : target.value;
-        touched.set(key, { target, before });
-      }
+      if (name === 'replaceText') replaceText(base, schema, draft, op, notes, index);
+      else if (name === 'setField') setField(base, schema, draft, op);
+      else retitle(base, schema, draft, op, notes, index);
     } catch (error) {
       if (error instanceof ProjectError) {
         throw new ProjectError(error.code, `Operation ${index}: ${error.message}`, { ...error.details, operation: index });
@@ -228,14 +216,5 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
   }
   const model: ProjectModel = { document: draft.document, files: draft.files };
   assertValidProject(model, schema);
-  const changes: Record<string, unknown>[] = [];
-  for (const { target, before } of touched.values()) {
-    const after = target.kind === 'textField' ? draft.getText(target) : draft.getValue(target);
-    if (JSON.stringify(after) === JSON.stringify(before)) continue;
-    const common = { $id: target.owner.id, address: target.address };
-    changes.push(target.kind === 'valueField' || (isShort(before) && isShort(after))
-      ? { kind: 'fieldChanged', ...common, from: before, to: after }
-      : { kind: 'textEdited', ...common });
-  }
-  return { model, changes, notes };
+  return { model, notes };
 }

@@ -49,7 +49,13 @@ for (const backend of ['disk', 'memory'] as const) {
     });
     assert.notEqual(result.revision, before);
     assert.equal(result.revision, session.revision);
-    assert.deepEqual(result.changes, [{ kind: 'textEdited', $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', address: `${scene}/text` }]);
+    const [change] = result.changes;
+    assert.deepEqual({ ...change, diff: undefined, words: undefined },
+      { kind: 'textEdited', $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', address: `${scene}/text`,
+        diff: undefined, words: undefined });
+    assert.deepEqual(change.words.map(({ removed, added }: any) => [removed, added]), [['polite', 'proper']]);
+    assert.match(change.diff, /^-I didn’t think it polite to listen, sir\.$/m);
+    assert.match(change.diff, /^\+I didn’t think it proper to listen, sir\.$/m);
     assert.deepEqual(result.files, { written: [sceneFile.join('/')], deleted: [] });
     assert.match(await sceneText(), /I didn’t think it proper to listen, sir\./);
     const reread: any = session.read({ address: `${scene}/text`, lines: { from: 12, to: 12 } });

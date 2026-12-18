@@ -27,16 +27,23 @@ Commands: tool [positional] [key=value ...]   or   tool {"json": "arguments"}
   edit setField field=<field> value="new value"
   edit retitle node=<node> title="New title"
   edit {"operations": [ ... ], "dryRun": true}     (several operations in one batch)
-Positional argument: address (outline, read), query (search), cursor (more), type (describe), op (edit).
-Editing requires --writable on a disposable repository from --new-workspace; edits fill in the
-current revision automatically. Use / or "" for the root address. Lines starting with # are comments.
+  status
+  changes HEAD [to=<commit>] [scope=<address>]   (from HEAD or a commit ID to the working copy)
+  commit "One-line summary"
+  history [address] [limit=5]
+Positional argument: address (outline, read, history), query (search), cursor (more), type (describe),
+op (edit), from (changes), summary (commit).
+Editing and the history tools require --writable on a disposable repository from --new-workspace; edits fill in
+the current revision automatically. Use / or "" for the root address. Lines starting with # are comments.
 Type exit to quit. Batch files must be UTF-8. Failed commands exit with code 1 and appear in the transcript.`;
 
 const positional: Readonly<Record<string, string>> = {
   outline: 'address', read: 'address', search: 'query', more: 'cursor', describe: 'type', edit: 'op',
+  changes: 'from', commit: 'summary', history: 'address',
 };
 const stringArguments = new Set([
   'address', 'query', 'scope', 'cursor', 'type', 'revision', 'op', 'field', 'find', 'replace', 'node', 'title',
+  'from', 'to',
 ]);
 const listArguments = new Set(['types', 'fields']);
 const batchArguments = new Set(['revision', 'dryRun']);
@@ -76,13 +83,14 @@ function tokenize(line: string): Token[] {
   return tokens;
 }
 
-function value(key: string, text: string): unknown {
+function value(tool: string, key: string, text: string): unknown {
   if ((key === 'address' || key === 'scope') && text === '/') return '';
   if (key === 'lines') {
     const range = /^(\d+)-(\d+)$/.exec(text);
     if (range) return { from: Number(range[1]), to: Number(range[2]) };
   }
-  if (stringArguments.has(key)) return text;
+  // search's summary is a boolean; commit's is text.
+  if (stringArguments.has(key) || (tool === 'commit' && key === 'summary')) return text;
   if (listArguments.has(key) && !text.startsWith('[')) return text.split(',');
   try {
     return JSON.parse(text);
@@ -98,11 +106,11 @@ function parseTokens(tool: string, tokens: readonly Token[]): Parsed {
   for (const token of tokens) {
     const key = token.equals > 0 ? token.text.slice(0, token.equals) : '';
     if (/^[A-Za-z]+$/.test(key)) {
-      args[key] = value(key, token.text.slice(token.equals + 1));
+      args[key] = value(tool, key, token.text.slice(token.equals + 1));
     } else {
       const name = positional[tool];
       if (!name || name in args) throw new Error(`Unexpected positional argument "${token.text}" for ${tool}.`);
-      args[name] = value(name, token.text);
+      args[name] = value(tool, name, token.text);
     }
   }
   if (tool === 'edit' && typeof args.op === 'string') {

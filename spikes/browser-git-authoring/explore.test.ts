@@ -17,6 +17,8 @@ test('console commands map positional and key=value arguments to tool arguments'
   assert.deepEqual(parseCommand('read {"address": "script", "lines": {"from": 1, "to": 2}}'),
     { tool: 'read', args: { address: 'script', lines: { from: 1, to: 2 } } });
   assert.deepEqual(parseCommand('describe'), { tool: 'describe', args: {} });
+  assert.deepEqual(parseCommand('commit true'), { tool: 'commit', args: { summary: 'true' } });
+  assert.deepEqual(parseCommand('changes 0a3d779 to=HEAD'), { tool: 'changes', args: { from: '0a3d779', to: 'HEAD' } });
   assert.deepEqual(parseCommand('outline /'), { tool: 'outline', args: { address: '' } });
   assert.deepEqual(parseCommand('search x scope=/'), { tool: 'search', args: { query: 'x', scope: '' } });
   assert.equal(parseCommand('  # comment'), null);

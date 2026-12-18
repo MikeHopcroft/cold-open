@@ -154,7 +154,7 @@ test('truncated is true exactly when more follows, and continuation pages report
   const first: any = session.search({ query: 'sir.', scope: `${scene}/text`, limit: 5 });
   assert.deepEqual({ ...first.truncation, next: undefined },
     { truncated: true, reason: 'limit', returned: 5, total: 6, next: undefined });
-  assert.deepEqual(session.more({ cursor: first.truncation.next }).truncation,
+  assert.deepEqual((await session.more({ cursor: first.truncation.next })).truncation,
     { truncated: false, returned: 1, total: 6, offset: 5 });
   assert.deepEqual((session.read({ address: `${scene}/text`, lines: { from: 69, to: 80 } }) as any).truncation,
     { truncated: false, returned: 5, total: 73 });

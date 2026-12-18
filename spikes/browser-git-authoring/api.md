@@ -5,8 +5,9 @@
 The read tools (`outline`, `read`, `search`, `more`, `describe`) are
 implemented in [api.ts](api.ts). `edit` is implemented in [edit.ts](edit.ts)
 for `replaceText`, `setField`, and `retitle`, writing through the
-[journal](journal.ts); the other operations return `unsupported`, and the
-change tools are not implemented yet.
+[journal](journal.ts); the other operations return `unsupported`. The change
+tools (`changes`, `status`, `history`, `commit`) are implemented with
+[changes.ts](changes.ts) and [history.ts](history.ts).
 Scripted scenarios and the eventual Azure agent tools call the same functions.
 Implement each tool and operation only when a scenario needs it. Examples use
 real [fixture](fixture/project.json) addresses, text, and counts, and the read
@@ -67,8 +68,10 @@ changes many times between commits. They are not content hashes either: the
 requests even when text has returned to earlier bytes. The spike can use a
 per-workspace nonce plus a counter.
 
-- Each successful `edit` returns a new revision. `commit` records the current
-  revision and does not change content.
+- Each successful `edit` returns a new revision. `commit` does not change
+  content, but it moves `HEAD`, so it also returns a new revision; this
+  expires cursors over `changes` and `history` that were computed against the
+  old `HEAD`.
 - Reads accept an optional `revision`, a commit ID, or `HEAD` to read history.
   Without it they read the current working copy. History reads are not
   implemented yet and return `unsupported`.
@@ -311,13 +314,19 @@ slug rules, and path limits for a node type, or a list of types without `type`.
 changes(args: { from: string; to?: string; scope?: string; limit?: number })
 ```
 
-Compares two snapshots (commit IDs, `HEAD`, or `working`; `to` defaults to
-`working`). There is no Git CLI or `git diff`: isomorphic-git's tree walk
-compares blob IDs to find changed files. Then both sides' `project.json` and
-changed text files are loaded. Each `files/<shard>/<$id>/<field path>` file maps to its
+Compares two snapshots (`working`, `HEAD`, or a commit ID of at least four
+hex characters; `to` defaults to `working`). There is no Git CLI or
+`git diff`: [history.ts](history.ts) loads a commit's `project.json` and
+`files/` blobs with isomorphic-git, and [changes.ts](changes.ts) compares the
+two models. Each `files/<shard>/<$id>/<field path>` file maps to its
 node and field, and nodes are matched on `$id`, so moves and renames are
 reported as such rather than as deletions and additions. Git snapshots remain
-the authority; no operation log is involved.
+the authority; no operation log is involved. Loaded commits are cached per
+session. The result names both sides (`HEAD` as `HEAD (<commit>)`) and pages
+with `limit` (default 50) and `more`.
+
+`scope` limits the result to a node and its descendants, or to one field. A
+node that moved is in scope if either its old or new address is.
 
 | `kind` | Details |
 | --- | --- |
@@ -325,16 +334,21 @@ the authority; no operation log is involved.
 | `moved` | `from` and `to` addresses |
 | `reordered` | Collection address and new position |
 | `slugChanged` | `from` and `to` addresses |
-| `fieldChanged` | Value or single-line text field `address`, `from`, `to` |
+| `fieldChanged` | Value or single-line text field (up to 200 characters) `address`, `from`, `to` |
 | `textEdited` | Text field `address`, a unified `diff` with two context lines, and `words` |
-| `annotation` | `effect`: `remapped`, `touched`, or `detached` |
+| `annotation` | `effect`: `remapped`, `touched`, or `detached` (not implemented yet) |
 
-Text changes are computed with `@codemirror/merge`, added as a dependency when
-`changes` is implemented. Its `diff` returns changed ranges in the same
-half-open UTF-16 offsets as the annotation model. The API formats line hunks
-from those ranges, and its word-aligned `presentableDiff` supplies `words`:
-a `{before, removed, added, after}` excerpt for each change. In prose, a
-one-word change then does not require comparing whole paragraph lines.
+Changes are listed in narrative order, each node's fields in schema order,
+then removals.
+
+Text changes are computed with the `diff` function of `@codemirror/merge`.
+Lines are diffed first, with each distinct line encoded as one character, and
+formatted as unified hunks that merge when at most four unchanged lines
+separate them. Changed lines are then diffed by character and widened to whole
+words, giving `words`: a `{before, removed, added, after}` excerpt for each
+change. In prose, a one-word change then does not require comparing whole
+paragraph lines. (The library's `presentableDiff` did not widen changes such
+as `olite` → `roper` to whole words, so the widening is the API's own.)
 Diffs are only for presentation and are never used to remap annotations.
 
 ### `status`
@@ -343,7 +357,10 @@ Diffs are only for presentation and are never used to remap annotations.
 status()
 ```
 
-Equivalent to `changes({ from: 'HEAD' })`, plus the current revision.
+Returns the current revision, the `head` commit (`commit`, `summary`,
+`time`), and the number of `uncommitted` changes. When there are any, it also
+returns their count by `kind` and a hint to call `changes({ from: 'HEAD' })`
+for details, keeping the routine check small.
 
 ### `history`
 
@@ -351,8 +368,16 @@ Equivalent to `changes({ from: 'HEAD' })`, plus the current revision.
 history(args: { address?: string; limit?: number })
 ```
 
-Returns commits newest first with `commit`, `parent`, `summary`, and time.
-With `address`, only commits that changed it.
+Returns commits reachable from `HEAD`, newest first, with `commit`, `parent`,
+`summary`, `author`, and `time`, paged with `limit` (default 20) and `more`.
+With `address` (a node or field in the working copy), only commits that
+changed it, each with its `changes` count. The node is followed by `$id`, so
+commits made before a move or slug change are still found. The root commit
+is included with `initial: true` when the node already existed. This loads
+every commit, which is fine for a spike's short history.
+
+`changes`, `status`, `history`, and `commit` need a session opened with
+`openWritable`; read-only sessions return `unsupported`.
 
 ## Making changes
 
@@ -376,9 +401,9 @@ batch that changes nothing returns the current revision with a note. If a
 write fails after the journal is published, the error propagates and the
 session keeps its previous state; reopening the session completes the batch.
 
-Until the change tools exist, `changes` reports `fieldChanged` with `from` and
-`to` for value fields and short single-line text, and `textEdited` without a
-`diff` for other text. Editing a text field that has annotations returns
+The `changes` in an edit result are the comparison of the batch's base and
+final states, in the same shape as the `changes` tool, so text edits include
+their `diff` and `words`. Editing a text field that has annotations returns
 `unsupported` until annotation remapping exists.
 
 A batch can be planned entirely from one read:
@@ -467,8 +492,12 @@ edits are reserved for the browser editor, which already tracks positions.
 commit(args: { summary: string })
 ```
 
-Commits the working copy and returns `commit`, `parent`, `revision`, and the
-physical `changedFiles` count.
+Stages every change to `project.json` and `files/` (including deletions) and
+commits it as the spike's fixed author, then returns the new `revision`,
+`commit`, `parent`, `summary`, and the physical `changedFiles` count. Other
+files in the working tree are never committed. `summary` must be one nonblank
+line of at most 200 characters. With nothing to commit, it returns
+`commit: null` and a note. Commits wait for any pending edits.
 
 ### Deferred
 
@@ -603,18 +632,25 @@ await project.edit({
 {
   "revision": "r2",
   "changes": [
+    { "kind": "fieldChanged", "$id": "25c96788…",
+      "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/title",
+      "from": "I.1 - Cucumber Sandwiches and Marriage", "to": "I.1 - Cucumber Sandwiches" },
     { "kind": "textEdited", "$id": "25c96788…",
       "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
       "diff": "@@ -10,5 +10,5 @@\n \n LANE.\n-I didn’t think it polite to listen, sir.\n+I didn’t think it proper to listen, sir.\n \n ALGERNON.",
-      "words": [{ "before": "I didn’t think it ", "removed": "polite", "added": "proper", "after": " to listen, sir." }] },
-    { "kind": "fieldChanged", "$id": "25c96788…",
-      "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/title",
-      "from": "I.1 - Cucumber Sandwiches and Marriage", "to": "I.1 - Cucumber Sandwiches" }
+      "words": [{ "before": "I didn’t think it ", "removed": "polite", "added": "proper", "after": " to listen, sir." }] }
   ],
-  "annotations": [],
-  "notes": ["Operation 1: the title changed; the node's address (slug) is unchanged."]
+  "notes": ["Operation 1: the title changed; the node's address (slug) is unchanged."],
+  "files": {
+    "written": ["project.json", "files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt"],
+    "deleted": []
+  }
 }
 ```
+
+The title comes first because changes follow the schema's field order, not
+the order of the operations. Once annotation remapping exists, the result also
+reports affected annotations.
 
 `@@ -10,5 +10,5 @@` is a unified-diff hunk header: the hunk covers five lines
 starting at line 10, in both the old (`-`) and new (`+`) versions. Line 12 is
@@ -651,12 +687,19 @@ await project.edit({
 Review and commit:
 
 ```ts
-await project.status();   // same change shape as the edit result
+await project.status();
 await project.commit({ summary: 'Tighten Lane’s reply; shorten the I.1 title.' });
 ```
 
 ```json
-{ "commit": "9b41c0e…", "parent": "e3f07a2…", "revision": "r2", "changedFiles": 2 }
+{ "revision": "r2", "head": { "commit": "0a3d779…", "summary": "Initialize canonical Earnest fixture", "time": "…" },
+  "uncommitted": 2, "kinds": { "fieldChanged": 1, "textEdited": 1 },
+  "hint": "Use changes from=HEAD for details." }
+```
+
+```json
+{ "revision": "r3", "commit": "eba14d2…", "parent": "0a3d779…",
+  "summary": "Tighten Lane’s reply; shorten the I.1 title.", "changedFiles": 2 }
 ```
 
 `changedFiles` counts physical files (`project.json` and the scene's
