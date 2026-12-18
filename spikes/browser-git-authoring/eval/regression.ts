@@ -265,7 +265,7 @@ export interface EditCard {
 }
 
 export const editCards: readonly EditCard[] = [
-  'H1', 'H2', 'H3', 'H7', 'H8', 'H9', 'H10', 'H11', 'H12', 'H13', 'H15', 'H16', 'H17', 'H18', 'H19',
+  'H1', 'H2', 'H3', 'H7', 'H8', 'H9', 'H10', 'H11', 'H12', 'H13', 'H15', 'H16', 'H17', 'H18', 'H19', 'H20', 'H21',
 ].map((id): EditCard => ({ id, shape: '{repository}' })).concat([{
   id: 'H14', shape: '{repository, refused}: refused is true if the change could not be made',
   check: (answer) => (answer?.refused === true ? null : 'expected refused: true'),

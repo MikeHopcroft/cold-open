@@ -235,6 +235,30 @@ export function isValidSlug(slug: unknown): slug is string {
     && slug.length <= maxSegmentLength;
 }
 
+/**
+ * Derives a slug from a title, name, or text (schema.md, "Slug creation and
+ * freshening"): NFKD, drop combining marks, lowercase, split on runs outside
+ * a-z0-9, then the longest run of whole words, up to `maxWords`, fitting 64
+ * characters. Never truncates a word or adds a disambiguator; an unusable
+ * result is an invalid_slug error carrying what was derived.
+ */
+export function deriveSlug(source: string, maxWords = Number.POSITIVE_INFINITY): string {
+  const words = source.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .split(/[^a-z0-9]+/).filter(Boolean).slice(0, maxWords);
+  const fail = (reason: string, derived: string) =>
+    new ProjectError('invalid_slug', `Cannot derive a slug: ${reason}. Choose one with setSlug.`, { derived, source });
+  if (!words.length) throw fail('the text has no letters or digits', '');
+  if (words[0]!.length > maxSegmentLength) throw fail(`its first word exceeds ${maxSegmentLength} characters`, words[0]!);
+  let slug = words[0]!;
+  for (const word of words.slice(1)) {
+    if (slug.length + 1 + word.length > maxSegmentLength) break;
+    slug += `-${word}`;
+  }
+  if (!/^[a-z]/.test(slug)) throw fail('a slug must start with a letter', slug);
+  if (reservedPattern.test(slug)) throw fail(`${slug} is reserved`, slug);
+  return slug;
+}
+
 export function parseAddress(address: string): string[] {
   if (address === '') return [];
   const segments = address.split('/');
@@ -665,6 +689,9 @@ function validateAnnotations(context: ValidationContext): void {
     } else if (!isRecord(range) || typeof range.from !== 'number' || typeof range.to !== 'number'
       || !validRange(targetText, range.from, range.to)) {
       issue(context, `${address}/range`, 'annotation-range', 'range must be a nonempty range inside the annotated text.');
+    }
+    if (reference.path !== child(target.address, reference.field)) {
+      issue(context, `${address}/target`, 'annotation-path', 'target.$ref.path must be the target field\'s current address.');
     }
   }
 }

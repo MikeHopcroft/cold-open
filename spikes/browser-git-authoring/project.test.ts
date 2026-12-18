@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { memfs } from 'memfs';
 import {
   loadProject, parseAddress, projectFiles, ProjectError, resolveAddress, textFilePath, isTextFilePath, textVersion, validateProject,
+  deriveSlug,
 } from './project.ts';
 import type { ProjectModel } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from './workspace.ts';
@@ -41,6 +42,18 @@ function annotation(path: string): Record<string, unknown> {
     source: { version: textVersion('x'), text: 'x', from: 0, to: 1 },
   };
 }
+
+test('slugs derive from whole words of the normalized title, never truncating or disambiguating', () => {
+  assert.equal(deriveSlug('I.1 - Cucumber Sandwiches'), 'i-1-cucumber-sandwiches');
+  assert.equal(deriveSlug('Crème Brûlée — à la Façon'), 'creme-brulee-a-la-facon');
+  assert.equal(deriveSlug('Algernon prizes the expression of his piano playing over accuracy', 8),
+    'algernon-prizes-the-expression-of-his-piano-playing');
+  const long = `${'word '.repeat(20)}end`;
+  assert.equal(deriveSlug(long), Array(13).fill('word').join('-'), 'the longest run of whole words within 64');
+  for (const [source, derived] of [['1999', '1999'], ['Con', 'con'], ['— …', ''], ['x'.repeat(65), 'x'.repeat(65)]]) {
+    assert.throws(() => deriveSlug(source!), (error: ProjectError) => error.code === 'invalid_slug' && error.details.derived === derived, source);
+  }
+});
 
 test('text files resolve from their owner identity and field path, not the logical address', () => {
   const folder = `files/25/${sceneId}`;

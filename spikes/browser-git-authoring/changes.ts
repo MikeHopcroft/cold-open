@@ -294,8 +294,9 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
     const now = fieldValues(after, node, fields);
     const isAnnotation = node.type === 'annotation';
     for (const name of new Set([...was.keys(), ...now.keys()])) {
-      // An annotation's range and touched are reported together as one annotation change below.
-      if (isAnnotation && (name === 'range' || name === 'touched')) continue;
+      // An annotation's range and touched are reported together as one annotation change below;
+      // its target's path follows renames automatically and is not a change of its own.
+      if (isAnnotation && (name === 'range' || name === 'touched' || name === 'target')) continue;
       const from = was.get(name);
       const to = now.get(name);
       const address = child(node.address, name);

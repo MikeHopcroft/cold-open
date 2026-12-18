@@ -4,7 +4,8 @@
 [stage 3 of the plan](plan.md#3-implement-a-small-exploration-and-editing-api).
 The read tools (`outline`, `read`, `search`, `more`, `describe`) are
 implemented in [api.ts](api.ts). `edit` is implemented in [edit.ts](edit.ts)
-for `replaceText`, `setField`, `retitle`, and `annotate`, writing through the
+for `replaceText`, `setField`, `retitle`, `annotate`, `setSlug`, and
+`freshenSlug`, writing through the
 [journal](journal.ts); the other operations return `unsupported`. The change
 tools (`changes`, `status`, `history`, `commit`) are implemented with
 [changes.ts](changes.ts) and [history.ts](history.ts).
@@ -460,12 +461,31 @@ A batch can be planned entirely from one read:
 `through` moves the contiguous run of siblings from `node` to `through` in
 their base order. Both must be in the same collection.
 
+`setSlug` and `freshenSlug` change a collection member's own slug; nodes
+outside collections, such as `script`, have none (`wrong_kind`). The node's
+descendants' addresses follow it, and because text is
+[stored by identity](schema.md#physical-storage-by-identity) no files move:
+only `project.json` is written. The result reports a `slugChanged` change and
+a note giving the new address; annotation references to the node or its
+fields follow it silently. A slug that does not change gets a note instead.
+
 `freshenSlug` follows the
-[schema's slug rules](schema.md#slug-creation-and-freshening): it keeps the
-longest run of whole words fitting 64 characters, never truncates silently,
-and never appends disambiguators. Collisions and unusable results fail with
-`collision` or `invalid_slug`, including the `derived` slug, and over-limit
-paths fail with `path_too_long`. The caller then chooses a slug with `setSlug`.
+[schema's slug rules](schema.md#slug-creation-and-freshening): it derives the
+slug from the current title or name, including a title set earlier in the same
+batch, or else from the first eight words of the node's first text field (as
+the fixture's beat slugs were made). It keeps the longest run of whole words
+fitting 64 characters, never truncates a word, and never appends
+disambiguators. An unusable result, such as one starting with a digit, fails
+with `invalid_slug` and the `derived` slug; the caller then chooses one with
+`setSlug`.
+
+Sibling slugs are checked on the batch's final state, so two `setSlug`
+operations can swap names. A final duplicate fails with `collision`, the
+conflicting address, the operation that caused it, and, for `freshenSlug`,
+the `derived` slug. Over-limit addresses fail with `path_too_long`; with the
+current schema no rename can reach the 240-character limit (the deepest
+address is 224 characters with three 64-character slugs), so this is enforced
+only by validation for now.
 
 `annotate` creates the node `annotations/<slug>`. It accepts any text field
 outside `annotations`, such as a title, scene text, beat text, or character

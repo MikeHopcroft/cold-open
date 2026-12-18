@@ -1,7 +1,7 @@
 # Regression set
 
 **Status: curated from the [candidate cards](cards.md).** 20 read cards with
-answer keys and 16 edit cards, rerun after each change to the tools or the
+answer keys and 18 edit cards, rerun after each change to the tools or the
 brief. [regression.ts](regression.ts) lists the cards and computes the read
 keys from the [fixture](../fixture/project.json) directly, independently of
 the API's own matching and addressing code. [check-edits.ts](check-edits.ts)
@@ -24,7 +24,7 @@ D1 (whether a silent presence counts), and E4 (two beats mention a cuff).
 The edit cards are every card that runs with the current operations, plus
 H16, which changes only some occurrences of a repeated phrase, so it needs
 `lines` or more quoted context. H2, H17, H18, and H19 exercise annotations:
-by lines, by quote, kept attached through an edit, and resolved.
+by lines, by quote, kept attached through an edit, and resolved. H20 and H21 change addresses: freshening a slug after a retitle, and swapping two siblings' slugs.
 
 ## Cards
 
@@ -66,6 +66,8 @@ by lines, by quote, kept attached through an edit, and resolved.
 | H17 | In I.1, add the note "Too stiff?" to Lane's line "I didn't think it polite to listen, sir." | `{repository}` |
 | H18 | In I.1, add the note "Check tone." to Lane's line "I didn't think it polite to listen, sir.", then change "polite" to "proper" so that the note stays attached. | `{repository}` |
 | H19 | Add the note "Shorter?" to the title of I.3, then mark the note resolved. | `{repository}` |
+| H20 | Retitle I.9 "I.9 - Off to the Country" and update its address to match the new title. | `{repository}` |
+| H21 | Exchange the addresses of scenes I.9 and I.10, keeping their titles and order. | `{repository}` |
 
 Where a line could reasonably be either a speech heading or the first line
 after it (B1), or either line of a two-line quotation (B10, C6), both are

@@ -124,3 +124,5 @@ for their tools. Results are checked by script against the edited workspace.
 | H17 | In I.1, add the note "Too stiff?" to Lane's line "I didn't think it polite to listen, sir." | 1 | `annotate` with a quote | now |
 | H18 | In I.1, add the note "Check tone." to Lane's line "I didn't think it polite to listen, sir.", then change "polite" to "proper" so that the note stays attached. | 2 | `replaceText` keeps an annotation attached; `setField` would detach it | now |
 | H19 | Add the note "Shorter?" to the title of I.3, then mark the note resolved. | 2 | Annotating a title; resolving with `setField` | now |
+| H20 | Retitle I.9 "I.9 - Off to the Country" and update its address to match the new title. | 2 | `retitle`, then `freshenSlug` (scenario step 5) | now |
+| H21 | Exchange the addresses of scenes I.9 and I.10, keeping their titles and order. | 2 | A slug swap in one edit (scenario step 6) | now |

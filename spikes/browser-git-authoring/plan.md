@@ -202,17 +202,20 @@ truncate slugs.
    filesystem adapter (native, memory, LightningFS). Read tools do not depend
    on this mechanism.
 
-   **Implemented, awaiting review:** [journal.ts](journal.ts) with
-   [tests](journal.test.ts). The journal and temporary files live in
-   `.git/cold-open/`, never in the project. Renames retry briefly on
-   transient Windows lock errors. On memfs, which leaves a hidden entry when a
-   rename replaces a file, the journal removes the old file first; crash
-   atomicity is moot in memory. LightningFS remains unverified.
+   **Done:** [journal.ts](journal.ts) with [tests](journal.test.ts), reviewed.
+   The journal and temporary files live in `.git/cold-open/`, never in the
+   project, and both writing and replay first check that the directory is a
+   project repository. Renames retry briefly on transient Windows lock
+   errors. On memfs, which leaves a hidden entry when a rename replaces a
+   file, the journal removes the old file first; crash atomicity is moot in
+   memory, and a test reproduces the memfs bug so the workaround can be
+   dropped when it is fixed. LightningFS remains unverified.
 3. **Done:** [project.ts](project.ts) validates whole projects, reporting each
    issue with its logical address.
-4. Bring in the CodeMirror text-change model by narrowly adapting
-   [text.ts](../text-editing-annotations/text.ts), and add `@codemirror/state`
-   and `@codemirror/merge` to the root package.
+4. **Done:** the CodeMirror text-change model is narrowly adapted in
+   [annotations.ts](annotations.ts) from
+   [text.ts](../text-editing-annotations/text.ts), and `@codemirror/state`
+   and `@codemirror/merge` are dependencies of the root package.
 
 ### Implementation order
 
@@ -222,8 +225,8 @@ Build in scenario order so that each slice is independently testable:
    project, plus `describe`.
 2. **Done:** `edit` with `replaceText`, `setField`, and `retitle`, plus
    `changes`, `status`, `commit`, and `history` (scenario steps 1, 2, and 4).
-3. `annotate` and annotation mapping (step 3).
-4. `freshenSlug`, `setSlug`, and swaps (steps 5 and 6).
+3. **Done:** `annotate` and annotation mapping (step 3).
+4. **Done:** `freshenSlug`, `setSlug`, and swaps (steps 5 and 6).
 5. `move`, `insert`, labels, and `through` (step 7).
 
 **Acceptance:** Focused tests establish successful operations and explicit

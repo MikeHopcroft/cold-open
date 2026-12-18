@@ -71,6 +71,19 @@ const cards: Record<string, Record<string, Expected>> = {
   H17: { 'text unchanged': () => {} },
   H18: { 'curly kept': ({ files }) => replaceOnce(files, i1, curlyLine, curlyLine.replace('polite', 'proper')) },
   H19: { 'text unchanged': () => {} },
+  H20: {
+    'retitled and freshened': ({ document }) => {
+      const nine = scene(document, 'i-9-packing-for-bunbury');
+      nine.title = 'I.9 - Off to the Country';
+      nine.$slug = 'i-9-off-to-the-country';
+    },
+  },
+  H21: {
+    swapped: ({ document }) => {
+      const [nine, ten] = [scene(document, 'i-9-packing-for-bunbury'), scene(document, 'i-10-the-shirt-cuff-secret')];
+      [nine.$slug, ten.$slug] = [ten.$slug, nine.$slug];
+    },
+  },
 };
 
 interface AnnotationExpectation {

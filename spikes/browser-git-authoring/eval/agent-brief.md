@@ -119,9 +119,12 @@ read again.
 | `setField` | `field`, `value` | Replaces a whole field's value. |
 | `retitle` | `node`, `title` | Changes a node's title; its address stays the same. |
 | `annotate` | `field` (text field address), `slug` (lowercase words joined by hyphens), `body`, and optionally `find`, `findEnd`, `lines` | Attaches a note at `annotations/<slug>` to the whole field, to the text matching `find` (exactly once), to the span from `find` to `findEnd`, or to whole `lines`. Resolve it with `setField` on `annotations/<slug>/resolved`. |
+| `setSlug` | `node`, `slug` | Changes the last part of a node's address. Its descendants' addresses change with it. |
+| `freshenSlug` | `node` | Derives the node's slug from its current title, for example after `retitle` in the same edit. |
 
-Other operations (`insert`, `move`, `remove`, `setSlug`, `freshenSlug`) are
-not available yet and return `unsupported`.
+Other operations (`insert`, `move`, `remove`) are not available yet and return
+`unsupported`. Sibling slugs must be unique once the whole edit is applied, so
+one edit can swap two siblings' slugs.
 
 Annotations follow the text they cover. `replaceText` changes only the words
 that differ, so annotations on the rest stay attached; `setField` and

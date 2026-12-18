@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mapAnchor } from './annotations.ts';
 import type { TextChange } from './annotations.ts';
 import {
-  assertValidProject, isValidSlug, ProjectError, resolveAddress, textFilePath, textVersion, typeFields,
+  assertValidProject, deriveSlug, isValidSlug, ProjectError, resolveAddress, textFilePath, textVersion, typeFields,
+  validateProject, walkProject,
 } from './project.ts';
 import type { ProjectModel, Resolved, Schema } from './project.ts';
 import { excerpt, findAll, isBlankQuery, preserveUnchanged } from './textmatch.ts';
@@ -22,8 +23,8 @@ export interface BatchResult {
 type Args = Record<string, unknown>;
 type FieldTarget = Extract<Resolved, { kind: 'textField' | 'valueField' }>;
 
-const supported = ['replaceText', 'setField', 'retitle', 'annotate'];
-const planned = ['insert', 'move', 'freshenSlug', 'setSlug', 'remove'];
+const supported = ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug'];
+const planned = ['insert', 'move', 'remove'];
 const candidateLimit = 5;
 const curly = /[\u2018\u2019\u201C\u201D]/;
 const straight = /['"]/;
@@ -63,6 +64,11 @@ class Draft {
     this.document = structuredClone(base.document);
     this.files = new Map(base.files);
     this.#nodes = indexNodes(this.document);
+  }
+
+  /** The draft's node object with this identity. */
+  node(id: string): Record<string, unknown> {
+    return this.#nodes.get(id)!;
   }
 
   /** The object holding a field, and the field's key, located by owner identity. */
@@ -332,6 +338,7 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
   if (!Array.isArray(operations) || operations.length === 0) throw invalid('operations must be a nonempty array.');
   const draft = new Draft(base);
   const notes: string[] = [];
+  const renames: Rename[] = [];
   for (const [index, raw] of operations.entries()) {
     try {
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('Each operation must be an object.');
@@ -344,6 +351,7 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
       if (name === 'replaceText') replaceText(base, schema, draft, op, notes, index);
       else if (name === 'setField') setField(base, schema, draft, op);
       else if (name === 'annotate') annotate(base, schema, draft, op, notes, index);
+      else if (name === 'setSlug' || name === 'freshenSlug') renames.push(rename(base, schema, draft, op, notes, index));
       else retitle(base, schema, draft, op, notes, index);
     } catch (error) {
       if (error instanceof ProjectError) {
@@ -353,6 +361,91 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
     }
   }
   const model: ProjectModel = { document: draft.document, files: draft.files };
+  refreshAnnotationPaths(model, schema);
+  assertNoCollisions(model, schema, renames);
   assertValidProject(model, schema);
   return { model, notes };
+}
+
+interface Rename {
+  readonly collection: string;
+  readonly slug: string;
+  readonly index: number;
+  /** True when freshenSlug derived the slug. */
+  readonly derived: boolean;
+}
+
+/**
+ * setSlug and freshenSlug change a collection member's own slug; its
+ * descendants' addresses follow, and no files move because text is stored by
+ * identity. Collisions are checked on the batch's final state, so two
+ * operations can swap sibling slugs.
+ */
+function rename(base: ProjectModel, schema: Schema, draft: Draft, op: Args, notes: string[], index: number): Rename {
+  allowOnly(op, op.op === 'setSlug' ? ['node', 'slug'] : ['node']);
+  const address = string(op, 'node');
+  const node = resolveAddress(base, address, schema);
+  if (node.kind !== 'node' || node.position === undefined) {
+    throw new ProjectError('wrong_kind', `${String(op.op)} expects a collection member, which has a slug.`,
+      { address, expected: ['collection member'], actual: node.kind === 'node' ? 'node outside a collection' : node.kind });
+  }
+  const collection = address.slice(0, address.lastIndexOf('/'));
+  let slug: string;
+  if (op.op === 'setSlug') {
+    slug = string(op, 'slug');
+    if (!isValidSlug(slug)) {
+      throw new ProjectError('invalid_slug', `Invalid slug ${JSON.stringify(slug)}: use lowercase words joined by hyphens, at most 64 characters.`,
+        { slug, pattern: '[a-z][a-z0-9]*(?:-[a-z0-9]+)*' });
+    }
+  } else {
+    slug = deriveSlug(...slugSource(base, schema, draft, node));
+  }
+  const target = draft.node(node.id);
+  if (target.$slug === slug) {
+    notes.push(`Operation ${index}: ${address} already has the slug ${slug}.`);
+  } else {
+    target.$slug = slug;
+    notes.push(`Operation ${index}: ${address} is now ${collection}/${slug}; its descendants' addresses follow, and no files move.`);
+  }
+  return { collection, slug, index, derived: op.op === 'freshenSlug' };
+}
+
+/** freshenSlug's source: the current title or name, or else the first eight words of the first text field. */
+function slugSource(base: ProjectModel, schema: Schema, draft: Draft, node: Extract<Resolved, { kind: 'node' }>): [string, number?] {
+  const fields = typeFields(schema, node.type);
+  for (const name of ['title', 'name']) {
+    if (fields[name]?.kind === 'text' && node.value[name] !== undefined) {
+      return [draft.getText(field(base, schema, `${node.address}/${name}`, ['textField']))];
+    }
+  }
+  const text = Object.entries(fields).find(([name, spec]) => spec.kind === 'text' && node.value[name] !== undefined);
+  if (!text) throw new ProjectError('invalid_slug', `A ${node.type} has no text to derive a slug from; use setSlug.`);
+  return [draft.getText(field(base, schema, `${node.address}/${text[0]}`, ['textField'])), 8];
+}
+
+/** Reports a duplicate sibling slug in the final state as a collision, naming the rename that caused it. */
+function assertNoCollisions(model: ProjectModel, schema: Schema, renames: readonly Rename[]): void {
+  for (const problem of validateProject(model, schema)) {
+    if (problem.rule !== 'duplicate-slug') continue;
+    const cause = [...renames].reverse().find((item) => `${item.collection}/${item.slug}` === problem.address);
+    throw new ProjectError('collision', `${problem.address} would name two siblings.`, {
+      address: problem.address, ...(cause ? { operation: cause.index } : {}), ...(cause?.derived ? { derived: cause.slug } : {}),
+      hint: 'Choose another slug with setSlug, or rename the other sibling in the same edit.',
+    });
+  }
+}
+
+/** Points every annotation's target path at its target field's current address, after renames. */
+function refreshAnnotationPaths(model: ProjectModel, schema: Schema): void {
+  const annotations = model.document.annotations;
+  if (!Array.isArray(annotations) || !annotations.length) return;
+  const addresses = new Map<string, string>();
+  for (const item of walkProject(model, resolveAddress(model, '', schema), schema)) {
+    if (item.kind === 'node') addresses.set(item.id, item.address);
+  }
+  for (const annotation of annotations as any[]) {
+    const reference = annotation?.target?.$ref;
+    const owner = reference ? addresses.get(reference.nodeId) : undefined;
+    if (owner !== undefined) reference.path = owner ? `${owner}/${reference.field}` : reference.field;
+  }
 }

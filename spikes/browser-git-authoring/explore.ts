@@ -27,6 +27,8 @@ Commands: tool [positional] [key=value ...]   or   tool {"json": "arguments"}
   edit setField field=<field> value="new value"
   edit retitle node=<node> title="New title"
   edit annotate field=<text field> slug=<slug> body="Note" [find="quote" [findEnd="end quote"]] [lines=1-33]
+  edit setSlug node=<node> slug=<new-slug>
+  edit freshenSlug node=<node>
   edit {"operations": [ ... ], "dryRun": true}     (several operations in one batch)
   status
   changes HEAD [to=<commit>] [scope=<address>]   (from HEAD or a commit ID to the working copy)

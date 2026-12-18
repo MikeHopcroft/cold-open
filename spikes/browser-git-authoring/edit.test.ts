@@ -365,6 +365,79 @@ test('annotate rejects bad slugs, collisions, annotations of annotations, and un
   await cleanup();
 });
 
+test('setSlug and freshenSlug rename a node: descendants follow, no files move, annotation paths follow', async (t) => {
+  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const session = await open();
+  await session.edit({
+    revision: session.revision,
+    operations: [{ op: 'annotate', field: `${scene}/text`, slug: 'reply', body: 'Check.', find: polite }],
+  });
+  const renamed = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches';
+  const result: any = await session.edit({
+    revision: session.revision,
+    operations: [
+      { op: 'retitle', node: scene, title: 'I.1 - Cucumber Sandwiches' },
+      { op: 'freshenSlug', node: scene },
+    ],
+  });
+  assert.deepEqual(result.files, { written: ['project.json'] }, 'text is stored by identity, so no files move');
+  assert.equal(result.notes[1], `Operation 1: ${scene} is now ${renamed}; its descendants' addresses follow, and no files move.`);
+  assert.deepEqual(result.changes.find((change: any) => change.kind === 'slugChanged'),
+    { kind: 'slugChanged', $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', from: scene, to: renamed });
+  assert.equal(result.changes.some((change: any) => change.address?.startsWith('annotations/')), false,
+    'the annotation path follows silently');
+  assert.deepEqual((session.read({ address: `${renamed}/text`, lines: { from: 12, to: 12 } }) as any).annotations
+    .map((annotation: any) => annotation.address), ['annotations/reply']);
+  assert.equal((session.read({ address: 'annotations/reply/target' }) as any).value.$ref.path, `${renamed}/text`);
+  assert.equal((await session.invoke('read', { address: scene }) as any).error.code, 'not_found');
+  const beat = `${renamed}/beats/algernon-prizes-the-expression-of-his-piano-playing`;
+  const fresh: any = await session.edit({ revision: session.revision, operations: [{ op: 'freshenSlug', node: beat }] });
+  assert.equal(fresh.notes[0], `Operation 0: ${beat} already has the slug algernon-prizes-the-expression-of-his-piano-playing.`,
+    'a beat derives from the first eight words of its text, as the fixture did');
+  const reopened = await ProjectSession.open(filesystem.promises, dir);
+  assert.equal((reopened.read({ address: renamed }) as any).$id, '25c96788-3df6-4aa7-a532-ccc5064303e8');
+  await cleanup();
+});
+
+test('slug swaps succeed in one batch; final collisions, invalid slugs, and nodes without slugs are refused', async (t) => {
+  const { open, cleanup } = await workspace(t);
+  const session = await open();
+  const nine = 'script/acts/act-i/scenes/i-9-packing-for-bunbury';
+  const ten = 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret';
+  await session.edit({
+    revision: session.revision,
+    operations: [
+      { op: 'setSlug', node: nine, slug: 'i-10-the-shirt-cuff-secret' },
+      { op: 'setSlug', node: ten, slug: 'i-9-packing-for-bunbury' },
+    ],
+  });
+  const entries = (session.outline({ address: 'script/acts/act-i/scenes', limit: 10 }) as any).entries.slice(8);
+  assert.deepEqual(entries.map(({ address, title }: any) => [address, title]), [
+    [ten, 'I.9 - Packing for Bunbury'], [nine, 'I.10 - The Shirt-cuff Secret'],
+  ]);
+  await rejectsWith('collision', () => session.edit({
+    revision: session.revision,
+    operations: [{ op: 'retitle', node: nine, title: 'Opening' }, { op: 'setSlug', node: nine, slug: 'i-10-the-shirt-cuff-secret' }],
+  }), { address: ten, operation: 1 });
+  await rejectsWith('collision', () => session.edit({
+    revision: session.revision,
+    operations: [
+      { op: 'retitle', node: 'script/acts/act-i/scenes/i-2-the-cigarette-case-and-bunburying', title: 'I.1 - Cucumber Sandwiches and Marriage' },
+      { op: 'freshenSlug', node: 'script/acts/act-i/scenes/i-2-the-cigarette-case-and-bunburying' },
+    ],
+  }), { address: scene, operation: 1, derived: 'i-1-cucumber-sandwiches-and-marriage' });
+  await rejectsWith('invalid_slug', () => session.edit({
+    revision: session.revision, operations: [{ op: 'setSlug', node: nine, slug: 'Bad Slug' }],
+  }), { operation: 0 });
+  await rejectsWith('invalid_slug', () => session.edit({
+    revision: session.revision, operations: [{ op: 'retitle', node: nine, title: '1999' }, { op: 'freshenSlug', node: nine }],
+  }), { derived: '1999', operation: 1 });
+  await rejectsWith('wrong_kind', () => session.edit({
+    revision: session.revision, operations: [{ op: 'setSlug', node: 'script', slug: 'play' }],
+  }));
+  await cleanup();
+});
+
 test('a crash after the journal is published is completed when the session reopens', async (t) => {
   const { fs: filesystem, dir, open, sceneText, cleanup } = await workspace(t);
   const crashing = await open({ afterStep: (step: string) => { if (step === 'published') throw new Error('crash'); } });

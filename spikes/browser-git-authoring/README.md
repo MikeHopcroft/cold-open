@@ -225,6 +225,16 @@ define this stage.
   replacement clips and touches, full replacement detaches), and an
   `annotation` change kind reporting each effect with its line span. H2 is
   runnable, and H17-H19 add annotation cards to the regression set.
+- **Done:** [regression run 2](eval/runs/2026-12-18-regression-2/results.md):
+  36 of 36.
+- **Done:** `setSlug` and `freshenSlug` (scenario steps 5 and 6). A rename
+  writes only `project.json`, since text is stored by identity; descendants'
+  addresses and annotation references follow. `freshenSlug` derives from the
+  current title, or the first eight words of the first text field. Sibling
+  slugs are checked on the final state, so one edit can swap two; a final
+  duplicate is a `collision` naming the operation. Cards H20 and H21 cover
+  both steps.
+- **Next:** `move`, `insert`, labels, and `through` (scenario step 7).
 
 A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
 console's writable mode (`--new-workspace`, then `--dir <repository>
