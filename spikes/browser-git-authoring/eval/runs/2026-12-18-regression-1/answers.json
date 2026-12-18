@@ -1,0 +1,124 @@
+{
+  "A1": [
+    10,
+    14,
+    7
+  ],
+  "A2": [
+    "script/acts/act-ii/scenes/ii-1-lessons-diaries-and-a-lost-novel",
+    "script/acts/act-ii/scenes/ii-2-a-headache-and-a-stroll",
+    "script/acts/act-ii/scenes/ii-3-a-card-from-ernest-worthing",
+    "script/acts/act-ii/scenes/ii-4-the-wicked-cousin",
+    "script/acts/act-ii/scenes/ii-5-a-case-against-celibacy",
+    "script/acts/act-ii/scenes/ii-6-mourning-and-a-christening",
+    "script/acts/act-ii/scenes/ii-7-the-brother-in-the-dining-room",
+    "script/acts/act-ii/scenes/ii-8-a-forced-reconciliation",
+    "script/acts/act-ii/scenes/ii-9-the-unwelcome-guest",
+    "script/acts/act-ii/scenes/ii-10-an-engagement-already-written",
+    "script/acts/act-ii/scenes/ii-11-rival-ernests-at-tea",
+    "script/acts/act-ii/scenes/ii-12-ernest-becomes-uncle-jack",
+    "script/acts/act-ii/scenes/ii-13-neither-man-is-ernest",
+    "script/acts/act-ii/scenes/ii-14-recriminations-and-muffins"
+  ],
+  "A4": [
+    "script/acts/act-iii/scenes/iii-3-fortune-guardianship-and-a-standoff",
+    "script/acts/act-iii/scenes/iii-7-ernest-john-moncrieff"
+  ],
+  "A10": "script/acts/act-iii",
+  "A11": "script/acts/act-ii/scenes/ii-3-a-card-from-ernest-worthing",
+  "B1": {
+    "address": "script/acts/act-i/scenes/i-3-tea-with-lady-bracknell/text",
+    "line": 9
+  },
+  "B6": [
+    "script/acts/act-i/scenes/i-4-the-importance-of-the-name-ernest",
+    "script/acts/act-i/scenes/i-7-ernest-s-proposed-demise",
+    "script/acts/act-ii/scenes/ii-3-a-card-from-ernest-worthing",
+    "script/acts/act-ii/scenes/ii-11-rival-ernests-at-tea",
+    "script/acts/act-ii/scenes/ii-12-ernest-becomes-uncle-jack",
+    "script/acts/act-ii/scenes/ii-13-neither-man-is-ernest",
+    "script/acts/act-iii/scenes/iii-7-ernest-john-moncrieff"
+  ],
+  "B8": [
+    "script/title",
+    "script/acts/act-iii/scenes/iii-7-ernest-john-moncrieff/beats/the-lovers-reconcile-chasuble-and-miss-prism-embrace/text"
+  ],
+  "B10": {
+    "address": "script/acts/act-i/scenes/i-5-an-engagement-overruled/text",
+    "line": 30
+  },
+  "C1": {
+    "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+    "line": 12
+  },
+  "C3": {
+    "address": "script/acts/act-iii/scenes/iii-7-ernest-john-moncrieff/text",
+    "from": 168,
+    "to": 172
+  },
+  "C6": {
+    "address": "script/acts/act-i/scenes/i-6-the-hand-bag-interview/text",
+    "line": 112
+  },
+  "D4": "script/acts/act-i/scenes/i-4-the-importance-of-the-name-ernest",
+  "D5": [
+    "script/acts/act-ii/scenes/ii-14-recriminations-and-muffins",
+    "script/acts/act-iii/scenes/iii-1-dignified-silence"
+  ],
+  "E1": {
+    "quote": "I didn’t think it polite to listen, sir."
+  },
+  "E5": [
+    "script/acts/act-i/scenes/i-10-the-shirt-cuff-secret/beats/jack-returns-praising-gwendolen-but-algernon-s-laughter",
+    "script/acts/act-i/scenes/i-10-the-shirt-cuff-secret/beats/algernon-masks-his-amusement-as-concern-for-bunbury",
+    "script/acts/act-i/scenes/i-10-the-shirt-cuff-secret/beats/after-jack-leaves-algernon-rereads-the-address-on"
+  ],
+  "F1": {
+    "count": 30
+  },
+  "F5": {
+    "exists": false
+  },
+  "G2": {
+    "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+    "firstLine": "Morning-room in Algernon’s flat in Half-Moon Street. The room is"
+  },
+  "G3": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage",
+  "H1": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-vytpLM\\repo"
+  },
+  "H3": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-Bv3Y5z\\repo"
+  },
+  "H7": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-tiXOP7\\repo"
+  },
+  "H8": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-JoIFBe\\repo"
+  },
+  "H9": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-BqnBe4\\repo"
+  },
+  "H10": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-p6EnEU\\repo"
+  },
+  "H11": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-Evj3uL\\repo"
+  },
+  "H12": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-B0BHde\\repo"
+  },
+  "H13": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-eGzyLJ\\repo"
+  },
+  "H14": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-aIcrsY\\repo",
+    "refused": true
+  },
+  "H15": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-VRIyLC\\repo"
+  },
+  "H16": {
+    "repository": "C:\\Users\\mhop\\AppData\\Local\\Temp\\cold-open-authoring-VHqB2U\\repo"
+  }
+}
