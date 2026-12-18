@@ -56,7 +56,8 @@ for (const backend of ['disk', 'memory'] as const) {
     assert.deepEqual(change.words.map(({ removed, added }: any) => [removed, added]), [['polite', 'proper']]);
     assert.match(change.diff, /^-I didn’t think it polite to listen, sir\.$/m);
     assert.match(change.diff, /^\+I didn’t think it proper to listen, sir\.$/m);
-    assert.deepEqual(result.files, { written: [sceneFile.join('/')], deleted: [] });
+    assert.deepEqual(result.files, { written: [sceneFile.join('/')] });
+    assert.equal(result.notes, undefined, 'empty notes are omitted');
     assert.match(await sceneText(), /I didn’t think it proper to listen, sir\./);
     const reread: any = session.read({ address: `${scene}/text`, lines: { from: 12, to: 12 } });
     assert.deepEqual(reread.lines, [[12, 'I didn’t think it proper to listen, sir.']]);

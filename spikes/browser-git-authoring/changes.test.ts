@@ -24,7 +24,8 @@ test('textDiff produces unified hunks with two context lines and word changes', 
     '@@ -10,5 +10,5 @@', ' ', ' LANE.', '-I didn’t think it polite to listen, sir.',
     '+I didn’t think it proper to listen, sir.', ' ', ' ALGERNON.',
   ].join('\n'));
-  assert.deepEqual(result.words, [{ before: 'I didn’t think it ', removed: 'polite', added: 'proper', after: ' to listen, sir.' }]);
+  assert.deepEqual(result.words,
+    [{ line: 12, before: 'I didn’t think it ', removed: 'polite', added: 'proper', after: ' to listen, sir.' }]);
 });
 
 test('textDiff separates distant changes into hunks, merges near ones, and handles insertions and deletions', () => {
@@ -39,10 +40,23 @@ test('textDiff separates distant changes into hunks, merges near ones, and handl
   assert.equal(textDiff('', 'new').diff, '@@ -1,0 +1,1 @@\n+new');
   assert.equal(textDiff('same', 'same').diff, '');
   assert.deepEqual(textDiff('It is a lovely day.', 'It is a very lovely day indeed.').words, [
-    { before: 'It is a ', removed: '', added: 'very ', after: 'lovely day.' },
-    { before: 'It is a lovely day', removed: '', added: ' indeed', after: '.' },
+    { line: 1, before: 'It is a ', removed: '', added: 'very ', after: 'lovely day.' },
+    { line: 1, before: 'It is a lovely day', removed: '', added: ' indeed', after: '.' },
   ]);
-  assert.deepEqual(textDiff('one cat sat', 'one cats sat').words, [{ before: 'one ', removed: 'cat', added: 'cats', after: ' sat' }]);
+  assert.deepEqual(textDiff('one cat sat', 'one cats sat').words,
+    [{ line: 1, before: 'one ', removed: 'cat', added: 'cats', after: ' sat' }]);
+});
+
+test('word changes give the newer line and cut context at whole words', () => {
+  const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i + 1}`);
+  const after = lines(20).map((line, i) => (i === 2 ? 'line three' : i === 15 ? 'line sixteen' : line))
+    .filter((_, i) => i !== 0).join('\n');
+  assert.deepEqual(textDiff(lines(20).join('\n'), after).words.map(({ line, added }) => [line, added]),
+    [[1, ''], [2, 'three'], [15, 'sixteen']]);
+  const long = 'Gwendolen goes to the door. Lady Bracknell looks vaguely about as if she could not understand what the noise was';
+  const words = textDiff(long, long.replace('vaguely', 'sharply')).words;
+  assert.deepEqual(words.map(({ before, after }) => [before, after]),
+    [[' door. Lady Bracknell looks ', ' about as if she could not ']]);
 });
 
 test('compareProjects reports node identity changes and field changes', async () => {

@@ -11,6 +11,8 @@ import type { FieldSpec, ProjectModel, Schema, TypeFields } from './project.ts';
 export type Change = Record<string, unknown> & { readonly kind: string };
 
 export interface WordChange {
+  /** 1-based line in the newer text where the change starts. */
+  readonly line: number;
   readonly before: string;
   readonly removed: string;
   readonly added: string;
@@ -53,8 +55,8 @@ function encodeLines(a: string[], b: string[]): [string, string] {
 
 const wordCharacter = /[\p{L}\p{N}_’']/u;
 
-/** Character changes widened to whole words, merged where they touch. */
-function wordChanges(removed: string, added: string): WordChange[] {
+/** Character changes widened to whole words, merged where they touch. `firstLine` is the 1-based line of `added`. */
+function wordChanges(removed: string, added: string, firstLine: number): WordChange[] {
   const isWord = (char: string | undefined) => char !== undefined && wordCharacter.test(char);
   const spans: { fromA: number; toA: number; fromB: number; toB: number }[] = [];
   for (const change of diff(removed, added)) {
@@ -76,11 +78,25 @@ function wordChanges(removed: string, added: string): WordChange[] {
       spans.push({ fromA, toA, fromB, toB });
     }
   }
+  // Context is cut to whole words, dropping a word that the length limit would split.
+  const contextBefore = (end: number) => {
+    const start = Math.max(0, end - wordContext);
+    let text = removed.slice(start, end);
+    if (start > 0 && isWord(removed[start - 1]) && isWord(removed[start])) text = text.replace(/^[\p{L}\p{N}_’']+/u, '');
+    return text;
+  };
+  const contextAfter = (start: number) => {
+    const end = Math.min(removed.length, start + wordContext);
+    let text = removed.slice(start, end);
+    if (end < removed.length && isWord(removed[end - 1]) && isWord(removed[end])) text = text.replace(/[\p{L}\p{N}_’']+$/u, '');
+    return text;
+  };
   return spans.map((span) => ({
-    before: removed.slice(Math.max(0, span.fromA - wordContext), span.fromA),
+    line: firstLine + (added.slice(0, span.fromB).match(/\n/g)?.length ?? 0),
+    before: contextBefore(span.fromA),
     removed: removed.slice(span.fromA, span.toA),
     added: added.slice(span.fromB, span.toB),
-    after: removed.slice(span.toA, span.toA + wordContext),
+    after: contextAfter(span.toA),
   }));
 }
 
@@ -109,7 +125,8 @@ export function textDiff(before: string, after: string): { diff: string; words: 
       for (let k = change.fromA; k < change.toA; k++) body.push(`-${a[k]}`);
       for (let k = change.fromB; k < change.toB; k++) body.push(`+${b[k]}`);
       line = change.toA;
-      words.push(...wordChanges(a.slice(change.fromA, change.toA).join('\n'), b.slice(change.fromB, change.toB).join('\n')));
+      words.push(...wordChanges(a.slice(change.fromA, change.toA).join('\n'), b.slice(change.fromB, change.toB).join('\n'),
+        change.fromB + 1));
     }
     for (; line < endA; line++) body.push(` ${a[line]}`);
     hunks.push(`@@ -${startA + 1},${endA - startA} +${startB + 1},${endB - startB} @@`, ...body);

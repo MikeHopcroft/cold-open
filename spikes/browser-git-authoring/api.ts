@@ -251,12 +251,14 @@ export class ProjectSession {
     const result = applyBatch(this.#model, this.#schema, args.operations);
     const changes = compareProjects(this.#model, result.model, this.#schema);
     const files = diffFiles(projectFiles(this.#model), projectFiles(result.model));
+    const removedFiles = files.filter((change) => 'delete' in change).map((change) => change.path);
     const effect = {
       written: files.filter((change) => !('delete' in change)).map((change) => change.path),
-      deleted: files.filter((change) => 'delete' in change).map((change) => change.path),
+      ...(removedFiles.length ? { deleted: removedFiles } : {}),
     };
+    const notes = result.notes.length ? { notes: result.notes } : {};
     if (dryRun) {
-      return { revision: this.revision, dryRun: true, changes, notes: result.notes, files: effect };
+      return { revision: this.revision, dryRun: true, changes, ...notes, files: effect };
     }
     if (!files.length) {
       return { revision: this.revision, changes: [], notes: [...result.notes, 'No changes: the project is unchanged.'] };
@@ -265,7 +267,7 @@ export class ProjectSession {
     await writeBatch(fs, dir, files, journal);
     this.#model = result.model;
     this.#counter++;
-    return { revision: this.revision, changes, notes: result.notes, files: effect };
+    return { revision: this.revision, changes, ...notes, files: effect };
   }
 
   /**

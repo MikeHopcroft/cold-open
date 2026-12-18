@@ -1,0 +1,21 @@
+# Walkthrough of the change and history tools (see api.md, "Worked example").
+# Run on a disposable workspace; the batch is one session:
+#   node spikes\browser-git-authoring\explore.ts --new-workspace
+#   node spikes\browser-git-authoring\explore.ts --dir <repository> --writable --batch spikes\browser-git-authoring\eval\examples\changes-tour.txt [--transcript <file>]
+# Commit IDs and times differ between runs, except the fixture's initial commit 0a3d779.
+# The last command fails on purpose, so the console exits with code 1.
+status
+# Two edits in one batch, typed with straight quotes; the scene uses curly ones.
+edit {"operations": [{"op": "replaceText", "field": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text", "find": "I didn't think it polite", "replace": "I didn't think it proper"}, {"op": "retitle", "node": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage", "title": "I.1 - Cucumber Sandwiches"}]}
+status
+changes HEAD scope=script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/title
+commit "Tighten Lane's reply; shorten the I.1 title"
+# One of six "sir." occurrences, selected by line.
+edit replaceText field=script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text find=sir. replace=sir! lines=20-20
+commit "Lane exclaims"
+commit "Nothing new"
+history script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text
+history limit=1
+more $next
+changes 0a3d779 to=HEAD scope=script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text
+changes deadbeef

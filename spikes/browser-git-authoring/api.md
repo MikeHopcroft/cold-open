@@ -350,10 +350,13 @@ Text changes are computed with the `diff` function of `@codemirror/merge`.
 Lines are diffed first, with each distinct line encoded as one character, and
 formatted as unified hunks that merge when at most four unchanged lines
 separate them. Changed lines are then diffed by character and widened to whole
-words, giving `words`: a `{before, removed, added, after}` excerpt for each
-change. In prose, a one-word change then does not require comparing whole
-paragraph lines. (The library's `presentableDiff` did not widen changes such
-as `olite` → `roper` to whole words, so the widening is the API's own.)
+words, giving `words`: a `{line, before, removed, added, after}` entry for each
+change. `line` is the 1-based line in the newer text where the change starts,
+so a caller can `read` there directly; `before` and `after` are up to 30
+characters of context, cut at whole words. In prose, a one-word change then
+does not require comparing whole paragraph lines. (The library's
+`presentableDiff` did not widen changes such as `olite` → `roper` to whole
+words, so the widening is the API's own.)
 Diffs are only for presentation and are never used to remap annotations.
 
 ### `status`
@@ -393,9 +396,9 @@ edit(args: { revision: string; operations: Operation[]; dryRun?: boolean })
 ```
 
 Applies all operations or none, and returns the new `revision`, the `changes`
-for the batch, annotation effects, `notes`, and `files`: the repository paths
-`written` and `deleted`. With `dryRun`, returns the same result with the
-current revision, without writing.
+for the batch, annotation effects, `notes` when there are any, and `files`:
+the repository paths `written`, and `deleted` when any were. With `dryRun`,
+returns the same result with the current revision, without writing.
 
 Edits require a session opened with `ProjectSession.openWritable`, which first
 replays any journal left by an interrupted batch. Batches run one at a time,
@@ -656,12 +659,11 @@ await project.edit({
     { "kind": "textEdited", "$id": "25c96788…",
       "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
       "diff": "@@ -10,5 +10,5 @@\n \n LANE.\n-I didn’t think it polite to listen, sir.\n+I didn’t think it proper to listen, sir.\n \n ALGERNON.",
-      "words": [{ "before": "I didn’t think it ", "removed": "polite", "added": "proper", "after": " to listen, sir." }] }
+      "words": [{ "line": 12, "before": "I didn’t think it ", "removed": "polite", "added": "proper", "after": " to listen, sir." }] }
   ],
   "notes": ["Operation 1: the title changed; the node's address (slug) is unchanged."],
   "files": {
-    "written": ["project.json", "files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt"],
-    "deleted": []
+    "written": ["project.json", "files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt"]
   }
 }
 ```
@@ -696,32 +698,111 @@ await project.edit({
       { "…": "…" }
     ],
     "truncation": { "truncated": true, "reason": "limit", "returned": 5, "total": 6, "next": "c2" },
-    "hint": "Quote more surrounding text, or set expectedCount to replace every match."
+    "hint": "Quote more surrounding text, limit the search with lines, or set expectedCount to replace every match."
   },
   "revision": "r2"
 }
 ```
 
-Review and commit:
+`lines` selects one of the six by its line number, from the candidates or a
+read:
+
+```ts
+await project.edit({
+  revision: 'r2',
+  operations: [{ op: 'replaceText', field: `${scene}/text`, find: 'sir.', replace: 'sir!', lines: { from: 20, to: 20 } }],
+});
+```
+
+```json
+{
+  "revision": "r3",
+  "changes": [
+    { "kind": "textEdited", "$id": "25c96788…",
+      "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+      "diff": "@@ -18,5 +18,5 @@\n \n LANE.\n-Yes, sir.\n+Yes, sir!\n \n ALGERNON.",
+      "words": [{ "line": 20, "before": "Yes, sir", "removed": ".", "added": "!", "after": "" }] }
+  ],
+  "files": { "written": ["files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt"] }
+}
+```
+
+Only the scene's text file was written, and there are no notes.
+
+Review and commit. The agent checks the size of the pending work, then
+details for one field:
 
 ```ts
 await project.status();
+await project.changes({ from: 'HEAD', scope: `${scene}/title` });
 await project.commit({ summary: 'Tighten Lane’s reply; shorten the I.1 title.' });
 ```
 
 ```json
-{ "revision": "r2", "head": { "commit": "0a3d779…", "summary": "Initialize canonical Earnest fixture", "time": "…" },
+{ "revision": "r3", "head": { "commit": "0a3d779…", "summary": "Initialize canonical Earnest fixture", "time": "…" },
   "uncommitted": 2, "kinds": { "fieldChanged": 1, "textEdited": 1 },
   "hint": "Use changes from=HEAD for details." }
 ```
 
 ```json
-{ "revision": "r3", "commit": "eba14d2…", "parent": "0a3d779…",
+{ "revision": "r3", "from": "HEAD (0a3d779…)", "to": "working",
+  "scope": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/title",
+  "changes": [
+    { "kind": "fieldChanged", "$id": "25c96788…",
+      "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/title",
+      "from": "I.1 - Cucumber Sandwiches and Marriage", "to": "I.1 - Cucumber Sandwiches" }
+  ],
+  "truncation": { "truncated": false, "returned": 1, "total": 1 } }
+```
+
+```json
+{ "revision": "r4", "commit": "eba14d2…", "parent": "0a3d779…",
   "summary": "Tighten Lane’s reply; shorten the I.1 title.", "changedFiles": 2 }
 ```
 
 `changedFiles` counts physical files (`project.json` and the scene's
-`text.txt`); `changes` and `status` report the logical view.
+`text.txt`); `changes` and `status` report the logical view. The revision
+advances because `HEAD` moved, even though no content changed.
+
+Later, find the commits that changed the scene's text, then compare the
+fixture's first commit with `HEAD` for that field:
+
+```ts
+await project.history({ address: `${scene}/text` });
+await project.changes({ from: '0a3d779', to: 'HEAD', scope: `${scene}/text` });
+```
+
+```json
+{ "revision": "r4", "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+  "commits": [
+    { "commit": "eba14d2…", "parent": "0a3d779…", "summary": "Tighten Lane’s reply; shorten the I.1 title.",
+      "author": "Authoring spike", "time": "…", "changes": 1 },
+    { "commit": "0a3d779…", "parent": null, "summary": "Initialize canonical Earnest fixture",
+      "author": "Authoring spike", "time": "1970-01-01T00:00:00.000Z", "initial": true }
+  ],
+  "truncation": { "truncated": false, "returned": 2, "total": 2 } }
+```
+
+```json
+{ "revision": "r4", "from": "0a3d7793a8f1…", "to": "HEAD (eba14d2…)",
+  "scope": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+  "changes": [
+    { "kind": "textEdited", "$id": "25c96788…",
+      "address": "script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage/text",
+      "diff": "@@ -10,5 +10,5 @@\n \n LANE.\n-I didn’t think it polite to listen, sir.\n+I didn’t think it proper to listen, sir.\n \n ALGERNON.\n@@ -18,5 +18,5 @@\n \n LANE.\n-Yes, sir.\n+Yes, sir!\n \n ALGERNON.",
+      "words": [
+        { "line": 12, "before": "I didn’t think it ", "removed": "polite", "added": "proper", "after": " to listen, sir." },
+        { "line": 20, "before": "Yes, sir", "removed": ".", "added": "!", "after": "" }
+      ] }
+  ],
+  "truncation": { "truncated": false, "returned": 1, "total": 1 } }
+```
+
+`changes` in a filtered history counts changes in that scope: the commit also
+retitled the scene, but only the text change is in `.../text`. The two
+hunks stay separate because seven unchanged lines lie between them. The
+[changes tour](eval/examples/changes-tour.txt) runs these steps, and a few
+more, against a disposable workspace with the console.
 
 Annotate a scene except its closing exchange. The agent checks the length,
 reads the end, and annotates by line:

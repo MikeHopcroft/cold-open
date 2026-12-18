@@ -124,9 +124,10 @@ To change only some occurrences of a repeated phrase, quote enough context to
 make each one unique, or use `lines`; `dryRun` shows what would change.
 
 The result has `changes` (what changed, by address, with a `diff` and changed
-`words` for text), `notes` (for example, when original text was kept), and
-`files`. The diff shows exactly what changed, so there is no need to read the
-text again to check an edit. Failures make no changes: `no_match` means `find`
+`words`, each with its `line`, for text), `notes` when there is something to
+point out (for example, that original text was kept), and `files`. The diff
+shows exactly what changed, so there is no need to read the text again to
+check an edit. Failures make no changes: `no_match` means `find`
 was not found; `ambiguous_match` lists `candidates` with context so you can
 quote more precisely.
 
