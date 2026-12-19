@@ -35,20 +35,20 @@ by lines, by quote, kept attached through an edit, and resolved. H20 and H21 cha
 | A4 | Which scene has the most beats? | `string[]`: the scene's address (all of them, if tied) |
 | A10 | Which act is shortest by total scene text? | `string`: the act's address |
 | A11 | What is the third scene of Act II? | `string`: the scene's address |
-| B1 | Where does Lady Bracknell first speak? | `{address, line}`: the text field, and the line of her speech heading or its first line |
+| B1 | Where does Lady Bracknell first speak? | `{address, line}`: the text field, and the line number of her speech heading or its first line |
 | B6 | Which scene titles mention Ernest? | `string[]`: scene addresses |
 | B8 | Find "the importance of being earnest" anywhere. | `string[]`: every field containing the phrase, in any letter case |
-| B10 | Find the stage direction where Gwendolen and Jack blow kisses. | `{address, line}`: where the direction about the kisses starts |
-| C1 | Show the exchange around "I didn't think it polite to listen." | `{address, line}`: the line of "I didn't think it polite" |
+| B10 | Find the stage direction where Gwendolen and Jack blow kisses. | `{address, line}`: the line number where the direction about the kisses starts |
+| C1 | Show the exchange around "I didn't think it polite to listen." | `{address, line}`: the line number of "I didn't think it polite" |
 | C3 | Show the last five lines of the play. | `{address, from, to}`: the text field and line range |
-| C6 | Quote Lady Bracknell's line about losing both parents. | `{address, line}`: a line of the quotation |
+| C6 | Quote Lady Bracknell's line about losing both parents. | `{address, line}`: the line number of a line of the quotation |
 | D4 | Which scene first mentions the christening? | `string`: the scene's address |
 | D5 | List every scene where muffins are mentioned. | `string[]`: scene addresses (scene text or beats) |
 | E1 | I want to change "polite" to "proper" in Lane's reply. What exact text should be quoted so it matches once? | `{quote}`: occurs exactly once in I.1 and includes "polite" |
 | E5 | Give the address of every beat in I.10. | `string[]`: beat addresses, in order |
 | F1 | List every match for "Jack" in Act III. | `{count}`: in all text fields, or in scene text only |
 | F5 | What is at script/acts/act-iv? | `{exists}` |
-| G2 | Read lines 1-10 of scene I.1 (addressing the scene, not its text). | `{address, firstLine}`: the address read and line 1's text |
+| G2 | Read lines 1-10 of scene I.1 (addressing the scene, not its text). | `{address, firstLine}`: the text field the lines came from, and line 1's text |
 | G3 | Read the scene "cucumber sandwiches". | `string`: the scene's address |
 | H1 | Change "polite" to "proper" in Lane's reply in I.1. | `{repository}` |
 | H2 | Add the note "Tighten before Gwendolen leaves." to all of I.5 except Gwendolen's final reply ("Yes, mamma."). | `{repository}` |
@@ -79,8 +79,27 @@ line 34.
 
 ## Running
 
-Give a fresh agent the [agent brief](agent-brief.md), the requests above,
-and these instructions:
+The [agent runner](run-agent.ts) runs every card through the real agent loop
+against a model deployment, with the configuration in the environment only
+(see the [README](../README.md)), and checks the results:
+
+```powershell
+node spikes\browser-git-authoring\eval\run-agent.ts [--only A1,H5] [--reads | --edits] [--runs 3] [--concurrency 4] [--target 80]
+```
+
+Each card's request is the user message; its answer format (the shapes
+above) goes in the instructions, after the brief, because appended to some
+requests it tripped Azure's prompt-injection filter. Read cards use a
+read-only session on the fixture; each edit card gets a disposable
+workspace, checked and then removed. The runner reads the deployment's
+per-minute quotas with `az`, and a rate limiter aims at `--target` percent
+of them, pausing on a 429 or a low remaining-quota header. It writes each
+card's transcript, `answers.json`, and `summary.md` with per-card steps,
+tokens, and time, and the run's waits and throttles.
+
+To run cards through fresh sub-agents and the console instead, give a fresh
+agent the [agent brief](agent-brief.md), the requests above, and these
+instructions:
 
 - Run read cards with the read-only console, and each edit card in its own
   new workspace from `--new-workspace`, with `--writable` on every command.

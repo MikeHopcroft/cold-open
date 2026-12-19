@@ -254,6 +254,11 @@ define this stage.
   its Tools section matches the tool definitions, which a test checks. A
   [smoke run](eval/runs/2026-12-19-agent-smoke/A11.md) answered A11 in three
   depth-1 outlines.
+- **Done:** an [agent regression runner](eval/run-agent.ts) that runs the
+  regression cards through the agent loop, four at a time, within the
+  deployment's quota (read with `az`) by way of a
+  [rate limiter](agent/limiter.ts). The [first run](eval/runs/2026-12-19-agent-regression/summary.md)
+  passed all 40 cards in 92 s, with no throttling.
 - **Next:** the scripted author and agent turns of stage 4.
 
 Run the agent with its configuration only in the environment, never in a
@@ -278,7 +283,7 @@ runnable edit cards passed an independent [check](eval/check-edits.ts) of
 every project file.
 
 ```powershell
-node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts spikes\browser-git-authoring\annotations.test.ts spikes\browser-git-authoring\eval\regression.test.ts spikes\browser-git-authoring\agent\agent.test.ts
+node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts spikes\browser-git-authoring\annotations.test.ts spikes\browser-git-authoring\eval\regression.test.ts spikes\browser-git-authoring\eval\run-agent.test.ts spikes\browser-git-authoring\agent\agent.test.ts spikes\browser-git-authoring\agent\limiter.test.ts
 ```
 
 To evaluate the read tools as an agent would, use the [console](explore.ts)

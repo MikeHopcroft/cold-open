@@ -5,7 +5,7 @@ import type { JournalFilesystem } from '../journal.ts';
 import * as fs from 'node:fs';
 import { cleanupWorkspace, createFixtureRepository } from '../workspace.ts';
 import { checkEdit, editCardIds } from './check-edits.ts';
-import { checkRead, editCards, loadFixture, readCards } from './regression.ts';
+import { checkRead, editCards, loadFixture, readCards, requests } from './regression.ts';
 
 const fixture = loadFixture();
 const card = (id: string) => readCards.find((item) => item.id === id)!;
@@ -83,6 +83,15 @@ test('H5 accepts a new scene with any slug and text, holding I.1\'s last beat', 
       { passed: true, name: 'new scene after I.1 with its last beat', diff: [] });
   } finally {
     await cleanupWorkspace(workspace);
+  }
+});
+
+test('every card has a request, and regression.md shows each request verbatim', () => {
+  const document = fs.readFileSync(new URL('./regression.md', import.meta.url), 'utf8');
+  for (const item of [...readCards, ...editCards]) {
+    const request = requests[item.id];
+    assert(request, `${item.id} has a request`);
+    assert(document.includes(`| ${item.id} | ${request} |`), `${item.id}: regression.md shows "${request}"`);
   }
 });
 

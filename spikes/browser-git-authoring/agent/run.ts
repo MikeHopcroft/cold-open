@@ -1,16 +1,15 @@
 import * as fs from 'node:fs';
-import { appendFile, realpath, writeFile } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getEncoding } from 'js-tiktoken';
 import { ProjectSession } from '../api.ts';
 import type { JournalFilesystem } from '../journal.ts';
 import { AgentTools } from './adapter.ts';
 import { foundryClient, foundryConfig } from './foundry.ts';
 import { loadInstructions } from './instructions.ts';
 import { Conversation, runTurn } from './loop.ts';
-import type { LoopEvent } from './loop.ts';
 import { toolDefinitions } from './tools.ts';
+import { createTranscript } from './transcript.ts';
 
 const usage = `Usage: node spikes/browser-git-authoring/agent/run.ts [--dir <repo>] [--writable] [--transcript <file>] [--max-steps <n>] <request>
 
@@ -24,14 +23,14 @@ const checkout = fileURLToPath(new URL('../../../', import.meta.url)).replace(/[
 async function main(argv: readonly string[]): Promise<void> {
   let dir = fileURLToPath(new URL('../fixture', import.meta.url));
   let writable = false;
-  let transcript: string | undefined;
+  let transcriptFile: string | undefined;
   let maxSteps: number | undefined;
   const words: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === '--dir') dir = argv[++i]!;
     else if (arg === '--writable') writable = true;
-    else if (arg === '--transcript') transcript = argv[++i]!;
+    else if (arg === '--transcript') transcriptFile = argv[++i]!;
     else if (arg === '--max-steps') maxSteps = Number(argv[++i]);
     else if (arg === '--help') return console.log(usage);
     else words.push(arg);
@@ -53,33 +52,15 @@ async function main(argv: readonly string[]): Promise<void> {
     session = await ProjectSession.open(fs.promises, dir);
   }
 
-  const encoding = getEncoding('o200k_base');
-  const record = async (text: string) => {
-    console.log(text);
-    if (transcript) await appendFile(transcript, `${text}\n\n`);
-  };
-  if (transcript) await writeFile(transcript, '');
-  await record(`# Agent run\n\nDeployment: ${config.deployment}\n\nRequest: ${request}`);
-  const onEvent = async (event: LoopEvent) => {
-    if (event.kind === 'response') {
-      const usage = event.usage;
-      await record(`Step ${event.step}: ${event.model ?? 'model'}; input ${usage?.input_tokens ?? 0} (cached `
-        + `${usage?.input_tokens_details?.cached_tokens ?? 0}), output ${usage?.output_tokens ?? 0} (reasoning `
-        + `${usage?.output_tokens_details?.reasoning_tokens ?? 0})`);
-    } else {
-      const json = JSON.stringify(event.result);
-      await record(`### \`${event.name} ${event.args}\`\n\n\`\`\`json\n${JSON.stringify(event.result, null, 2)}\n\`\`\`\n\n`
-        + `${json.length} chars, ${encoding.encode(json).length} tokens`);
-    }
-  };
+  const transcript = await createTranscript({
+    echo: true, title: `# Agent run\n\nDeployment: ${config.deployment}\n\nRequest: ${request}`,
+    ...(transcriptFile ? { file: transcriptFile } : {}),
+  });
   const result = await runTurn(new Conversation(), request, {
     client: foundryClient(config), tools: new AgentTools(session), definitions: toolDefinitions,
-    instructions: loadInstructions(), onEvent, ...(maxSteps ? { maxSteps } : {}),
+    instructions: loadInstructions(), onEvent: transcript.onEvent, ...(maxSteps ? { maxSteps } : {}),
   });
-  const { totals } = result;
-  await record(`## Answer\n\n${result.stopped === 'done' ? result.text : `(stopped after ${totals.steps} steps without an answer)`}`);
-  await record(`## Totals\n\nSteps ${totals.steps}, tool calls ${totals.toolCalls}; model input ${totals.inputTokens} `
-    + `(cached ${totals.cachedTokens}), output ${totals.outputTokens} (reasoning ${totals.reasoningTokens}).`);
+  await transcript.finish(result);
   if (result.stopped !== 'done') process.exitCode = 1;
 }
 

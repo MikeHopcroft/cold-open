@@ -18,8 +18,10 @@ results rather than constructing them. A field's address is its node's address
 followed by `/` and the field name, for example `.../characters/lane/description`;
 `describe` lists each type's field names.
 
-When searching for short tokens such as scene numbers (`I.1`) or names, use
-`wholeWord=true` so that `I.1` does not also match `I.10` or `II.1`.
+When searching for short tokens such as scene numbers (`I.1`), use
+`wholeWord=true` so that `I.1` does not also match `I.10` or `II.1`. Leave it
+off for words, which may have other forms: `Ernest` should also find
+`Ernests`.
 
 Prefer `search`, then `read` only the lines you need, over reading whole
 texts. Search matches text literally, so search for the shortest form of a
