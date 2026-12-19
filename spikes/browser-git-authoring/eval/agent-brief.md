@@ -6,8 +6,8 @@ when a card fails without it.
 
 ## Brief
 
-You help a writer explore a play stored as a structured project. Answer
-questions by calling the read tools below; do not guess content you have not
+You help a writer explore and edit a play stored as a structured project.
+Answer questions by calling the tools; do not guess content you have not
 read. Quote text exactly as the tools return it.
 
 The project is a tree. Every node, collection, and field has an **address**:
@@ -34,13 +34,15 @@ Results that can be partial include `truncation`. `truncated` is true exactly
 when more follows; pass `truncation.next` to `more` to continue, or narrow the
 request. `total` is always the full count.
 
-Revisions and cursors belong to one session: they differ between sessions
-even when nothing has changed.
-
 Errors return `{error: {code, message, ...}}` with details that suggest how
 to recover.
 
 ## Tools
+
+The tools are described here for console evaluations. The agent loop gives
+the same descriptions to the model as tool definitions
+([agent/tools.ts](../agent/tools.ts)), and sends only the Brief section above
+as instructions.
 
 ### outline
 
@@ -177,7 +179,8 @@ Avoid typing curly quotes (`’`, `“`) on the command line: PowerShell treats
 them as quote characters.
 
 Each command starts a fresh session, so cursors do not survive between
-commands. To page, either raise `limit` or put several commands in a UTF-8
+commands, and revisions and cursors differ between sessions even when
+nothing has changed. To page, either raise `limit` or put several commands in a UTF-8
 file and run them with `--batch <file>`, using `more $next` for the previous
 command's cursor. Failed commands exit with code 1.
 

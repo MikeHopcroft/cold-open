@@ -243,7 +243,33 @@ define this stage.
   collision names the operation that placed the node. H4 and H5 are
   runnable; H14 now asks for a removal, the one operation still unsupported.
   The restructuring example in [api.md](api.md#worked-example) runs as a test.
+- **Done:** our own [agent loop](agent/loop.ts) over the Responses API, with
+  a model deployment (GPT-6.1-Sol) in an Azure AI Foundry project, signed in
+  with `az login`. Tools are [defined in code](agent/tools.ts) and sent with
+  each request; an [adapter](agent/adapter.ts) keeps one session per
+  conversation, supplies revisions to `edit`, hides them from results, and
+  requires a read before the first edit of each turn. History stays in the
+  loop (`store: false`), with reasoning carried forward encrypted. The
+  instructions are the Brief section of the [agent brief](eval/agent-brief.md);
+  its Tools section matches the tool definitions, which a test checks. A
+  [smoke run](eval/runs/2026-12-19-agent-smoke/A11.md) answered A11 in three
+  depth-1 outlines.
 - **Next:** the scripted author and agent turns of stage 4.
+
+Run the agent with its configuration only in the environment, never in a
+file:
+
+```powershell
+$env:FOUNDRY_ENDPOINT = '<project endpoint>'
+$env:FOUNDRY_DEPLOYMENT = '<model deployment>'
+$env:FOUNDRY_TENANT = '<tenant, if not az login''s default>'
+node spikes\browser-git-authoring\agent\run.ts --transcript <file> "What is the third scene of Act II?"
+```
+
+`--dir <repository> --writable` edits a disposable workspace from
+`explore.ts --new-workspace`. Transcripts use the console's format, so
+[run-stats.ts](eval/run-stats.ts) reads them, and add each model call's
+usage: input (with the cached part), output, and reasoning tokens.
 
 A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
 console's writable mode (`--new-workspace`, then `--dir <repository>
@@ -252,7 +278,7 @@ runnable edit cards passed an independent [check](eval/check-edits.ts) of
 every project file.
 
 ```powershell
-node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts spikes\browser-git-authoring\annotations.test.ts spikes\browser-git-authoring\eval\regression.test.ts
+node --test spikes\browser-git-authoring\project.test.ts spikes\browser-git-authoring\api.test.ts spikes\browser-git-authoring\journal.test.ts spikes\browser-git-authoring\edit.test.ts spikes\browser-git-authoring\changes.test.ts spikes\browser-git-authoring\history.test.ts spikes\browser-git-authoring\annotations.test.ts spikes\browser-git-authoring\eval\regression.test.ts spikes\browser-git-authoring\agent\agent.test.ts
 ```
 
 To evaluate the read tools as an agent would, use the [console](explore.ts)

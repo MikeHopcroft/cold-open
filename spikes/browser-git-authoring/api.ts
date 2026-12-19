@@ -56,7 +56,8 @@ interface CursorState {
   readonly offset: number;
 }
 
-const toolArguments: Readonly<Record<string, readonly string[]>> = {
+/** Each tool's argument names; invoke rejects any other. */
+export const toolArguments: Readonly<Record<string, readonly string[]>> = {
   outline: ['address', 'depth', 'limit', 'ids', 'revision'],
   read: ['address', 'lines', 'revision'],
   search: ['query', 'scope', 'types', 'fields', 'caseSensitive', 'wholeWord', 'summary', 'limit', 'revision'],
