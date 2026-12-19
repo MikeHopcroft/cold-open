@@ -37,6 +37,29 @@ export interface FoundryStats {
   serverErrors: number;
 }
 
+/** The deployment's content filter blocked the request (input) or the response (output); retrying does not help. */
+export class ContentFilterError extends Error {
+  readonly side: 'input' | 'output';
+
+  constructor(side: 'input' | 'output', detail: string) {
+    super(`The content filter blocked the ${side}${detail ? `: ${detail}` : ''}.`);
+    this.name = 'ContentFilterError';
+    this.side = side;
+  }
+}
+
+/** A filtered request: HTTP 400 with code content_filter. */
+export function filteredRequest(error: unknown): ContentFilterError | undefined {
+  const { status, error: body } = error as { status?: number; error?: { code?: string; message?: string } };
+  return status === 400 && body?.code === 'content_filter' ? new ContentFilterError('input', body.message?.split('.')[0] ?? '') : undefined;
+}
+
+/** A filtered response: incomplete, with content_filter as the reason. */
+export function filteredResponse(data: { status?: string; incomplete_details?: { reason?: string } | null }): ContentFilterError | undefined {
+  return data.status === 'incomplete' && data.incomplete_details?.reason === 'content_filter'
+    ? new ContentFilterError('output', 'the response was cut off') : undefined;
+}
+
 export function foundryConfig(environment: NodeJS.ProcessEnv = process.env): FoundryConfig {
   const missing = ['FOUNDRY_ENDPOINT', 'FOUNDRY_DEPLOYMENT'].filter((name) => !environment[name]);
   if (missing.length) {
@@ -88,8 +111,13 @@ export function foundryClient(config: FoundryConfig, options: FoundryOptions = {
           const remaining = response.headers.get('x-ratelimit-remaining-tokens');
           options.limiter?.observe(remaining === null ? undefined : Number(remaining));
           permit?.settle((data.usage?.input_tokens ?? estimate) + maxOutputTokens);
+          const filtered = filteredResponse(data);
+          if (filtered) throw filtered;
           return { model: data.model, output: data.output as unknown as Item[], usage: data.usage ?? undefined };
         } catch (error) {
+          if (error instanceof ContentFilterError) throw error;
+          const filtered = filteredRequest(error);
+          if (filtered) throw filtered;
           const status = (error as { status?: number }).status;
           const retryable = status === 429 || (status !== undefined && status >= 500);
           if (!retryable || attempt >= maxRetries) throw error;

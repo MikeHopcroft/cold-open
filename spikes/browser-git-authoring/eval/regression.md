@@ -95,7 +95,9 @@ workspace, checked and then removed. The runner reads the deployment's
 per-minute quotas with `az`, and a rate limiter aims at `--target` percent
 of them, pausing on a 429 or a low remaining-quota header. It writes each
 card's transcript, `answers.json`, and `summary.md` with per-card steps,
-tokens, and time, and the run's waits and throttles.
+tokens, and time, and the run's waits and throttles. A card whose request
+or response the deployment's content filter blocked is reported as
+`FILTERED`, apart from failures and other errors, and is not retried.
 
 To run cards through fresh sub-agents and the console instead, give a fresh
 agent the [agent brief](agent-brief.md), the requests above, and these

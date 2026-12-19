@@ -11,6 +11,7 @@ import { ProjectSession, toolArguments } from '../api.ts';
 import type { JournalFilesystem } from '../journal.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../workspace.ts';
 import { AgentTools } from './adapter.ts';
+import { filteredRequest, filteredResponse } from './foundry.ts';
 import { briefPath, loadInstructions, section } from './instructions.ts';
 import { Conversation, runTurn } from './loop.ts';
 import type { Item, ModelClient, ModelRequest, ModelResponse } from './loop.ts';
@@ -118,6 +119,17 @@ test('the loop runs function calls through the adapter and resends the whole his
   });
   assert.equal(next.text, 'You are welcome.');
   assert.equal(conversation.items.length, 7, 'the conversation keeps every turn');
+});
+
+test('content-filter blocks are recognized on either side; other errors are not', () => {
+  const input = filteredRequest({ status: 400, error: { code: 'content_filter', message: 'The response was filtered due to the prompt. More text.' } });
+  assert.equal(input?.side, 'input');
+  assert.equal(input?.message, 'The content filter blocked the input: The response was filtered due to the prompt.');
+  assert.equal(filteredRequest({ status: 400, error: { code: 'invalid_request' } }), undefined);
+  assert.equal(filteredRequest({ status: 429 }), undefined);
+  assert.equal(filteredResponse({ status: 'incomplete', incomplete_details: { reason: 'content_filter' } })?.side, 'output');
+  assert.equal(filteredResponse({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }), undefined);
+  assert.equal(filteredResponse({ status: 'completed' }), undefined);
 });
 
 test('the loop returns malformed arguments to the model as errors and stops at the step limit', async () => {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Item, ModelClient } from '../agent/loop.ts';
+import { ContentFilterError } from '../agent/foundry.ts';
 import { requests } from './regression.ts';
 import { answerFormat, cardInstructions, parseAnswer, runCards, summarize } from './run-agent.ts';
 
@@ -51,6 +52,24 @@ test('cards run in parallel through the loop; answers are parsed as JSON and che
     assert.equal(outcomes[3]!.totals!.toolCalls, 2);
     assert.match(await readFile(join(outDir, 'A11.md'), 'utf8'), /### `outline \{"address":"script\/acts\/act-ii\/scenes","limit":3\}`/);
     assert.match(summarize(outcomes), /^\*\*4 of 5 passed\.\*\*/);
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
+});
+
+test('a content-filter block is reported as FILTERED, apart from failures and errors', async () => {
+  const outDir = join(tmpdir(), `cold-open-agent-run-${randomUUID()}`);
+  try {
+    const client: ModelClient = {
+      async create(request) {
+        if (request.input[0]?.content === requests.A1) throw new ContentFilterError('input', 'blocked');
+        throw new Error('network down');
+      },
+    };
+    const outcomes = await runCards({ outDir, cards: ['A1', 'A2'], client });
+    assert.deepEqual(outcomes.map((outcome) => [outcome.id, outcome.status]), [['A1', 'FILTERED'], ['A2', 'ERROR']]);
+    assert.equal(outcomes[0]!.reason, 'The content filter blocked the input: blocked.');
+    assert.match(summarize(outcomes), /^\*\*0 of 2 passed \(1 filtered, 1 error\)\.\*\*/);
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }

@@ -6,7 +6,7 @@ import { ProjectSession } from '../api.ts';
 import type { JournalFilesystem } from '../journal.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../workspace.ts';
 import { AgentTools } from '../agent/adapter.ts';
-import { foundryClient, foundryConfig } from '../agent/foundry.ts';
+import { ContentFilterError, foundryClient, foundryConfig } from '../agent/foundry.ts';
 import { loadInstructions } from '../agent/instructions.ts';
 import { RateLimiter } from '../agent/limiter.ts';
 import { Conversation, runTurn } from '../agent/loop.ts';
@@ -30,7 +30,8 @@ const fixtureDirectory = fileURLToPath(new URL('../fixture', import.meta.url));
 
 export interface CardOutcome {
   readonly id: string;
-  readonly status: 'PASS' | 'FAIL' | 'ERROR';
+  /** FILTERED: the deployment's content filter blocked a request or response; ERROR: anything else that stopped the card. */
+  readonly status: 'PASS' | 'FAIL' | 'FILTERED' | 'ERROR';
   readonly reason?: string;
   readonly answer?: unknown;
   readonly seconds: number;
@@ -104,7 +105,8 @@ async function runCard(id: string, options: RunOptions, fixture: ReturnType<type
     }
     return { id, status: reason ? 'FAIL' : 'PASS', ...(reason ? { reason } : {}), answer, seconds, totals: result.totals };
   } catch (error) {
-    return { id, status: 'ERROR', reason: (error as Error).message, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    const status = error instanceof ContentFilterError ? 'FILTERED' : 'ERROR';
+    return { id, status, reason: (error as Error).message, seconds: Math.round((Date.now() - started) / 100) / 10 };
   } finally {
     if (workspace) await cleanupWorkspace(workspace);
   }
@@ -132,11 +134,13 @@ export async function runCards(options: RunOptions): Promise<CardOutcome[]> {
 export function summarize(outcomes: readonly CardOutcome[], extra: readonly string[] = []): string {
   const sum = (key: keyof Totals) => outcomes.reduce((total, outcome) => total + (outcome.totals?.[key] ?? 0), 0);
   const passed = outcomes.filter((outcome) => outcome.status === 'PASS').length;
+  const others = (['FILTERED', 'ERROR'] as const).map((status) => [status, outcomes.filter((outcome) => outcome.status === status).length] as const)
+    .filter(([, count]) => count > 0).map(([status, count]) => `${count} ${status.toLowerCase()}`);
   const rows = outcomes.map((outcome) => `| ${outcome.id} | ${outcome.status} | ${outcome.totals?.steps ?? ''} | `
     + `${outcome.totals?.toolCalls ?? ''} | ${outcome.totals?.inputTokens ?? ''} | ${outcome.totals?.cachedTokens ?? ''} | `
     + `${outcome.totals?.outputTokens ?? ''} | ${outcome.seconds} | ${(outcome.reason ?? '').replace(/\|/g, '\\|')} |`);
   return [
-    `**${passed} of ${outcomes.length} passed.**`, '',
+    `**${passed} of ${outcomes.length} passed${others.length ? ` (${others.join(', ')})` : ''}.**`, '',
     '| Card | Result | Steps | Tool calls | Input | Cached | Output | Seconds | Reason |',
     '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
     ...rows, '',
