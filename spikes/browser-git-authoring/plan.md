@@ -251,6 +251,12 @@ Build an assertion-backed scenario from small operations:
 10. Create an alternative branch, make conflicting edits, and exercise an
     explicit merge followed by project validation.
 
+**Status:** steps 1-9 run in [scenario.ts](scenario.ts), checked after every
+step. [scenario.test.ts](scenario.test.ts) plays the agent turn with a
+scripted model; [eval/run-scenario.ts](eval/run-scenario.ts) runs it with the
+live model. Step 10 is next. Both turns commit as the spike's fixed author, so
+ownership is recorded only in commit summaries.
+
 Introduce operations only when their scenario needs them. Use a single working
 copy and active branch; do not create linked worktrees or per-turn branches.
 

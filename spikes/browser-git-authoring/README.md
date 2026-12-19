@@ -266,7 +266,19 @@ define this stage.
 - **Done:** the agent has `changes`, `status`, `history`, and `commit`. It
   commits only when asked, and the adapter makes it read again before
   editing after a commit.
-- **Next:** the scripted author and agent turns of stage 4.
+- **Done:** the stage 4 scenario, steps 1-9 ([scenario.ts](scenario.ts)). The
+  author outlines and searches, edits a beat and a passage, annotates a line
+  and edits before it (the note shifts and keeps its quote), retitles and
+  then freshens I.9, swaps two Act II slugs and is refused a collision, moves
+  I.10 to Act II, and commits. The agent then reviews that commit, makes the
+  change the note asks for, resolves the note, and commits on top. Content,
+  identities, order, anchors, and ancestry are checked after each step.
+  [scenario.test.ts](scenario.test.ts) scripts the agent's model calls;
+  `node spikes\browser-git-authoring\eval\run-scenario.ts` uses the live model
+  (same environment variables as below). The
+  [first live run](eval/runs/2026-12-19-scenario/agent-turn.md) passed in six
+  steps: history, changes, two reads, one edit, commit.
+- **Next:** step 10, a branch with conflicting edits and an explicit merge.
 
 Run the agent with its configuration only in the environment, never in a
 file:
