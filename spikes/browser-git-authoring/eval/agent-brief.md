@@ -123,10 +123,18 @@ read again.
 | `annotate` | `field` (text field address), `slug` (lowercase words joined by hyphens), `body`, and optionally `find`, `findEnd`, `lines` | Attaches a note at `annotations/<slug>` to the whole field, to the text matching `find` (exactly once), to the span from `find` to `findEnd`, or to whole `lines`. Resolve it with `setField` on `annotations/<slug>/resolved`. |
 | `setSlug` | `node`, `slug` | Changes the last part of a node's address. Its descendants' addresses change with it. |
 | `freshenSlug` | `node` | Derives the node's slug from its current title, for example after `retitle` in the same edit. |
+| `move` | `node`, `toCollection`, optionally `through`, and `after` or `atStart` | Moves a node, or with `through` the run of siblings from `node` to `through`, into a collection: after a sibling, first (`atStart: true`), or last. Text and notes stay with the nodes. |
+| `insert` | `collection`, `value`, optionally `label`, and `after` or `atStart` | Adds a new node: `value` holds its `$slug` and fields (no `$id`). |
 
-Other operations (`insert`, `move`, `remove`) are not available yet and return
-`unsupported`. Sibling slugs must be unique once the whole edit is applied, so
-one edit can swap two siblings' slugs.
+`remove` is not available yet and returns `unsupported`. Sibling slugs must
+be unique once the whole edit is applied, so one edit can swap two siblings'
+slugs.
+
+Within one edit, addresses always refer to the project as it was before the
+edit, even for nodes an earlier operation moved. To refer to a node inserted
+earlier in the same edit, give the insert a `label` such as `@dinner` and use
+`@dinner` or `@dinner/beats` as an address; the result gives each label's
+final address.
 
 Annotations follow the text they cover. `replaceText` changes only the words
 that differ, so annotations on the rest stay attached; `setField` and

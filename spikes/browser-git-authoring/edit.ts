@@ -5,7 +5,7 @@ import {
   assertValidProject, deriveSlug, isValidSlug, ProjectError, resolveAddress, textFilePath, textVersion, typeFields,
   validateProject, walkProject,
 } from './project.ts';
-import type { ProjectModel, Resolved, Schema } from './project.ts';
+import type { ProjectModel, Resolved, Schema, TypeFields } from './project.ts';
 import { excerpt, findAll, isBlankQuery, preserveUnchanged } from './textmatch.ts';
 import type { TextMatch } from './textmatch.ts';
 
@@ -22,9 +22,11 @@ export interface BatchResult {
 
 type Args = Record<string, unknown>;
 type FieldTarget = Extract<Resolved, { kind: 'textField' | 'valueField' }>;
+/** Enough to find a field in the draft: its owner's identity and the field path. */
+type FieldLocation = { readonly owner: { readonly id: string }; readonly fieldPath: readonly string[] };
 
-const supported = ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug'];
-const planned = ['insert', 'move', 'remove'];
+const supported = ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug', 'insert', 'move'];
+const planned = ['remove'];
 const candidateLimit = 5;
 const curly = /[\u2018\u2019\u201C\u201D]/;
 const straight = /['"]/;
@@ -55,6 +57,24 @@ function indexNodes(value: unknown, index = new Map<string, Record<string, unkno
   return index;
 }
 
+/** The array holding the node with this identity, and its index there. */
+function findInCollection(value: unknown, id: string): { array: unknown[]; index: number } | undefined {
+  if (Array.isArray(value)) {
+    const index = value.findIndex((item) => (item as Record<string, unknown> | null)?.$id === id);
+    if (index !== -1) return { array: value, index };
+    for (const item of value) {
+      const found = findInCollection(item, id);
+      if (found) return found;
+    }
+  } else if (value !== null && typeof value === 'object') {
+    for (const child of Object.values(value)) {
+      const found = findInCollection(child, id);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
 class Draft {
   readonly document: Record<string, unknown>;
   readonly files: Map<string, string>;
@@ -71,8 +91,20 @@ class Draft {
     return this.#nodes.get(id)!;
   }
 
+  /** Indexes a node and its descendants after they are added to the document. */
+  register(node: Record<string, unknown>): void {
+    indexNodes(node, this.#nodes);
+  }
+
+  /** Removes a collection member from its current collection, wherever it is now. */
+  detach(id: string): void {
+    const found = findInCollection(this.document, id);
+    if (!found) throw new Error(`Node ${id} is not in a collection.`);
+    found.array.splice(found.index, 1);
+  }
+
   /** The object holding a field, and the field's key, located by owner identity. */
-  #slot(target: FieldTarget): { container: Record<string, unknown>; key: string } {
+  #slot(target: FieldLocation): { container: Record<string, unknown>; key: string } {
     let container = this.#nodes.get(target.owner.id)!;
     const path = [...target.fieldPath];
     const key = path.pop()!;
@@ -80,7 +112,7 @@ class Draft {
     return { container, key };
   }
 
-  getText(target: FieldTarget): string {
+  getText(target: FieldLocation): string {
     const { container, key } = this.#slot(target);
     const value = container[key];
     if (typeof value === 'string') return value;
@@ -266,6 +298,14 @@ function retitle(base: ProjectModel, schema: Schema, draft: Draft, op: Args, not
 
 const inlineTextLimit = 200;
 
+/** Stores new text inline when it is one short line, otherwise by identity as <field>.<extension>. */
+function storeText(draft: Draft, ownerId: string, fieldPath: readonly string[], value: string, extension = 'txt'): unknown {
+  if (!value.includes('\n') && value.length <= inlineTextLimit) return value;
+  const filename = `${fieldPath.at(-1)!}.${extension}`;
+  draft.files.set(textFilePath(ownerId, fieldPath, filename), value);
+  return { $file: filename };
+}
+
 function lineOf(text: string, offset: number): number {
   return text.slice(0, offset).split('\n').length;
 }
@@ -316,19 +356,14 @@ function annotate(base: ProjectModel, schema: Schema, draft: Draft, op: Args, no
   }
   if (range.from >= range.to) throw invalid('The annotated range is empty.', { address: target.address });
   const id = randomUUID();
-  const store = (fieldPath: string[], value: string, filename: string): unknown => {
-    if (!value.includes('\n') && value.length <= inlineTextLimit) return value;
-    draft.files.set(textFilePath(id, fieldPath, filename), value);
-    return { $file: filename };
-  };
   annotations.push({
     $id: id, $slug: slug,
     target: { $ref: { nodeId: target.owner.id, field: target.fieldPath.join('/'), path: target.address } },
-    body: store(['body'], body, 'body.md'),
+    body: storeText(draft, id, ['body'], body, 'md'),
     resolved: false,
     range,
     touched: false,
-    source: { version: textVersion(text), text: store(['source', 'text'], text, 'text.txt'), from: range.from, to: range.to },
+    source: { version: textVersion(text), text: storeText(draft, id, ['source', 'text'], text), from: range.from, to: range.to },
   });
   const [first, last] = [lineOf(text, range.from), lineOf(text, range.to - 1)];
   notes.push(`Operation ${index}: annotations/${slug} covers ${first === last ? `line ${first}` : `lines ${first}-${last}`} of ${target.address}.`);
@@ -338,7 +373,8 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
   if (!Array.isArray(operations) || operations.length === 0) throw invalid('operations must be a nonempty array.');
   const draft = new Draft(base);
   const notes: string[] = [];
-  const renames: Rename[] = [];
+  const placements: Placement[] = [];
+  const labels: Labels = new Map();
   for (const [index, raw] of operations.entries()) {
     try {
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('Each operation must be an object.');
@@ -348,10 +384,13 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
         throw invalid(`Unknown operation ${String(name)}.`, { operations: [...supported, ...planned] });
       }
       if (!supported.includes(name)) throw new ProjectError('unsupported', `${name} is not implemented yet.`);
+      const context: Context = { base, schema, draft, labels, notes, index };
       if (name === 'replaceText') replaceText(base, schema, draft, op, notes, index);
       else if (name === 'setField') setField(base, schema, draft, op);
       else if (name === 'annotate') annotate(base, schema, draft, op, notes, index);
-      else if (name === 'setSlug' || name === 'freshenSlug') renames.push(rename(base, schema, draft, op, notes, index));
+      else if (name === 'setSlug' || name === 'freshenSlug') placements.push(rename(context, op));
+      else if (name === 'insert') placements.push(insert(context, op));
+      else if (name === 'move') placements.push(...move(context, op));
       else retitle(base, schema, draft, op, notes, index);
     } catch (error) {
       if (error instanceof ProjectError) {
@@ -361,18 +400,69 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
     }
   }
   const model: ProjectModel = { document: draft.document, files: draft.files };
-  refreshAnnotationPaths(model, schema);
-  assertNoCollisions(model, schema, renames);
+  const addresses = nodeAddresses(model, schema);
+  refreshAnnotationPaths(model, addresses);
+  assertNoCollisions(model, schema, placements, addresses);
   assertValidProject(model, schema);
+  for (const [label, { id }] of labels) notes.push(`${label} is ${addresses.get(id)} ($id ${id}).`);
   return { model, notes };
 }
 
-interface Rename {
-  readonly collection: string;
-  readonly slug: string;
+/** Labels name nodes inserted earlier in the batch: '@dinner' -> its identity and type. */
+type Labels = Map<string, { readonly id: string; readonly type: string }>;
+const labelPattern = /^@[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+interface Context {
+  readonly base: ProjectModel;
+  readonly schema: Schema;
+  readonly draft: Draft;
+  readonly labels: Labels;
+  readonly notes: string[];
   readonly index: number;
-  /** True when freshenSlug derived the slug. */
-  readonly derived: boolean;
+}
+
+/** A node given its slug or position by an operation, for attributing final-state collisions. */
+interface Placement {
+  readonly id: string;
+  readonly index: number;
+  /** The slug freshenSlug derived, if it did. */
+  readonly derived?: string;
+}
+
+/** Every node's current address in a model, by identity. */
+function nodeAddresses(model: ProjectModel, schema: Schema): Map<string, string> {
+  const addresses = new Map<string, string>();
+  for (const item of walkProject(model, resolveAddress(model, '', schema), schema)) {
+    if (item.kind === 'node') addresses.set(item.id, item.address);
+  }
+  return addresses;
+}
+
+/**
+ * Resolves a base address against the batch's base revision, or a label
+ * address (@label or @label/...) against the draft as it is now.
+ */
+function resolveTarget(context: Context, address: string): Resolved {
+  if (!address.startsWith('@')) return resolveAddress(context.base, address, context.schema);
+  const [label, ...rest] = address.split('/');
+  const entry = context.labels.get(label!);
+  if (!entry) {
+    throw new ProjectError('not_found', `No label ${label} was defined earlier in this batch.`,
+      { address, labels: [...context.labels.keys()] });
+  }
+  const model = { document: context.draft.document, files: context.draft.files };
+  const current = nodeAddresses(model, context.schema).get(entry.id)!;
+  return resolveAddress(model, [current, ...rest].filter(Boolean).join('/'), context.schema);
+}
+
+/** A collection member, by base address or label. */
+function member(context: Context, address: string, operation: string): Extract<Resolved, { kind: 'node' }> {
+  const node = resolveTarget(context, address);
+  if (node.kind !== 'node' || node.position === undefined) {
+    throw new ProjectError('wrong_kind', `${operation} expects a collection member.`,
+      { address, expected: ['collection member'], actual: node.kind === 'node' ? 'node outside a collection' : node.kind });
+  }
+  return node;
 }
 
 /**
@@ -381,14 +471,11 @@ interface Rename {
  * identity. Collisions are checked on the batch's final state, so two
  * operations can swap sibling slugs.
  */
-function rename(base: ProjectModel, schema: Schema, draft: Draft, op: Args, notes: string[], index: number): Rename {
+function rename(context: Context, op: Args): Placement {
+  const { draft, notes, index } = context;
   allowOnly(op, op.op === 'setSlug' ? ['node', 'slug'] : ['node']);
   const address = string(op, 'node');
-  const node = resolveAddress(base, address, schema);
-  if (node.kind !== 'node' || node.position === undefined) {
-    throw new ProjectError('wrong_kind', `${String(op.op)} expects a collection member, which has a slug.`,
-      { address, expected: ['collection member'], actual: node.kind === 'node' ? 'node outside a collection' : node.kind });
-  }
+  const node = member(context, address, String(op.op));
   const collection = address.slice(0, address.lastIndexOf('/'));
   let slug: string;
   if (op.op === 'setSlug') {
@@ -398,7 +485,7 @@ function rename(base: ProjectModel, schema: Schema, draft: Draft, op: Args, note
         { slug, pattern: '[a-z][a-z0-9]*(?:-[a-z0-9]+)*' });
     }
   } else {
-    slug = deriveSlug(...slugSource(base, schema, draft, node));
+    slug = deriveSlug(...slugSource(context, node));
   }
   const target = draft.node(node.id);
   if (target.$slug === slug) {
@@ -407,45 +494,168 @@ function rename(base: ProjectModel, schema: Schema, draft: Draft, op: Args, note
     target.$slug = slug;
     notes.push(`Operation ${index}: ${address} is now ${collection}/${slug}; its descendants' addresses follow, and no files move.`);
   }
-  return { collection, slug, index, derived: op.op === 'freshenSlug' };
+  return { id: node.id, index, ...(op.op === 'freshenSlug' ? { derived: slug } : {}) };
 }
 
 /** freshenSlug's source: the current title or name, or else the first eight words of the first text field. */
-function slugSource(base: ProjectModel, schema: Schema, draft: Draft, node: Extract<Resolved, { kind: 'node' }>): [string, number?] {
-  const fields = typeFields(schema, node.type);
+function slugSource(context: Context, node: Extract<Resolved, { kind: 'node' }>): [string, number?] {
+  const fields = typeFields(context.schema, node.type);
+  const current = context.draft.node(node.id);
+  const read = (name: string) => context.draft.getText({ owner: { id: node.id }, fieldPath: [name] });
   for (const name of ['title', 'name']) {
-    if (fields[name]?.kind === 'text' && node.value[name] !== undefined) {
-      return [draft.getText(field(base, schema, `${node.address}/${name}`, ['textField']))];
-    }
+    if (fields[name]?.kind === 'text' && current[name] !== undefined) return [read(name)];
   }
-  const text = Object.entries(fields).find(([name, spec]) => spec.kind === 'text' && node.value[name] !== undefined);
+  const text = Object.entries(fields).find(([name, spec]) => spec.kind === 'text' && current[name] !== undefined);
   if (!text) throw new ProjectError('invalid_slug', `A ${node.type} has no text to derive a slug from; use setSlug.`);
-  return [draft.getText(field(base, schema, `${node.address}/${text[0]}`, ['textField'])), 8];
+  return [read(text[0]), 8];
 }
 
-/** Reports a duplicate sibling slug in the final state as a collision, naming the rename that caused it. */
-function assertNoCollisions(model: ProjectModel, schema: Schema, renames: readonly Rename[]): void {
+/** Reports a duplicate sibling slug in the final state as a collision, naming the operation that caused it. */
+function assertNoCollisions(
+  model: ProjectModel, schema: Schema, placements: readonly Placement[], addresses: ReadonlyMap<string, string>,
+): void {
   for (const problem of validateProject(model, schema)) {
     if (problem.rule !== 'duplicate-slug') continue;
-    const cause = [...renames].reverse().find((item) => `${item.collection}/${item.slug}` === problem.address);
+    const cause = [...placements].reverse().find((item) => addresses.get(item.id) === problem.address);
     throw new ProjectError('collision', `${problem.address} would name two siblings.`, {
-      address: problem.address, ...(cause ? { operation: cause.index } : {}), ...(cause?.derived ? { derived: cause.slug } : {}),
+      address: problem.address, ...(cause ? { operation: cause.index } : {}), ...(cause?.derived ? { derived: cause.derived } : {}),
       hint: 'Choose another slug with setSlug, or rename the other sibling in the same edit.',
     });
   }
 }
 
-/** Points every annotation's target path at its target field's current address, after renames. */
-function refreshAnnotationPaths(model: ProjectModel, schema: Schema): void {
+/** Points every annotation's target path at its target field's current address, after renames and moves. */
+function refreshAnnotationPaths(model: ProjectModel, addresses: ReadonlyMap<string, string>): void {
   const annotations = model.document.annotations;
   if (!Array.isArray(annotations) || !annotations.length) return;
-  const addresses = new Map<string, string>();
-  for (const item of walkProject(model, resolveAddress(model, '', schema), schema)) {
-    if (item.kind === 'node') addresses.set(item.id, item.address);
-  }
   for (const annotation of annotations as any[]) {
     const reference = annotation?.target?.$ref;
     const owner = reference ? addresses.get(reference.nodeId) : undefined;
     if (owner !== undefined) reference.path = owner ? `${owner}/${reference.field}` : reference.field;
   }
+}
+
+/** A destination collection in the draft, by base address or label address. */
+function destination(context: Context, address: string): {
+  readonly array: Record<string, unknown>[]; readonly type: string; readonly ownerId: string;
+} {
+  const target = resolveTarget(context, address);
+  if (target.kind !== 'collection') {
+    throw new ProjectError('wrong_kind', `Expected a collection address, not a ${target.kind}.`,
+      { address, expected: ['collection'], actual: target.kind });
+  }
+  if (target.type === 'annotation') {
+    throw invalid('Annotations are created with annotate, not inserted or moved.', { address });
+  }
+  const field = address.split('/').at(-1)!;
+  return { array: context.draft.node(target.owner.id)[field] as Record<string, unknown>[], type: target.type, ownerId: target.owner.id };
+}
+
+/** Where to place nodes in the destination: after a sibling, first (atStart), or by default last. */
+function insertionIndex(context: Context, op: Args, array: readonly Record<string, unknown>[]): number {
+  if (op.after !== undefined && op.atStart !== undefined) throw invalid('Use after or atStart, not both.');
+  if (op.atStart !== undefined) {
+    if (op.atStart !== true) throw invalid('atStart must be true when given.');
+    return 0;
+  }
+  if (op.after === undefined) return array.length;
+  const after = string(op, 'after');
+  const sibling = member(context, after, 'after');
+  const at = array.findIndex((item) => item.$id === sibling.id);
+  if (at === -1) throw invalid('after must name a node in the destination collection.', { after });
+  return at + 1;
+}
+
+/** Gives a new node and every node inside it a fresh identity, and stores its text inline or by identity. */
+function materialize(context: Context, value: Record<string, unknown>, type: string): Record<string, unknown> {
+  if ('$id' in value) throw invalid('New nodes get their $id from the API; leave it out of value.');
+  const node: Record<string, unknown> = { $id: randomUUID(), ...structuredClone(value) };
+  const fill = (container: Record<string, unknown>, fields: TypeFields, path: string[]) => {
+    for (const [name, spec] of Object.entries(fields)) {
+      const item = container[name];
+      if (item === undefined) continue;
+      if (spec.kind === 'text') {
+        if (typeof item !== 'string') throw invalid(`Text fields of a new node must be strings: ${[...path, name].join('/')}.`);
+        container[name] = storeText(context.draft, node.$id as string, [...path, name], item);
+      } else if (spec.kind === 'node' && isObject(item)) {
+        container[name] = materialize(context, item, spec.type);
+      } else if (spec.kind === 'collection' && Array.isArray(item)) {
+        container[name] = item.map((child) => (isObject(child) ? materialize(context, child, spec.type) : child));
+      } else if (spec.kind === 'record' && isObject(item)) {
+        fill(item, spec.fields, [...path, name]);
+      }
+    }
+  };
+  fill(node, typeFields(context.schema, type), []);
+  return node;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * insert adds a new node to a collection, with fresh identities throughout.
+ * A label names it for later operations in the batch, which address it as
+ * @label or @label/<field>/...
+ */
+function insert(context: Context, op: Args): Placement {
+  allowOnly(op, ['collection', 'value', 'label', 'after', 'atStart']);
+  const label = op.label === undefined ? undefined : string(op, 'label');
+  if (label !== undefined && !labelPattern.test(label)) {
+    throw invalid('A label is written with a leading @ and lowercase words, for example @dinner.', { label });
+  }
+  if (label !== undefined && context.labels.has(label)) throw invalid(`The label ${label} is already used in this batch.`, { label });
+  const address = string(op, 'collection');
+  const target = destination(context, address);
+  if (!isObject(op.value)) throw invalid('value must be an object: the new node, with its $slug and fields.');
+  if (!isValidSlug(op.value.$slug)) {
+    throw new ProjectError('invalid_slug', `The new node needs a valid $slug, not ${JSON.stringify(op.value.$slug)}.`,
+      { slug: op.value.$slug, pattern: '[a-z][a-z0-9]*(?:-[a-z0-9]+)*' });
+  }
+  const node = materialize(context, op.value, target.type);
+  target.array.splice(insertionIndex(context, op, target.array), 0, node);
+  context.draft.register(node);
+  if (label !== undefined) context.labels.set(label, { id: node.$id as string, type: target.type });
+  context.notes.push(`Operation ${context.index}: inserted a ${target.type} into ${address}${label ? ` as ${label}` : ''}.`);
+  return { id: node.$id as string, index: context.index };
+}
+
+/**
+ * move places a collection member, or with through the run of its siblings
+ * from node to through in base order, into a collection. Identities, text
+ * files, and annotations stay with the nodes; only project.json changes.
+ */
+function move(context: Context, op: Args): Placement[] {
+  allowOnly(op, ['node', 'through', 'toCollection', 'after', 'atStart']);
+  const address = string(op, 'node');
+  const first = member(context, address, 'move');
+  let ids = [first.id];
+  if (op.through !== undefined) {
+    const through = string(op, 'through');
+    const parent = address.slice(0, address.lastIndexOf('/'));
+    if (address.startsWith('@') || through.startsWith('@') || through.slice(0, through.lastIndexOf('/')) !== parent) {
+      throw invalid('node and through must be base addresses of siblings in the same collection.', { node: address, through });
+    }
+    const last = member(context, through, 'through');
+    const items = (resolveAddress(context.base, parent, context.schema) as Extract<Resolved, { kind: 'collection' }>).items;
+    const [from, to] = [items.findIndex((item) => item.$id === first.id), items.findIndex((item) => item.$id === last.id)];
+    if (to < from) throw invalid('through must come after node in the collection.', { node: address, through });
+    ids = items.slice(from, to + 1).map((item) => String(item.$id));
+  }
+  const target = destination(context, string(op, 'toCollection'));
+  if (target.type !== first.type) {
+    throw new ProjectError('wrong_kind', `A ${first.type} cannot move into a collection of ${target.type} nodes.`,
+      { node: address, expected: [`${first.type} collection`], actual: `${target.type} collection` });
+  }
+  const moving = ids.map((id) => context.draft.node(id));
+  const inside = new Set(moving.flatMap((node) => [...indexNodes(node).keys()]));
+  if (inside.has(target.ownerId)) throw invalid('A node cannot move into itself or its own descendants.', { node: address });
+  if (op.after !== undefined && inside.has(member(context, string(op, 'after'), 'after').id)) {
+    throw invalid('after must not be one of the nodes being moved.', { after: op.after });
+  }
+  for (const id of ids) context.draft.detach(id);
+  target.array.splice(insertionIndex(context, op, target.array), 0, ...moving);
+  context.notes.push(`Operation ${context.index}: moved ${ids.length === 1 ? address : `${ids.length} nodes from ${address}`} to ${String(op.toCollection)}.`);
+  return ids.map((id) => ({ id, index: context.index }));
 }

@@ -4,9 +4,9 @@
 [stage 3 of the plan](plan.md#3-implement-a-small-exploration-and-editing-api).
 The read tools (`outline`, `read`, `search`, `more`, `describe`) are
 implemented in [api.ts](api.ts). `edit` is implemented in [edit.ts](edit.ts)
-for `replaceText`, `setField`, `retitle`, `annotate`, `setSlug`, and
-`freshenSlug`, writing through the
-[journal](journal.ts); the other operations return `unsupported`. The change
+for `replaceText`, `setField`, `retitle`, `annotate`, `setSlug`,
+`freshenSlug`, `insert`, and `move`, writing through the
+[journal](journal.ts); `remove` returns `unsupported`. The change
 tools (`changes`, `status`, `history`, `commit`) are implemented with
 [changes.ts](changes.ts) and [history.ts](history.ts).
 Scripted scenarios and the eventual Azure agent tools call the same functions.
@@ -459,7 +459,25 @@ A batch can be planned entirely from one read:
 
 `after` and `through` are sibling node addresses or labels. `move` with
 `through` moves the contiguous run of siblings from `node` to `through` in
-their base order. Both must be in the same collection.
+their base order. Both must be base addresses in the same collection, with
+`through` at or after `node`.
+
+`insert` places `value` in a collection: an object with the new node's
+`$slug` and fields, possibly with nested child nodes. The API assigns a fresh
+`$id` to the node and every node inside it, so `value` must not contain
+`$id`, and stores each text field inline or, when multiline or longer than
+200 characters, by identity under the new node's folder. Text fields in
+`value` must be strings. `move` keeps every identity: text files, and the
+annotations on the moved text, stay with the nodes, so a move writes only
+`project.json`, and annotation references follow. A node moves only into a
+collection of its own type (`wrong_kind`), never into itself or its own
+descendants, and `after` must name a node already in the destination
+collection and not one being moved. Annotations are created with `annotate`;
+`insert` and `move` refuse the `annotations` collection. Slugs of inserted
+and moved nodes are checked on the final state like renames, so a collision
+names the operation that placed the node. The result's notes end with each
+label's final address and `$id`, and `changes` reports `added` and `moved`
+nodes in the final state's narrative order.
 
 `setSlug` and `freshenSlug` change a collection member's own slug; nodes
 outside collections, such as `script`, have none (`wrong_kind`). The node's
@@ -895,7 +913,10 @@ await project.edit({ revision: 'r3', operations: [
 ```
 
 The returned `changes` report two scene moves, one beat move, a retitle, and
-an added scene, with every moved node keeping its `$id`.
+an added scene, with every moved node keeping its `$id`; only `project.json`
+is written. The last note gives the label's result:
+`@dinner is script/acts/act-i/scenes/i-1a-after-dinner ($id …)`. This
+example runs as a test in [edit.test.ts](edit.test.ts).
 
 ## Open questions
 

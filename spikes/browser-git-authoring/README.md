@@ -234,7 +234,16 @@ define this stage.
   slugs are checked on the final state, so one edit can swap two; a final
   duplicate is a `collision` naming the operation. Cards H20 and H21 cover
   both steps.
-- **Next:** `move`, `insert`, labels, and `through` (scenario step 7).
+- **Done:** `move`, `insert`, batch labels, and `through` (scenario step 7). Moves
+  keep every identity, so text files and annotations stay with the nodes and
+  only `project.json` is written; inserted nodes get fresh identities
+  throughout, with long text stored by identity. Labels (`@dinner`) name
+  nodes inserted earlier in a batch, and the result gives their final
+  addresses. Slugs of placed nodes are checked on the final state, and a
+  collision names the operation that placed the node. H4 and H5 are
+  runnable; H14 now asks for a removal, the one operation still unsupported.
+  The restructuring example in [api.md](api.md#worked-example) runs as a test.
+- **Next:** the scripted author and agent turns of stage 4.
 
 A [fresh-agent edit run](eval/runs/2026-12-17-fresh-edits/results.md) used the
 console's writable mode (`--new-workspace`, then `--dir <repository>

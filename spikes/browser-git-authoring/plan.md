@@ -227,7 +227,8 @@ Build in scenario order so that each slice is independently testable:
    `changes`, `status`, `commit`, and `history` (scenario steps 1, 2, and 4).
 3. **Done:** `annotate` and annotation mapping (step 3).
 4. **Done:** `freshenSlug`, `setSlug`, and swaps (steps 5 and 6).
-5. `move`, `insert`, labels, and `through` (step 7).
+5. **Done:** `move`, `insert`, labels, and `through` (step 7). `remove` is
+   still to come; the scenario uses it only to remove an annotation (step 9).
 
 **Acceptance:** Focused tests establish successful operations and explicit
 rejection of stale edits, ambiguous replacements, collisions, invalid paths,

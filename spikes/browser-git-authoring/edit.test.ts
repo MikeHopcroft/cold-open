@@ -227,7 +227,7 @@ test('unimplemented operations, unknown operations, and read-only sessions are r
   const { fs: filesystem, dir, open, cleanup } = await workspace(t);
   const session = await open();
   await rejectsWith('unsupported', () => session.edit({
-    revision: session.revision, operations: [{ op: 'move', node: scene, toCollection: 'script/acts/act-ii/scenes' }],
+    revision: session.revision, operations: [{ op: 'remove', node: scene }],
   }));
   await rejectsWith('invalid_argument', () => session.edit({ revision: session.revision, operations: [{ op: 'explode' }] }));
   const readOnly = await ProjectSession.open(filesystem.promises, dir);
@@ -435,6 +435,102 @@ test('slug swaps succeed in one batch; final collisions, invalid slugs, and node
   await rejectsWith('wrong_kind', () => session.edit({
     revision: session.revision, operations: [{ op: 'setSlug', node: 'script', slug: 'play' }],
   }));
+  await cleanup();
+});
+
+test('the api.md restructuring example: move a run, retitle by base address, insert with a label, fill it', async (t) => {
+  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const session = await open();
+  const nine = 'script/acts/act-i/scenes/i-9-packing-for-bunbury';
+  const ten = 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret';
+  const lastBeat = `${scene}/beats/algernon-dismisses-lane-then-blames-the-lower-orders`;
+  await session.edit({
+    revision: session.revision, operations: [{ op: 'annotate', field: `${ten}/text`, slug: 'cuff', body: 'Check.', lines: { from: 1, to: 2 } }],
+  });
+  const result: any = await session.edit({
+    revision: session.revision,
+    operations: [
+      { op: 'move', node: nine, through: ten, toCollection: 'script/acts/act-ii/scenes', atStart: true },
+      { op: 'retitle', node: ten, title: 'II.0 - The Shirt-Cuff Secret' },
+      { op: 'insert', collection: 'script/acts/act-i/scenes', label: '@dinner', after: scene,
+        value: { $slug: 'i-1a-after-dinner', title: 'I.1a - After Dinner', text: '', beats: [] } },
+      { op: 'move', node: lastBeat, toCollection: '@dinner/beats' },
+    ],
+  });
+  const dinner = 'script/acts/act-i/scenes/i-1a-after-dinner';
+  assert.equal(result.notes.at(-1), `@dinner is ${dinner} ($id ${(session.read({ address: dinner }) as any).$id}).`);
+  assert.deepEqual(result.files, { written: ['project.json'] }, 'moves keep text files in place');
+  const kinds = result.changes.map((change: any) => [change.kind, change.to ?? change.address]);
+  assert.deepEqual(kinds.filter(([kind]: any) => kind === 'moved'), [
+    ['moved', `${dinner}/beats/algernon-dismisses-lane-then-blames-the-lower-orders`],
+    ['moved', 'script/acts/act-ii/scenes/i-9-packing-for-bunbury'],
+    ['moved', 'script/acts/act-ii/scenes/i-10-the-shirt-cuff-secret'],
+  ], 'in the final state\'s narrative order');
+  assert(kinds.some(([kind, address]: any) => kind === 'added' && address === dinner));
+
+  const act1 = (session.outline({ address: 'script/acts/act-i/scenes', limit: 20 }) as any).entries.map((entry: any) => entry.address);
+  assert.deepEqual(act1.slice(0, 2), [scene, dinner]);
+  assert.equal(act1.length, 9);
+  const act2 = (session.outline({ address: 'script/acts/act-ii/scenes', limit: 3 }) as any).entries;
+  assert.deepEqual(act2.map((entry: any) => [entry.position, entry.title]), [
+    [1, 'I.9 - Packing for Bunbury'], [2, 'II.0 - The Shirt-Cuff Secret'], [3, 'II.1 - Lessons, Diaries, and a Lost Novel'],
+  ]);
+  const movedTen = 'script/acts/act-ii/scenes/i-10-the-shirt-cuff-secret';
+  assert.equal((session.read({ address: movedTen }) as any).$id, '408387ae-5f57-4b45-a188-055da7f41874');
+  assert.equal((session.read({ address: 'annotations/cuff/target' }) as any).value.$ref.path, `${movedTen}/text`);
+  assert.deepEqual((session.read({ address: `${movedTen}/text`, lines: { from: 1, to: 1 } }) as any).annotations
+    .map((annotation: any) => annotation.address), ['annotations/cuff']);
+  const reopened = await ProjectSession.open(filesystem.promises, dir);
+  assert.equal((reopened.outline({ address: `${dinner}/beats` }) as any).entries.length, 1);
+  await cleanup();
+});
+
+test('insert gives new identities throughout and stores long text by identity', async (t) => {
+  const { open, cleanup } = await workspace(t);
+  const session = await open();
+  const result: any = await session.edit({
+    revision: session.revision,
+    operations: [
+      { op: 'insert', collection: 'script/acts/act-i/scenes', atStart: true, label: '@prologue',
+        value: { $slug: 'prologue', title: 'Prologue', text: 'ALGERNON.\nGood evening.', beats: [{ $slug: 'greeting', text: 'Algernon greets the audience.' }] } },
+      { op: 'insert', collection: '@prologue/beats', value: { $slug: 'farewell', text: 'He leaves.' } },
+    ],
+  });
+  const prologue: any = session.read({ address: 'script/acts/act-i/scenes/prologue' });
+  assert.equal(prologue.position, 1);
+  assert.equal(prologue.fields.text.storage, 'file');
+  assert.deepEqual(result.files.written.filter((path: string) => path !== 'project.json'),
+    [`files/${prologue.$id.slice(0, 2)}/${prologue.$id}/text.txt`]);
+  const beats = (session.outline({ address: 'script/acts/act-i/scenes/prologue/beats', ids: true }) as any).entries;
+  assert.deepEqual(beats.map((entry: any) => entry.address.split('/').pop()), ['greeting', 'farewell']);
+  assert.equal(new Set([prologue.$id, ...beats.map((entry: any) => entry.$id)]).size, 3);
+  await cleanup();
+});
+
+test('move and insert reject wrong kinds, bad positions, labels, identities, and final collisions', async (t) => {
+  const { open, cleanup } = await workspace(t);
+  const session = await open();
+  const scenes = 'script/acts/act-i/scenes';
+  const edit = (...operations: unknown[]) => session.edit({ revision: session.revision, operations });
+  await rejectsWith('wrong_kind', () => edit({ op: 'move', node: scene, toCollection: `${scene}/beats` }));
+  await rejectsWith('invalid_argument', () => edit(
+    { op: 'move', node: scene, toCollection: 'script/acts/act-ii/scenes', after: `${scenes}/i-2-the-cigarette-case-and-bunburying` }),
+  { after: `${scenes}/i-2-the-cigarette-case-and-bunburying` });
+  await rejectsWith('invalid_argument', () => edit(
+    { op: 'move', node: `${scenes}/i-10-the-shirt-cuff-secret`, through: `${scenes}/i-9-packing-for-bunbury`, toCollection: 'script/acts/act-ii/scenes' }));
+  await rejectsWith('invalid_argument', () => edit({ op: 'insert', collection: scenes, label: 'dinner', value: { $slug: 'x', title: 'X', text: '', beats: [] } }));
+  await rejectsWith('not_found', () => edit({ op: 'move', node: scene, toCollection: '@nowhere/beats' }));
+  await rejectsWith('invalid_argument', () => edit({ op: 'insert', collection: scenes, value: { $id: randomUUID(), $slug: 'x', title: 'X', text: '', beats: [] } }));
+  await rejectsWith('invalid_slug', () => edit({ op: 'insert', collection: scenes, value: { title: 'X', text: '', beats: [] } }));
+  await rejectsWith('invalid_argument', () => edit({ op: 'insert', collection: 'annotations', value: { $slug: 'x' } }));
+  await rejectsWith('collision', () => edit(
+    { op: 'retitle', node: scene, title: 'Same' },
+    { op: 'insert', collection: scenes, value: { $slug: 'i-1-cucumber-sandwiches-and-marriage', title: 'Copy', text: '', beats: [] } },
+  ), { address: scene, operation: 1 });
+  await rejectsWith('collision', () => edit(
+    { op: 'move', node: 'script/acts/act-ii/scenes/ii-1-lessons-diaries-and-a-lost-novel', toCollection: scenes },
+    { op: 'setSlug', node: 'script/acts/act-ii/scenes/ii-1-lessons-diaries-and-a-lost-novel', slug: 'i-1-cucumber-sandwiches-and-marriage' },
+  ), { address: scene, operation: 1 });
   await cleanup();
 });
 

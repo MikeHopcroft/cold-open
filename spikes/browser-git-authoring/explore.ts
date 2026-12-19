@@ -29,6 +29,8 @@ Commands: tool [positional] [key=value ...]   or   tool {"json": "arguments"}
   edit annotate field=<text field> slug=<slug> body="Note" [find="quote" [findEnd="end quote"]] [lines=1-33]
   edit setSlug node=<node> slug=<new-slug>
   edit freshenSlug node=<node>
+  edit move node=<node> [through=<last sibling>] toCollection=<collection> [after=<sibling> | atStart=true]
+  edit {"operations": [{"op": "insert", "collection": "<collection>", "label": "@new", "value": {"$slug": "...", ...}}, ...]}
   edit {"operations": [ ... ], "dryRun": true}     (several operations in one batch)
   status
   changes HEAD [to=<commit>] [scope=<address>]   (from HEAD or a commit ID to the working copy)
@@ -46,7 +48,7 @@ const positional: Readonly<Record<string, string>> = {
 };
 const stringArguments = new Set([
   'address', 'query', 'scope', 'cursor', 'type', 'revision', 'op', 'field', 'find', 'replace', 'node', 'title',
-  'from', 'to', 'slug', 'body', 'findEnd',
+  'from', 'to', 'slug', 'body', 'findEnd', 'collection', 'toCollection', 'after', 'through', 'label',
 ]);
 const listArguments = new Set(['types', 'fields']);
 const batchArguments = new Set(['revision', 'dryRun']);

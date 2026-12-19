@@ -16,7 +16,8 @@ const i1 = 'files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt';
 const i5 = 'files/ca/ca642216-9ee6-4630-a237-3ca195bffe10/text.txt';
 const curlyLine = 'I didn’t think it polite to listen, sir.';
 
-type Expected = (model: { document: any; files: Map<string, string> }) => void;
+/** Applies a card's expected change to a copy of the fixture; ctual supplies what the agent chose freely, such as a new node's slug. */
+type Expected = (model: { document: any; files: Map<string, string> }, actual: ProjectModel) => void;
 
 function replaceOnce(files: Map<string, string>, path: string, from: string, to: string): void {
   const text = files.get(path)!;
@@ -71,6 +72,24 @@ const cards: Record<string, Record<string, Expected>> = {
   H17: { 'text unchanged': () => {} },
   H18: { 'curly kept': ({ files }) => replaceOnce(files, i1, curlyLine, curlyLine.replace('polite', 'proper')) },
   H19: { 'text unchanged': () => {} },
+  H4: {
+    'both at the start of Act II': ({ document }) => {
+      const [act1, act2] = document.script.acts;
+      const moved = act1.scenes.splice(8, 2);
+      act2.scenes.unshift(...moved);
+    },
+  },
+  H5: {
+    // The new scene's slug and text are the agent's choice, so they are taken from the result.
+    'new scene after I.1 with its last beat': ({ document, files }, actual) => {
+      const created = (actual.document as any).script.acts[0].scenes[1];
+      if (created?.title !== 'I.1a - After Dinner') return;
+      const act1 = document.script.acts[0];
+      const beat = act1.scenes[0].beats.pop();
+      act1.scenes.splice(1, 0, { ...structuredClone(created), beats: [beat] });
+      for (const [path, text] of actual.files) if (path.split('/')[2] === created.$id) files.set(path, text);
+    },
+  },
   H20: {
     'retitled and freshened': ({ document }) => {
       const nine = scene(document, 'i-9-packing-for-bunbury');
@@ -172,7 +191,7 @@ export async function checkEdit(card: string, repository: string): Promise<{ pas
   let best: { name: string; diff: string[] } | undefined;
   for (const [name, apply] of Object.entries(alternatives)) {
     const expected = { document: structuredClone(base.document), files: new Map(base.files) };
-    apply(expected);
+    apply(expected, model);
     const diff = differences(projectFiles(expected), actual);
     if (!best || diff.length < best.diff.length) best = { name, diff };
   }

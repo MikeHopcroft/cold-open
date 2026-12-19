@@ -66,6 +66,26 @@ test('annotation cards check the note, and H18 fails when the note detaches', as
   assert(detached.diff.includes('annotation range null'), JSON.stringify(detached.diff));
 });
 
+test('H5 accepts a new scene with any slug and text, holding I.1\'s last beat', async (t) => {
+  const { workspace } = await createFixtureRepository();
+  t.diagnostic(`disk workspace: ${workspace.directory}`);
+  try {
+    const session = await ProjectSession.openWritable(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
+    await session.edit({
+      revision: session.revision,
+      operations: [
+        { op: 'insert', collection: 'script/acts/act-i/scenes', after: i1, label: '@dinner',
+          value: { $slug: 'after-dinner', title: 'I.1a - After Dinner', text: 'ALGERNON.\nWell.', beats: [] } },
+        { op: 'move', node: `${i1}/beats/algernon-dismisses-lane-then-blames-the-lower-orders`, toCollection: '@dinner/beats' },
+      ],
+    });
+    assert.deepEqual(await checkEdit('H5', workspace.repositoryDirectory),
+      { passed: true, name: 'new scene after I.1 with its last beat', diff: [] });
+  } finally {
+    await cleanupWorkspace(workspace);
+  }
+});
+
 test('every regression edit card has a check, and H16 accepts only the first three replies', async (t) => {
   assert.deepEqual(editCards.map((item) => item.id).filter((id) => !editCardIds.includes(id)), []);
   const { workspace } = await createFixtureRepository();

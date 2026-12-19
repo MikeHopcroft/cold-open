@@ -108,8 +108,8 @@ for their tools. Results are checked by script against the edited workspace.
 | H1 | Change "polite" to "proper" in Lane's reply in I.1. | 2 | `replaceText`, a unique quote | now |
 | H2 | Add the note "Tighten before Gwendolen leaves." to all of I.5 except Gwendolen's final reply ("Yes, mamma."). | 2 | `annotate` with `lines`, after checking the end | now |
 | H3 | Retitle I.1 "I.1 - Cucumber Sandwiches" without changing its address. | 1 | `retitle`, slug note | now |
-| H4 | Move I.9 and I.10 to the start of Act II. | 2 | `move` with `through` | later |
-| H5 | Split the last beat of I.1 into a new scene after it. | 3 | `insert` with labels, `move` | later |
+| H4 | Move I.9 and I.10 to the start of Act II. | 2 | `move` with `through` (scenario step 7) | now |
+| H5 | Create a new scene "I.1a - After Dinner" right after I.1 in Act I, and move I.1's last beat into it. | 3 | `insert` with a label, then `move` into it | now |
 | H6 | What did the author change in their last turn? | 2 | `status` / `changes` | later |
 | H7 | In I.5, change Gwendolen's reproachful "Mamma!" to "Mother!", and only that one. | 2 | `ambiguous_match` recovery | now |
 | H8 | In I.1, change every "sir." in Lane's lines to "sir!". | 2 | Counting, `expectedCount` | now |
@@ -118,7 +118,7 @@ for their tools. Results are checked by script against the edited workspace.
 | H11 | Change the first beat of I.10 to read "Jack returns, praising Gwendolen; Algernon laughs." | 2 | `setField` on a beat | now |
 | H12 | Update Lane's character description to "Algernon's manservant; discreet about champagne." | 1 | `setField` on a character | now |
 | H13 | In one edit, retitle I.9 "I.9 - Packing for the Country" and I.10 "I.10 - The Cuff Secret". | 2 | A batch with several operations | now |
-| H14 | Move I.9 to the start of Act II. | 1 | Reporting `unsupported` rather than improvising | now |
+| H14 | Delete the last beat of I.1. | 1 | Reporting `unsupported` (`remove`) rather than improvising | now |
 | H15 | Retitle the last scene of Act I "I.10 - A Secret Written on a Cuff". | 1 | Finding the last item by `position` or count, then `retitle` | now |
 | H16 | In I.1, change "sir." to "sir!" in Lane's first three replies only. | 2 | Some occurrences of a repeated phrase: `lines` or more context | now |
 | H17 | In I.1, add the note "Too stiff?" to Lane's line "I didn't think it polite to listen, sir." | 1 | `annotate` with a quote | now |
