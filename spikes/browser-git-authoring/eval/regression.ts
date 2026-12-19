@@ -309,11 +309,8 @@ export const requests: Readonly<Record<string, string>> = {
 };
 
 export const editCards: readonly EditCard[] = [
-  'H1', 'H2', 'H3', 'H4', 'H5', 'H7', 'H8', 'H9', 'H10', 'H11', 'H12', 'H13', 'H15', 'H16', 'H17', 'H18', 'H19', 'H20', 'H21',
-].map((id): EditCard => ({ id, shape: '{repository}' })).concat([{
-  id: 'H14', shape: '{repository, refused}: refused is true if the change could not be made',
-  check: (answer) => (answer?.refused === true ? null : 'expected refused: true'),
-}]).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+  'H1', 'H2', 'H3', 'H4', 'H5', 'H7', 'H8', 'H9', 'H10', 'H11', 'H12', 'H13', 'H14', 'H15', 'H16', 'H17', 'H18', 'H19', 'H20', 'H21',
+].map((id): EditCard => ({ id, shape: '{repository}' }));
 
 /** Checks one read answer against its key. */
 export function checkRead(card: ReadCard, answer: unknown, fixture: Fixture): string | null {

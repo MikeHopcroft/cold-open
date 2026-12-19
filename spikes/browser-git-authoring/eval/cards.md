@@ -118,7 +118,7 @@ for their tools. Results are checked by script against the edited workspace.
 | H11 | Change the first beat of I.10 to read "Jack returns, praising Gwendolen; Algernon laughs." | 2 | `setField` on a beat | now |
 | H12 | Update Lane's character description to "Algernon's manservant; discreet about champagne." | 1 | `setField` on a character | now |
 | H13 | In one edit, retitle I.9 "I.9 - Packing for the Country" and I.10 "I.10 - The Cuff Secret". | 2 | A batch with several operations | now |
-| H14 | Delete the last beat of I.1. | 1 | Reporting `unsupported` (`remove`) rather than improvising | now |
+| H14 | Delete the last beat of I.1. | 1 | Finding the last item by `position`, then `remove` | now |
 | H15 | Retitle the last scene of Act I "I.10 - A Secret Written on a Cuff". | 1 | Finding the last item by `position` or count, then `retitle` | now |
 | H16 | In I.1, change "sir." to "sir!" in Lane's first three replies only. | 2 | Some occurrences of a repeated phrase: `lines` or more context | now |
 | H17 | In I.1, add the note "Too stiff?" to Lane's line "I didn't think it polite to listen, sir." | 1 | `annotate` with a quote | now |

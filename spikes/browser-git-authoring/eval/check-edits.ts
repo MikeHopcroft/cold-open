@@ -56,7 +56,7 @@ const cards: Record<string, Record<string, Expected>> = {
       scene(document, 'i-10-the-shirt-cuff-secret').title = 'I.10 - The Cuff Secret';
     },
   },
-  H14: { unchanged: () => {} },
+  H14: { 'last beat removed': ({ document }) => { scene(document, 'i-1-cucumber-sandwiches-and-marriage').beats.pop(); } },
   H15: {
     retitled: ({ document }) => {
       scene(document, 'i-10-the-shirt-cuff-secret').title = 'I.10 - A Secret Written on a Cuff';

@@ -25,8 +25,8 @@ type FieldTarget = Extract<Resolved, { kind: 'textField' | 'valueField' }>;
 /** Enough to find a field in the draft: its owner's identity and the field path. */
 type FieldLocation = { readonly owner: { readonly id: string }; readonly fieldPath: readonly string[] };
 
-const supported = ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug', 'insert', 'move'];
-const planned = ['remove'];
+const supported = ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug', 'insert', 'move', 'remove'];
+const planned: string[] = [];
 const candidateLimit = 5;
 const curly = /[\u2018\u2019\u201C\u201D]/;
 const straight = /['"]/;
@@ -79,6 +79,8 @@ class Draft {
   readonly document: Record<string, unknown>;
   readonly files: Map<string, string>;
   readonly #nodes: Map<string, Record<string, unknown>>;
+  /** Identities removed earlier in the batch, with their whole subtrees. */
+  readonly #removed = new Set<string>();
 
   constructor(base: ProjectModel) {
     this.document = structuredClone(base.document);
@@ -86,9 +88,20 @@ class Draft {
     this.#nodes = indexNodes(this.document);
   }
 
-  /** The draft's node object with this identity. */
-  node(id: string): Record<string, unknown> {
+  #live(id: string): Record<string, unknown> {
+    if (this.#removed.has(id)) {
+      throw new ProjectError('not_found', 'That node was removed earlier in this batch.', { $id: id });
+    }
     return this.#nodes.get(id)!;
+  }
+
+  /** The draft's node object with this identity; not_found if an earlier operation removed it. */
+  node(id: string): Record<string, unknown> {
+    return this.#live(id);
+  }
+
+  isRemoved(id: string): boolean {
+    return this.#removed.has(id);
   }
 
   /** Indexes a node and its descendants after they are added to the document. */
@@ -103,9 +116,20 @@ class Draft {
     found.array.splice(found.index, 1);
   }
 
+  /** Removes a collection member and its subtree, with their text files; returns the removed identities. */
+  remove(id: string): Set<string> {
+    const subtree = new Set(indexNodes(this.#live(id)).keys());
+    this.detach(id);
+    for (const removed of subtree) this.#removed.add(removed);
+    for (const path of [...this.files.keys()]) {
+      if (subtree.has(path.split('/')[2]!)) this.files.delete(path);
+    }
+    return subtree;
+  }
+
   /** The object holding a field, and the field's key, located by owner identity. */
   #slot(target: FieldLocation): { container: Record<string, unknown>; key: string } {
-    let container = this.#nodes.get(target.owner.id)!;
+    let container = this.#live(target.owner.id);
     const path = [...target.fieldPath];
     const key = path.pop()!;
     for (const step of path) container = container[step] as Record<string, unknown>;
@@ -391,6 +415,7 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
       else if (name === 'setSlug' || name === 'freshenSlug') placements.push(rename(context, op));
       else if (name === 'insert') placements.push(insert(context, op));
       else if (name === 'move') placements.push(...move(context, op));
+      else if (name === 'remove') remove(context, op);
       else retitle(base, schema, draft, op, notes, index);
     } catch (error) {
       if (error instanceof ProjectError) {
@@ -450,19 +475,46 @@ function resolveTarget(context: Context, address: string): Resolved {
     throw new ProjectError('not_found', `No label ${label} was defined earlier in this batch.`,
       { address, labels: [...context.labels.keys()] });
   }
+  context.draft.node(entry.id);
   const model = { document: context.draft.document, files: context.draft.files };
   const current = nodeAddresses(model, context.schema).get(entry.id)!;
   return resolveAddress(model, [current, ...rest].filter(Boolean).join('/'), context.schema);
 }
 
-/** A collection member, by base address or label. */
+/** A collection member, by base address or label; not_found if an earlier operation removed it. */
 function member(context: Context, address: string, operation: string): Extract<Resolved, { kind: 'node' }> {
   const node = resolveTarget(context, address);
   if (node.kind !== 'node' || node.position === undefined) {
     throw new ProjectError('wrong_kind', `${operation} expects a collection member.`,
       { address, expected: ['collection member'], actual: node.kind === 'node' ? 'node outside a collection' : node.kind });
   }
+  context.draft.node(node.id);
   return node;
+}
+
+/**
+ * remove deletes a collection member with its subtree and their text files.
+ * Removing annotations/<slug> deletes that annotation. Other annotations on
+ * removed text are detached, not deleted (range null, touched), keeping their
+ * last known path as evidence, as the annotation contract requires.
+ */
+function remove(context: Context, op: Args): void {
+  allowOnly(op, ['node']);
+  const address = string(op, 'node');
+  const node = member(context, address, 'remove');
+  const removed = context.draft.remove(node.id);
+  let detached = 0;
+  const annotations = context.draft.document.annotations;
+  for (const annotation of Array.isArray(annotations) ? annotations as any[] : []) {
+    if (removed.has(annotation?.target?.$ref?.nodeId) && annotation.range !== null) {
+      annotation.range = null;
+      annotation.touched = true;
+      detached++;
+    }
+  }
+  const descendants = removed.size - 1;
+  context.notes.push(`Operation ${context.index}: removed ${address}`
+    + `${descendants ? ` and ${descendants} node(s) inside it` : ''}${detached ? `; ${detached} annotation(s) on its text are now detached` : ''}.`);
 }
 
 /**

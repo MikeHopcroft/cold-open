@@ -30,7 +30,7 @@ test('cards run in parallel through the loop; answers are parsed as JSON and che
   const outDir = join(tmpdir(), `cold-open-agent-run-${randomUUID()}`);
   try {
     const outcomes = await runCards({
-      outDir, concurrency: 3, cards: ['A11', 'A1', 'B8', 'H3', 'H14'],
+      outDir, concurrency: 3, cards: ['A11', 'A1', 'B8', 'H3'],
       client: scriptedCards({
         A11: [[call('outline', { address: 'script/acts/act-ii/scenes', limit: 3 })],
           [message('"script/acts/act-ii/scenes/ii-3-a-card-from-ernest-worthing"')]],
@@ -39,7 +39,6 @@ test('cards run in parallel through the loop; answers are parsed as JSON and che
         H3: [[call('read', { address: i1 })],
           [call('edit', { operations: [{ op: 'retitle', node: i1, title: 'I.1 - Cucumber Sandwiches' }] })],
           [message('{"refused": false}')]],
-        H14: [[message('{"refused": true}')]],
       }),
     });
     assert.deepEqual(outcomes.map((outcome) => [outcome.id, outcome.status, outcome.reason]), [
@@ -47,11 +46,10 @@ test('cards run in parallel through the loop; answers are parsed as JSON and che
       ['A1', 'PASS', undefined],
       ['B8', 'FAIL', 'the answer is not JSON'],
       ['H3', 'PASS', undefined],
-      ['H14', 'PASS', undefined],
     ]);
     assert.equal(outcomes[3]!.totals!.toolCalls, 2);
     assert.match(await readFile(join(outDir, 'A11.md'), 'utf8'), /### `outline \{"address":"script\/acts\/act-ii\/scenes","limit":3\}`/);
-    assert.match(summarize(outcomes), /^\*\*4 of 5 passed\.\*\*/);
+    assert.match(summarize(outcomes), /^\*\*3 of 4 passed\.\*\*/);
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }
@@ -77,7 +75,7 @@ test('a content-filter block is reported as FILTERED, apart from failures and er
 
 test('the answer format goes with the instructions, and answers may be fenced', () => {
   assert.match(cardInstructions('A11'), /^You help a writer[\s\S]*## Answer format\n\nWhen you have the answer.*string: the scene's address/);
-  assert.match(answerFormat('H14'), /\{"refused": true\}/);
+  assert.match(answerFormat('H3'), /\{"refused": true\}/);
   assert.deepEqual(parseAnswer('```json\n{"count": 30}\n```'), { count: 30 });
   assert.deepEqual(parseAnswer(' [1, 2] '), [1, 2]);
   assert.equal(parseAnswer('thirty'), undefined);

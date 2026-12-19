@@ -88,7 +88,9 @@ export const toolDefinitions: readonly FunctionTool[] = [
     + 'siblings from node to through, into a collection: after a sibling, first (atStart: true), or last.\n'
     + '- insert: collection, value, optionally label, and after or atStart. Adds a new node: value holds its $slug and '
     + 'fields (no $id).\n'
-    + 'remove is not available yet. Within one edit, addresses refer to the project as it was before the edit; to refer '
+    + '- remove: node. Deletes a node and everything inside it, or a note at annotations/<slug>. Notes on removed text '
+    + 'are kept but detached.\n'
+    + 'Within one edit, addresses refer to the project as it was before the edit; to refer '
     + 'to a node inserted earlier in the same edit, give the insert a label such as @dinner and use @dinner or '
     + '@dinner/beats. Sibling slugs must be unique once the whole edit is applied, so one edit can swap two. '
     + 'Annotations follow the text they cover: replaceText keeps them attached, while setField and retitle replace a '
@@ -103,7 +105,7 @@ export const toolDefinitions: readonly FunctionTool[] = [
           properties: {
             op: {
               type: 'string',
-              enum: ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug', 'move', 'insert'],
+              enum: ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug', 'move', 'insert', 'remove'],
             },
           },
           additionalProperties: true,

@@ -223,15 +223,70 @@ test('dryRun reports changes and files without writing', async (t) => {
   await cleanup();
 });
 
-test('unimplemented operations, unknown operations, and read-only sessions are refused', async (t) => {
+test('unknown operations and read-only sessions are refused', async (t) => {
   const { fs: filesystem, dir, open, cleanup } = await workspace(t);
   const session = await open();
-  await rejectsWith('unsupported', () => session.edit({
-    revision: session.revision, operations: [{ op: 'remove', node: scene }],
-  }));
   await rejectsWith('invalid_argument', () => session.edit({ revision: session.revision, operations: [{ op: 'explode' }] }));
   const readOnly = await ProjectSession.open(filesystem.promises, dir);
   await rejectsWith('unsupported', () => readOnly.edit({ revision: readOnly.revision, operations: [] }));
+  await cleanup();
+});
+
+test('remove deletes a subtree and its files, detaches annotations on it, and deletes annotations', async (t) => {
+  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const session = await open();
+  const beat = `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing`;
+  const kept = 'script/acts/act-i/scenes/i-5-an-engagement-overruled/text';
+  await session.edit({
+    revision: session.revision,
+    operations: [
+      { op: 'annotate', field: `${scene}/text`, slug: 'reply', body: 'Too stiff?', find: polite },
+      { op: 'annotate', field: `${beat}/text`, slug: 'beat', body: 'Beat note.' },
+      { op: 'annotate', field: kept, slug: 'kept', body: 'Elsewhere.', lines: { from: 1, to: 1 } },
+    ],
+  });
+  const beats = (session.outline({ address: `${scene}/beats`, ids: true }) as any).entries;
+  const sceneId = (session.read({ address: scene }) as any).$id;
+
+  const result: any = await session.edit({ revision: session.revision, operations: [{ op: 'remove', node: scene }] });
+  assert.deepEqual(result.changes.filter((change: any) => change.kind === 'removed').map((change: any) => change.$id).sort(),
+    [sceneId, ...beats.map((entry: any) => entry.$id)].sort());
+  assert.deepEqual(result.changes.filter((change: any) => change.kind === 'annotation')
+    .map(({ address, effect, range }: any) => [address, effect, range]),
+  [['annotations/reply', 'detached', null], ['annotations/beat', 'detached', null]]);
+  assert.deepEqual(result.files.deleted, [sceneFile.join('/')]);
+  assert.deepEqual(result.notes, [`Operation 0: removed ${scene} and ${beats.length} node(s) inside it; 2 annotation(s) on its text are now detached.`]);
+  await rejectsWith('not_found', async () => session.read({ address: scene }));
+  const reply: any = session.read({ address: 'annotations/reply' });
+  assert.deepEqual([reply.fields.range, reply.fields.touched], [null, true], 'detached, kept as evidence');
+
+  const deleted: any = await session.edit({ revision: session.revision, operations: [{ op: 'remove', node: 'annotations/reply' }] });
+  assert.deepEqual(deleted.changes.map(({ kind, address }: any) => [kind, address]), [['removed', 'annotations/reply']]);
+  assert.deepEqual(deleted.notes, ['Operation 0: removed annotations/reply.']);
+  const reopened = await ProjectSession.open(filesystem.promises, dir);
+  assert.deepEqual((reopened.outline({ address: 'annotations' }) as any).entries.map((entry: any) => entry.address),
+    ['annotations/beat', 'annotations/kept'], 'the project stays valid; the other annotation is untouched');
+  await cleanup();
+});
+
+test('remove refuses non-members and later use of removed nodes in the same batch', async (t) => {
+  const { open, cleanup } = await workspace(t);
+  const session = await open();
+  const scenes = 'script/acts/act-i/scenes';
+  const beat = `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing`;
+  const edit = (...operations: unknown[]) => session.edit({ revision: session.revision, operations });
+  await rejectsWith('wrong_kind', () => edit({ op: 'remove', node: 'script' }));
+  await rejectsWith('wrong_kind', () => edit({ op: 'remove', node: `${scene}/text` }));
+  await rejectsWith('invalid_argument', () => edit({ op: 'remove', node: scene, force: true }));
+  await rejectsWith('not_found', () => edit({ op: 'remove', node: scene }, { op: 'remove', node: scene }), { operation: 1 });
+  await rejectsWith('not_found', () => edit({ op: 'remove', node: scene }, { op: 'retitle', node: scene, title: 'Gone' }), { operation: 1 });
+  await rejectsWith('not_found', () => edit({ op: 'remove', node: scene }, { op: 'replaceText', field: `${beat}/text`, find: 'Algernon', replace: 'Algy' }), { operation: 1 });
+  await rejectsWith('not_found', () => edit({ op: 'remove', node: scene }, { op: 'move', node: `${scenes}/i-2-the-cigarette-case-and-bunburying`, toCollection: `${scene}/beats` }), { operation: 1 });
+  await rejectsWith('not_found', () => edit(
+    { op: 'insert', collection: scenes, label: '@new', value: { $slug: 'new', title: 'New', text: '', beats: [] } },
+    { op: 'remove', node: '@new' },
+    { op: 'move', node: '@new', toCollection: 'script/acts/act-ii/scenes' },
+  ), { operation: 2 });
   await cleanup();
 });
 

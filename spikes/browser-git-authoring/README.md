@@ -259,6 +259,10 @@ define this stage.
   deployment's quota (read with `az`) by way of a
   [rate limiter](agent/limiter.ts). The [first run](eval/runs/2026-12-19-agent-regression/summary.md)
   passed all 40 cards in 92 s, with no throttling.
+- **Done:** `remove` (scenario step 9): a collection member with its subtree
+  and text files, or an annotation. Annotations on removed text are detached,
+  not deleted, and later operations on a removed node in the same batch fail
+  with `not_found`. H14 is now an edit card.
 - **Next:** the scripted author and agent turns of stage 4.
 
 Run the agent with its configuration only in the environment, never in a

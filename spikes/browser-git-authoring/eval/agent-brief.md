@@ -129,8 +129,9 @@ read again.
 | `freshenSlug` | `node` | Derives the node's slug from its current title, for example after `retitle` in the same edit. |
 | `move` | `node`, `toCollection`, optionally `through`, and `after` or `atStart` | Moves a node, or with `through` the run of siblings from `node` to `through`, into a collection: after a sibling, first (`atStart: true`), or last. Text and notes stay with the nodes. |
 | `insert` | `collection`, `value`, optionally `label`, and `after` or `atStart` | Adds a new node: `value` holds its `$slug` and fields (no `$id`). |
+| `remove` | `node` | Deletes a node and everything inside it, or a note at `annotations/<slug>`. Notes on removed text are kept but detached. |
 
-`remove` is not available yet and returns `unsupported`. Sibling slugs must
+Sibling slugs must
 be unique once the whole edit is applied, so one edit can swap two siblings'
 slugs.
 

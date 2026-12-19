@@ -5,8 +5,8 @@
 The read tools (`outline`, `read`, `search`, `more`, `describe`) are
 implemented in [api.ts](api.ts). `edit` is implemented in [edit.ts](edit.ts)
 for `replaceText`, `setField`, `retitle`, `annotate`, `setSlug`,
-`freshenSlug`, `insert`, and `move`, writing through the
-[journal](journal.ts); `remove` returns `unsupported`. The change
+`freshenSlug`, `insert`, `move`, and `remove`, writing through the
+[journal](journal.ts). The change
 tools (`changes`, `status`, `history`, `commit`) are implemented with
 [changes.ts](changes.ts) and [history.ts](history.ts).
 Scripted scenarios and the eventual Azure agent tools call the same functions.
@@ -456,6 +456,16 @@ A batch can be planned entirely from one read:
 | `setSlug` | `node`, `slug` |
 | `remove` | `node`, including annotations |
 | `annotate` | `field` (text), `slug`, `body`, and a target form below |
+
+`remove` deletes a collection member with every node inside it and their
+text files; nodes outside collections, such as `script`, cannot be removed
+(`wrong_kind`). `remove` on `annotations/<slug>` deletes that annotation.
+Annotations on removed text are not deleted: they are detached (`range`
+null, `touched` true) and keep their target's identity and last known path as
+evidence, per the [annotation contract](schema.md#annotation-contract). The
+result reports a `removed` change for each deleted node, an `annotation`
+change for each detached annotation, the deleted files, and a note counting
+both.
 
 `after` and `through` are sibling node addresses or labels. `move` with
 `through` moves the contiguous run of siblings from `node` to `through` in
