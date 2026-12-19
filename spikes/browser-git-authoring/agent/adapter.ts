@@ -6,7 +6,8 @@ import { toolDefinitions } from './tools.ts';
  * conversation, as api.md specifies for agent tools: revisions are hidden.
  * The adapter remembers the revision of the latest successful result and
  * supplies it to edit; it forgets it at the start of each user turn, so the
- * agent must read before its first edit in a turn. Revisions are removed from
+ * agent must read before its first edit in a turn, and again after a commit.
+ * Revisions are removed from
  * every result, so the model never sees or copies them.
  */
 
@@ -57,7 +58,9 @@ export class AgentTools {
     }
     const result = await this.#session.invoke(name, input) as Result;
     // Only a successful result moves the revision: after an error the agent must read again.
-    if (!result.error && typeof result.revision === 'string') this.#revision = result.revision;
+    // A commit moves HEAD, so the agent must also read again before editing.
+    if (name === 'commit' && !result.error) this.#revision = undefined;
+    else if (!result.error && typeof result.revision === 'string') this.#revision = result.revision;
     return withoutRevisions(result);
   }
 }

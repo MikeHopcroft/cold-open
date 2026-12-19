@@ -113,4 +113,26 @@ export const toolDefinitions: readonly FunctionTool[] = [
       },
       dryRun: boolean('Report the result without changing anything; default false.'),
     }, ['operations']),
+  tool('changes',
+    'Compares two states of the project: "working" (the current, possibly uncommitted state), "HEAD" (the last commit), '
+    + 'or a commit ID. Lists changes in narrative order, by kind: added, removed, moved, reordered, slugChanged, '
+    + 'fieldChanged, textEdited (with a diff and changed words, each with its line), and annotation (remapped, touched, '
+    + 'or detached). Use from="HEAD" to see what has changed since the last commit.', {
+      from: string('"working", "HEAD", or a commit ID.'),
+      to: string('Default "working".'),
+      scope: string('Only this node and its descendants, or one field.'),
+      limit: integer('Changes per page; default 50, max 200.'),
+    }, ['from']),
+  tool('status', 'Returns the last commit (head) and the number of uncommitted changes, counted by kind.', {}),
+  tool('history',
+    'Lists commits, newest first, with commit, summary, author, and time. With address, only commits that changed that '
+    + 'node or field, followed through moves and renames.', {
+      address: string('A node or field address in the current project.'),
+      limit: integer('Commits per page; default 20, max 200.'),
+    }),
+  tool('commit',
+    'Commits every uncommitted change with a one-line summary, and returns the new commit. Commit only when asked to. '
+    + 'Read again before editing after a commit.', {
+      summary: string('One line of at most 200 characters describing the change.'),
+    }, ['summary']),
 ];

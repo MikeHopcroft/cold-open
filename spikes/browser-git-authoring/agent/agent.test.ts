@@ -87,6 +87,19 @@ test('the adapter supplies revisions to edit, hides them, and requires a read in
   assert.equal(((await tools.call('edit', rename)).error as any).code, 'stale_revision', 'a failed read does not count');
   assert.equal(((await tools.call('outline', { address: '', revision: 'x' })).error as any).code, 'invalid_argument');
   assert.equal(((await tools.call('explode', {})).error as any).code, 'unsupported');
+
+  await tools.call('read', { address: scene });
+  const status = await tools.call('status', {});
+  assert.equal(status.uncommitted, 1, JSON.stringify(status));
+  const changes: any = await tools.call('changes', { from: 'HEAD' });
+  assert.deepEqual(changes.changes.map((change: any) => change.kind), ['fieldChanged']);
+  const committed = await tools.call('commit', { summary: 'Retitle I.1' });
+  assert.equal(typeof committed.commit, 'string');
+  assert.equal(committed.revision, undefined);
+  assert.equal(((await tools.call('edit', rename)).error as any).code, 'stale_revision', 'a commit needs a fresh read');
+  const history: any = await tools.call('history', { limit: 1 });
+  assert.equal(history.commits[0].summary, 'Retitle I.1');
+  assert.equal((await tools.call('edit', rename)).error, undefined, 'history counts as a read');
   await cleanup();
 });
 

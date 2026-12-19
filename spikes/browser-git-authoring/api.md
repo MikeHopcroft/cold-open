@@ -84,7 +84,8 @@ revision returned to that agent and supplies it to `edit` itself, so the model
 never transcribes tokens. An edit is rejected if the project changed after the
 agent's latest read. The adapter forgets its revision at the start of each
 agent turn, so the agent must read before its first edit in a turn, much like
-coding agents that require reading a file before editing it. Scripted callers
+coding agents that require reading a file before editing it. It also forgets
+it after a commit, which moves `HEAD`. Scripted callers
 pass revisions explicitly.
 
 ## Truncation and continuation

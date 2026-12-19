@@ -263,6 +263,9 @@ define this stage.
   and text files, or an annotation. Annotations on removed text are detached,
   not deleted, and later operations on a removed node in the same batch fail
   with `not_found`. H14 is now an edit card.
+- **Done:** the agent has `changes`, `status`, `history`, and `commit`. It
+  commits only when asked, and the adapter makes it read again before
+  editing after a commit.
 - **Next:** the scripted author and agent turns of stage 4.
 
 Run the agent with its configuration only in the environment, never in a

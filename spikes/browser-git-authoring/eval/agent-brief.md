@@ -156,6 +156,46 @@ check an edit. Failures make no changes: `no_match` means `find`
 was not found; `ambiguous_match` lists `candidates` with context so you can
 quote more precisely.
 
+### changes
+
+Compares two states of the project and lists what changed, in narrative
+order.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `from` | string | `"working"` (the current, possibly uncommitted state), `"HEAD"` (the last commit), or a commit ID. |
+| `to` | string, default `"working"` | The same kinds of value. |
+| `scope` | string | Only this node and its descendants, or one field. |
+| `limit` | integer, default 50, max 200 | Changes per page. |
+
+Each change has a `kind`: `added`, `removed`, `moved`, `reordered`,
+`slugChanged`, `fieldChanged`, `textEdited` (with a `diff` and changed
+`words`, each with its `line`), or `annotation` (`remapped`, `touched`, or
+`detached`). Use `from="HEAD"` to see what has changed since the last commit.
+
+### status
+
+Takes no parameters. Returns the last commit (`head`) and the number of
+`uncommitted` changes, counted by kind.
+
+### history
+
+Lists commits, newest first, with `commit`, `summary`, `author`, and `time`.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `address` | string | Only commits that changed this node or field, followed through moves and renames. |
+| `limit` | integer, default 20, max 200 | Commits per page. |
+
+### commit
+
+Commits every uncommitted change and returns the new `commit`. Commit only
+when asked to, and read again before editing after a commit.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `summary` | string | One line of at most 200 characters describing the change. |
+
 ## Console
 
 During evaluation, call the tools through the console from the repository
