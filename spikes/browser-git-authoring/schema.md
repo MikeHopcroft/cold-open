@@ -2,8 +2,8 @@
 
 **Stage 1 contract for this spike, not the application schema.** The TypeScript
 shapes are in [schema.ts](schema.ts); the complete initial project is
-[fixture/project.json](fixture/project.json). No repository or editing API is
-implemented in this stage.
+[fixture/project.json](fixture/project.json). The spike later implemented
+an editing API over this format and is now frozen; see [findings](findings.md).
 
 **Version 2** changes only the physical layout: external text is stored by
 owning node identity rather than by logical path; see

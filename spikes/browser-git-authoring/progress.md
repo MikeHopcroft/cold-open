@@ -1,3 +1,9 @@
+# Stage 3 commit plan (historical)
+
+**Status: completed.** This was the plan for splitting stage 3 into commits.
+Every commit landed, in a somewhat different order, with later additions; see
+the [README's progress log](README.md#progress-log) and [findings](findings.md).
+
 Here's how I'd split section 3 into reviewable commits. Each one runs on its own, has focused tests, and updates the stage 3 status in the README, so the docs never fall behind the code.
 
 #	Commit	Contents	Tests / acceptance

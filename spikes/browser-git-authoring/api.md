@@ -1,6 +1,8 @@
 # Exploration and editing API
 
-**Status: draft contract, partly implemented.** This defines the API for
+**Status: implemented in this spike, which is now frozen; see
+[findings](findings.md).** Not implemented: reads of past revisions
+(`revision` on read tools), and `branch`, `switch`, and `merge`. This defines the API for
 [stage 3 of the plan](plan.md#3-implement-a-small-exploration-and-editing-api).
 The read tools (`outline`, `read`, `search`, `more`, `describe`) are
 implemented in [api.ts](api.ts). `edit` is implemented in [edit.ts](edit.ts)
@@ -9,7 +11,7 @@ for `replaceText`, `setField`, `retitle`, `annotate`, `setSlug`,
 [journal](journal.ts). The change
 tools (`changes`, `status`, `history`, `commit`) are implemented with
 [changes.ts](changes.ts) and [history.ts](history.ts).
-Scripted scenarios and the eventual Azure agent tools call the same functions.
+Scripted scenarios and the [agent loop](agent/loop.ts) call the same functions.
 Implement each tool and operation only when a scenario needs it. Examples use
 real [fixture](fixture/project.json) addresses, text, and counts, and the read
 examples match [api.test.ts](api.test.ts). IDs are shortened, and revision

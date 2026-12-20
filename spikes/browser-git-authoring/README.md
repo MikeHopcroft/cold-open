@@ -1,14 +1,17 @@
 # Browser-local Git authoring
 
-**Status: stages 1 and 2 complete: canonical fixture, disposable disk/memory
-repositories, and guarded cleanup are validated on Windows. Editing APIs,
-browser storage, and agent integration are not implemented. These choices are
-a spike baseline, not an adopted architecture.**
+**Status: frozen.** The spike has answered most of its questions; its
+[findings](findings.md) record what it established, what holds only in Node,
+and what remains unproven. Stages 1-3 are complete, stage 4 steps 1-9 run as
+a checked scenario, and much of stage 6 (an agent loop against a live Azure
+AI Foundry model deployment) is done. Branch and merge (stage 4 step 10),
+stage 5 measurements, and everything in a browser were not attempted. These
+choices are a spike baseline, not an adopted architecture.
 
-The [progressive exploration plan](plan.md) starts with Node, isomorphic-git,
+The [progressive exploration plan](plan.md) started with Node, isomorphic-git,
 and a real temporary filesystem before Azure agent or browser integration.
 It draws on the completed CodeMirror text-editing and annotation exercise.
-The draft [exploration and editing API](api.md) defines the stage 3 tools.
+The [exploration and editing API](api.md) defines the tools.
 
 ## Stage 1 artifacts and validation
 
@@ -138,11 +141,16 @@ Memory results do not establish disk durability, browser quota handling, or cras
 recovery. Retained disk repositories still require manual removal after process
 exit; cross-session reclamation remains out of scope.
 
-## Stage 3: exploration and editing API (in progress)
+## Progress log
 
-The draft [API contract](api.md) and the
+Stage 3 (the exploration and editing API), then stage 4 steps 1-9 and the
+agent work, in the order they were done. Earlier entries describe the state
+at the time; later entries supersede them (for example, annotated text was
+first refused and later remapped).
+
+The [API contract](api.md) and the
 [plan's prerequisites and build order](plan.md#3-implement-a-small-exploration-and-editing-api)
-define this stage.
+define stage 3.
 
 - **Done:** the fixture uses [identity-keyed storage](schema.md#physical-storage-by-identity)
   (`$format` `browser-git-authoring/2`). The 31 scene text files moved from
@@ -278,7 +286,8 @@ define this stage.
   (same environment variables as below). The
   [first live run](eval/runs/2026-12-19-scenario/agent-turn.md) passed in six
   steps: history, changes, two reads, one edit, commit.
-- **Next:** step 10, a branch with conflicting edits and an explicit merge.
+- **Not done:** step 10 (branch, conflicting edits, explicit merge). The
+  spike was frozen here; see [findings](findings.md).
 
 Run the agent with its configuration only in the environment, never in a
 file:

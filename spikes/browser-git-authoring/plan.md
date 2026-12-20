@@ -1,9 +1,13 @@
 # Progressive exploration plan
 
-**Status: stages 1 and 2 complete, validated on Windows with disk and memory
-filesystems. Stage 3 is designed in the [API contract](api.md), with its
-prerequisites listed below. Later stages remain planned and are not
-implemented.**
+**Status: frozen; see [findings](findings.md).** Stages 1-3 are complete,
+validated on Windows with disk and memory filesystems. Stage 4 steps 1-9 run
+as a checked [scenario](scenario.ts); step 10 (branch and merge) and the
+in-scenario failure injection were not done. Stage 5 was not started beyond
+the [console](explore.ts). Stage 6 was largely done early, for evaluation: an
+[agent loop](agent/loop.ts) against a live model deployment, without
+API-enforced ownership. Browser qualification and type guides remain
+deferred. The plan below is kept as written, with status notes.
 
 Implement the [design](README.md) progressively, starting with a Node CLI and
 the real filesystem. Use isomorphic-git as a library, not the Git executable.
@@ -144,6 +148,10 @@ recovery. Those require separate evidence.
 
 ## 3. Implement a small exploration and editing API
 
+**Completed:** every tool and edit operation in the [API contract](api.md)
+except reads of past revisions and branch/merge, with focused tests; see the
+[README's progress log](README.md#progress-log).
+
 Keep the project core independent of the CLI presentation. Both scripted
 consumers and the eventual Azure tools call the same API. The
 [API contract](api.md) defines the tools, addresses, revision tokens,
@@ -254,8 +262,11 @@ Build an assertion-backed scenario from small operations:
 **Status:** steps 1-9 run in [scenario.ts](scenario.ts), checked after every
 step. [scenario.test.ts](scenario.test.ts) plays the agent turn with a
 scripted model; [eval/run-scenario.ts](eval/run-scenario.ts) runs it with the
-live model. Step 10 is next. Both turns commit as the spike's fixed author, so
-ownership is recorded only in commit summaries.
+live model. Step 10 and the failure injection described below were not done
+before the spike was frozen; the [journal tests](journal.test.ts) inject
+crashes at every write step, but not around staging, commit, or handoff. Both
+turns commit as the spike's fixed author, so ownership is recorded only in
+commit summaries.
 
 Introduce operations only when their scenario needs them. Use a single working
 copy and active branch; do not create linked worktrees or per-turn branches.
@@ -273,6 +284,10 @@ still pass structural validation. Failure evidence identifies what was
 recovered and which guarantees remain untested.
 
 ## 5. Inspect exploration output and diffs
+
+**Not done, beyond the [console](explore.ts)** (outlines, reads, searches,
+`changes`, and transcripts). The `git diff` path filter and the measurements
+were not attempted.
 
 The CLI should print:
 
@@ -301,6 +316,15 @@ changes from the outputs and files. Record limitations and measurements in
 the README rather than infer browser-scale or production guarantees.
 
 ## 6. Integrate an Azure agent with Node-hosted tools
+
+**Largely done, ahead of stage 4, to evaluate the API with a real model:** our
+own [agent loop](agent/loop.ts) over the Responses API against a model
+deployment, signed in with `az login`, with hand-written tool definitions, a
+revision-hiding [adapter](agent/adapter.ts), a [rate limiter](agent/limiter.ts),
+and a [regression runner](eval/run-agent.ts). The bounded task below runs as
+the [scenario's agent turn](eval/run-scenario.ts). Not done: ownership
+enforced in the API, and cancellation. Deterministic tests remain runnable
+without Azure.
 
 Only after the deterministic scenario works, expose its API through the chosen
 Azure agent integration. Tool implementations run in the Node app against the
@@ -363,6 +387,8 @@ batch; reading an older commit uses that commit's guide; and the built-in
 schema becomes a guide with no change to existing results.
 
 ## Deferred browser qualification
+
+**Not started.** Nothing in this spike has run in a browser.
 
 The Node-first sequence exercises the intended Git library but does not replace
 the browser design. Later run relevant scenarios with LightningFS and Web
