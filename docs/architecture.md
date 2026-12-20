@@ -28,8 +28,10 @@ cold-open/
 │  └─ node/         Node only: the Foundry client signed in with az login
 │                   (foundry.ts), quota lookup, transcripts, loading the brief
 │                   from disk, and run.ts, which runs one request.
-├─ eval/            planned. Node only: the regression set, runners, checks,
-│                   the stage 4 scenario, and new run results.
+├─ eval/            Node only: the regression set (regression.ts, regression.md)
+│                   and its checks, the live-model runners (run-agent.ts,
+│                   run-scenario.ts), run statistics, the stage 4 scenario
+│                   (scenario.ts), and results in runs/.
 ├─ fixtures/        Projects for tests, evaluation, and client development.
 │                   earnest/ is the spike's canonical fixture; earnest.test.ts
 │                   checks it against the original source in spikes/earnest.

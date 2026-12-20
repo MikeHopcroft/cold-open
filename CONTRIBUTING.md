@@ -44,6 +44,29 @@ and the server uses Node.js built-ins with no production dependencies. Add a
 library as a regular dependency only when compiled server code imports it;
 see [dependencies](docs/architecture.md#dependencies).
 
+## Running the agent
+
+The agent uses a model deployment in an Azure AI Foundry project, signed in
+with `az login`. Pass the configuration in the environment only, never in a
+file:
+
+```powershell
+$env:FOUNDRY_ENDPOINT = '<project endpoint>'
+$env:FOUNDRY_DEPLOYMENT = '<model deployment>'
+$env:FOUNDRY_TENANT = '<tenant, if not az login''s default>'
+node agent\node\run.ts "What is the third scene of Act II?"
+```
+
+- `node agent/node/run.ts`: one request against `fixtures/earnest`, read only
+  unless `--dir <repository> --writable` names a disposable repository.
+- `node eval/run-agent.ts`: the [regression set](eval/regression.md), within
+  the deployment's quota.
+- `node eval/run-scenario.ts`: the author-and-agent scenario
+  ([eval/scenario.ts](eval/scenario.ts)) with the live model.
+
+These are not part of `npm test`, which never needs Azure access; the tests
+use scripted models instead.
+
 ## Conventions
 
 - TypeScript is strict. Node runs `.ts` files directly; import them by
