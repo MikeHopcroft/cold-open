@@ -1,0 +1,109 @@
+# Architecture
+
+**Status: being populated.** The code is being ported from the
+[browser-git-authoring spike](../spikes/browser-git-authoring/findings.md),
+which is frozen. Folders marked *planned* do not exist yet.
+
+cold-open is one npm package. Its code is split into folders by where it
+runs, and each environment has its own TypeScript configuration, so the type
+check enforces the boundaries.
+
+## Source tree
+
+```text
+cold-open/
+├─ core/            Browser and Node. The project model, edits, annotations,
+│                   changes, the write-ahead journal, Git history, and
+│                   ProjectSession, the API that the UI, scripts, and agents share.
+│  └─ env.d.ts      The globals that browsers and Node both provide.
+├─ agent/           planned. Browser and Node: the agent loop, the tool adapter,
+│  │                tool definitions, rate limiter, instructions, and the brief.
+│  └─ node/         planned. Node only: the Foundry client (signed in with
+│                   az login), quota lookup, transcripts, command-line runner.
+├─ eval/            planned. Node only: the regression set, runners, checks,
+│                   the stage 4 scenario, and new run results.
+├─ fixtures/        planned. Projects for tests, evaluation, and client
+│                   development, starting with Earnest.
+├─ client/          The React web client, built with Vite. Later it hosts the
+│                   project worker and the agent.
+├─ server/          The CLI and HTTP server, Node only. Later it serves /git/
+│                   and forwards /model/.
+├─ tests/           Tests that span the app, rather than one module.
+│  ├─ boundaries.test.ts   checks that core code cannot use Node or the DOM
+│  ├─ package.test.ts      installs and runs the packed package
+│  ├─ e2e/                 Playwright tests of the client and server
+│  ├─ browser/             planned. A harness page that runs the core in
+│  │                       Chromium on LightningFS, driven by Playwright
+│  └─ support/             planned. Node-only helpers for tests, such as
+│                          disposable repositories
+├─ docs/            Design notes and this document.
+└─ spikes/          Frozen experiments. Not part of the application.
+```
+
+## Environments and type checking
+
+| Configuration | Checks | Types available |
+| --- | --- | --- |
+| [tsconfig.core.json](../tsconfig.core.json) | `core/` and `agent/`, except tests and `agent/node/` | ES2023 and [core/env.d.ts](../core/env.d.ts) only |
+| [tsconfig.json](../tsconfig.json) | `server/`, `tests/`, `eval/`, `agent/`, core tests, tool configs | ES2023 and Node |
+| [tsconfig.client.json](../tsconfig.client.json) | `client/src/` | ES2023, DOM, Vite |
+| [tsconfig.server.json](../tsconfig.server.json) | `server/`, compiled to `dist/` | as tsconfig.json |
+
+`npm run typecheck` runs the first three; `npm run build` also compiles the
+server.
+
+Rules for code checked by `tsconfig.core.json`:
+
+- No Node modules, Node globals such as `Buffer` or `process`, and no DOM.
+  [tests/boundaries.test.ts](../tests/boundaries.test.ts) confirms the
+  configuration rejects them.
+- Import Node built-ins anywhere in the repository with the `node:` prefix.
+  A bare name such as `events` can resolve to an npm polyfill, which the
+  boundary check would not catch.
+- A global may be used only if both browsers and Node provide it and it is
+  declared in `core/env.d.ts`, with only the parts the code uses.
+- Hosts supply what differs between environments: the filesystem, the
+  instructions text, the model client. The core and agent code take these as
+  parameters.
+- Paths inside the core use forward slashes. Absolute paths may be POSIX
+  (`/…`), Windows drive (`C:/…` or `C:\…`), or UNC (`\\server\share`). Node
+  accepts forward slashes on Windows.
+
+`core/env.d.ts` is included only by `tsconfig.core.json`. Configurations that
+include Node or DOM types must not include it, because its declarations would
+clash with theirs.
+
+## Imports
+
+Use relative imports with the `.ts` extension, for example
+`../core/session.ts`. Node runs TypeScript directly, Vite bundles it, and
+`rewriteRelativeImportExtensions` rewrites the extension when the server is
+compiled. Subpath imports such as `#core/…` are not used: the compiler
+rewrites extensions only in relative imports, so compiled server code would
+import `.ts` files.
+
+## Dependencies
+
+The published package contains only `dist/`: the compiled server and the
+prebuilt client bundle. Libraries used only by the client are bundled into
+it by Vite, so they are development dependencies, as React is. A library
+becomes a regular dependency when compiled Node code in `dist/` imports it at
+run time, for example when the server first uses the core.
+
+Files other than TypeScript, such as the agent brief in Markdown, are not
+copied into `dist/`. Compiled code that loads one needs a build step to copy
+it, tested by [tests/package.test.ts](../tests/package.test.ts).
+
+## Tests
+
+- **Unit tests** live beside the code they test (`core/edit.test.ts`) and
+  run in Node with `node --test`.
+- **Cross-cutting tests** live in `tests/`: the boundary and package checks,
+  and Playwright tests in `tests/e2e/` and, later, `tests/browser/`.
+- Tests that need the live model are scripts in `eval/`, not part of
+  `npm test`, so tests never need Azure access.
+
+## Platforms
+
+The code must run on Windows, macOS, and Linux. It is tested on Windows for
+now; continuous integration on Linux will follow.

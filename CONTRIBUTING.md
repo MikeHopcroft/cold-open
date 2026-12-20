@@ -1,0 +1,52 @@
+# Contributing
+
+How to build, test, and change cold-open. The [architecture](docs/architecture.md)
+describes the source tree and the rules for code that runs in both browsers
+and Node.
+
+## Setup
+
+Requires Node.js 22.18 or newer and npm.
+
+```sh
+npm install
+npx playwright install chromium --no-shell
+```
+
+The second command installs full Chromium for the end-to-end tests, without
+the separate headless shell.
+
+## Commands
+
+- `npm run dev`: start Vite with React hot reload for client development.
+- `npm run build`: typecheck and build the server and client into `dist/`.
+- `npm run typecheck`: check application, configuration, and test types,
+  including the core's browser-and-Node configuration.
+- `npm test`: build; test HTTP serving and the core's type boundaries; and
+  install and launch a packed tarball from outside the repository.
+- `npm run test:e2e`: build and run Chromium tests against the packaged-style
+  HTTP server. Tests use full Chromium in headless mode. Playwright starts and
+  stops the server automatically.
+
+## Where things go
+
+Client source lives in `client/src/`, the CLI and HTTP server in `server/`,
+and code shared by browsers and Node in `core/`. Unit tests live beside the
+code they exercise; tests that span the app live in `tests/`, including
+browser tests in `tests/e2e/` and the package smoke test in
+`tests/package.test.ts`. See the [architecture](docs/architecture.md) for
+the full layout.
+
+The server currently serves static frontend assets only; there is no
+application API, database, or AI integration. React is bundled at build time,
+and the server uses Node.js built-ins with no production dependencies. Add a
+library as a regular dependency only when compiled server code imports it;
+see [dependencies](docs/architecture.md#dependencies).
+
+## Conventions
+
+- TypeScript is strict. Node runs `.ts` files directly; import them by
+  relative path with the `.ts` extension.
+- Import Node built-ins with the `node:` prefix.
+- Never write credentials, endpoints, or tenant IDs to files in the
+  repository; pass them in environment variables.

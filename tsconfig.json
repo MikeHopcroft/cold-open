@@ -15,5 +15,8 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["server/**/*.ts", "tests/**/*.ts", "playwright.config.ts", "client/vite.config.ts"]
+  "include": [
+    "server/**/*.ts", "tests/**/*.ts", "playwright.config.ts", "client/vite.config.ts",
+    "core/**/*.test.ts", "agent/**/*.ts", "eval/**/*.ts"
+  ]
 }

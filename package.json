@@ -24,10 +24,10 @@
   "scripts": {
     "dev": "vite --config client/vite.config.ts",
     "build": "npm run typecheck && tsc -p tsconfig.server.json && vite build --config client/vite.config.ts",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.core.json && tsc -p tsconfig.client.json",
     "typecheck:browser-git-authoring": "tsc -p spikes/browser-git-authoring/tsconfig.json",
     "start": "node dist/cli.js",
-    "test": "npm run build && node --test server/server.test.ts tests/package.test.ts",
+    "test": "npm run build && node --test server/server.test.ts tests/boundaries.test.ts tests/package.test.ts",
     "test:e2e": "npm run build && playwright test",
     "prepack": "npm run build"
   },

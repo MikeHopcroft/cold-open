@@ -31,24 +31,8 @@ for options.
 
 ## Development
 
-- `npm run dev`: start Vite with React hot reload for client development.
-- `npm run build`: typecheck and build the server and client into `dist/`.
-- `npm run typecheck`: check application, configuration, and test types.
-- `npm test`: build, test HTTP serving, and install and launch a packed tarball
-  from outside the repository.
-- `npx playwright install chromium --no-shell`: install full Chromium for
-  end-to-end tests without the separate headless shell.
-- `npm run test:e2e`: build and run Chromium tests against the packaged-style
-  HTTP server. Tests use full Chromium in headless mode. Playwright starts and
-  stops the server automatically.
-
-Client source lives in `client/src/`, the CLI and HTTP server in `server/`,
-and browser tests in `tests/e2e/`. Unit tests live beside the code they exercise;
-the package smoke test lives in `tests/package.test.ts`.
-
-The server currently serves static frontend assets only; there is no application
-API, database, or AI integration. React is bundled at build time, and the server
-uses Node.js built-ins with no production dependencies.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for build and test commands, and the
+[architecture](docs/architecture.md) for the source layout.
 
 ## Packaging
 
