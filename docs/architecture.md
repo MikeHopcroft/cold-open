@@ -43,8 +43,9 @@ cold-open/
 │  ├─ boundaries.test.ts   checks that core code cannot use Node or the DOM
 │  ├─ package.test.ts      installs and runs the packed package
 │  ├─ e2e/                 Playwright tests of the client and server
-│  ├─ browser/             planned. A harness page that runs the core in
-│  │                       Chromium on LightningFS, driven by Playwright
+│  ├─ browser/             The core in Chromium: a harness page and worker
+│  │                       (harness/) that run it on LightningFS, driven by
+│  │                       Playwright (core.spec.ts); see browser-storage.md
 │  └─ support/             Node-only helpers for tests: workspace.ts creates
 │                          disposable fixture repositories with guarded cleanup
 ├─ docs/            Design notes and this document.
@@ -58,6 +59,7 @@ cold-open/
 | [tsconfig.core.json](../tsconfig.core.json) | `core/` and `agent/`, except tests and `agent/node/` | ES2023 and [core/env.d.ts](../core/env.d.ts) only |
 | [tsconfig.json](../tsconfig.json) | `server/`, `tests/`, `eval/`, `agent/`, `fixtures/`, core tests, tool configs | ES2023 and Node |
 | [tsconfig.client.json](../tsconfig.client.json) | `client/src/` | ES2023, DOM, Vite |
+| [tests/browser/tsconfig.json](../tests/browser/tsconfig.json) | the browser harness page and worker | as tsconfig.client.json |
 | [tsconfig.server.json](../tsconfig.server.json) | `server/`, compiled to `dist/` | as tsconfig.json |
 
 `npm run typecheck` runs the first three; `npm run build` also compiles the
@@ -117,7 +119,8 @@ it, tested by [tests/package.test.ts](../tests/package.test.ts).
 - **Unit tests** live beside the code they test (`core/edit.test.ts`) and
   run in Node with `node --test`.
 - **Cross-cutting tests** live in `tests/`: the boundary and package checks,
-  and Playwright tests in `tests/e2e/` and, later, `tests/browser/`.
+  Playwright tests of the app in `tests/e2e/`, and the core in Chromium in
+  `tests/browser/` ([findings](browser-storage.md)).
 - Tests that need the live model are scripts in `eval/`, not part of
   `npm test`, so tests never need Azure access.
 

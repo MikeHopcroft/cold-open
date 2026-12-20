@@ -1,0 +1,7 @@
+{
+  // The harness page and worker are browser code; the spec and configs here
+  // are Node code, checked by the root tsconfig.json.
+  "extends": "../../tsconfig.client.json",
+  "include": ["harness"],
+  "exclude": []
+}

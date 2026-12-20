@@ -24,11 +24,12 @@
   "scripts": {
     "dev": "vite --config client/vite.config.ts",
     "build": "npm run typecheck && tsc -p tsconfig.server.json && vite build --config client/vite.config.ts",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.core.json && tsc -p tsconfig.client.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.core.json && tsc -p tsconfig.client.json && tsc -p tests/browser/tsconfig.json",
     "typecheck:browser-git-authoring": "tsc -p spikes/browser-git-authoring/tsconfig.json",
     "start": "node dist/cli.js",
     "test": "npm run build && node --test server/server.test.ts tests/boundaries.test.ts tests/package.test.ts \"core/*.test.ts\" \"agent/*.test.ts\" \"eval/*.test.ts\" \"tests/support/*.test.ts\" \"fixtures/*.test.ts\"",
     "test:e2e": "npm run build && playwright test",
+    "test:browser": "playwright test --config tests/browser/playwright.config.ts",
     "prepack": "npm run build"
   },
   "devDependencies": {
@@ -36,12 +37,14 @@
     "@azure/identity": "^4.14.1",
     "@codemirror/merge": "^6.13.0",
     "@codemirror/state": "^6.7.6",
+    "@isomorphic-git/lightning-fs": "^4.10.5",
     "@noble/hashes": "^2.5.0",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "buffer": "^6.0.3",
     "isomorphic-git": "^1.45.6",
     "js-tiktoken": "^1.0.21",
     "memfs": "^4.80.1",

@@ -28,6 +28,8 @@ the separate headless shell.
 - `npm run test:e2e`: build and run Chromium tests against the packaged-style
   HTTP server. Tests use full Chromium in headless mode. Playwright starts and
   stops the server automatically.
+- `npm run test:browser`: run the core in Chromium, in a Web Worker on
+  LightningFS, through a harness page that Playwright serves with Vite.
 
 ## Where things go
 
