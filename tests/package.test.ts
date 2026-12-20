@@ -1,14 +1,34 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+
+/**
+ * npm's JavaScript entry point, run with Node directly: Node refuses to spawn
+ * npm.cmd on Windows without a shell, and a shell would need its own quoting.
+ * npm sets npm_execpath when it runs a script; otherwise look where Node's
+ * installers put npm on Windows and on macOS and Linux.
+ */
+function findNpmCli(): string {
+  const node = dirname(process.execPath);
+  const candidates = [
+    process.env.npm_execpath,
+    join(node, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(node, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  const found = candidates.find((path) => path && basename(path) === 'npm-cli.js' && existsSync(path));
+  assert(found, `npm-cli.js not found; tried ${candidates.filter(Boolean).join(', ')}`);
+  return found;
+}
+
+const npmCli = findNpmCli();
 
 function run(command: string, args: string[], cwd: string) {
   const result = spawnSync(command, args, {
@@ -25,10 +45,10 @@ test('the packed package installs and runs outside the repository', { timeout: 1
   const directory = await mkdtemp(join(tmpdir(), 'cold-open-package-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
 
-  run(npm, ['pack', '--ignore-scripts', '--pack-destination', directory], repository);
+  run(process.execPath, [npmCli, 'pack', '--ignore-scripts', '--pack-destination', directory], repository);
   const tarball = (await readdir(directory)).find((name) => name.endsWith('.tgz'));
   assert(tarball);
-  run(npm, [
+  run(process.execPath, [npmCli,
     'install', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund',
     '--package-lock=false', join(directory, tarball),
   ], directory);
@@ -104,6 +124,11 @@ test('the packed package installs and runs outside the repository', { timeout: 1
 
   child.kill('SIGTERM');
   const [code, signal] = await exited;
-  assert.equal(code, 0);
-  assert.equal(signal, null);
+  if (process.platform === 'win32') {
+    // Windows cannot deliver SIGTERM to another process; kill() terminates it
+    // outright, so the CLI's graceful shutdown can only be checked elsewhere.
+    assert.deepEqual([code, signal], [null, 'SIGTERM']);
+  } else {
+    assert.deepEqual([code, signal], [0, null]);
+  }
 });
