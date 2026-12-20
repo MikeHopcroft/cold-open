@@ -27,7 +27,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.core.json && tsc -p tsconfig.client.json",
     "typecheck:browser-git-authoring": "tsc -p spikes/browser-git-authoring/tsconfig.json",
     "start": "node dist/cli.js",
-    "test": "npm run build && node --test server/server.test.ts tests/boundaries.test.ts tests/package.test.ts",
+    "test": "npm run build && node --test server/server.test.ts tests/boundaries.test.ts tests/package.test.ts \"core/*.test.ts\" \"tests/support/*.test.ts\" \"fixtures/*.test.ts\"",
     "test:e2e": "npm run build && playwright test",
     "prepack": "npm run build"
   },

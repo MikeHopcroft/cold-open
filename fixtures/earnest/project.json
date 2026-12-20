@@ -1,0 +1,1025 @@
+{
+  "$format": "browser-git-authoring/2",
+  "$id": "d1034c65-3051-4643-80e8-65d491cba601",
+  "annotations": [],
+  "fragments": [],
+  "script": {
+    "$id": "a8a8b879-2497-4ea4-9a0f-ee273339c07d",
+    "acts": [
+      {
+        "$id": "085472e8-67ed-4536-ac3b-0ceccb3a68f0",
+        "$slug": "act-i",
+        "scenes": [
+          {
+            "$id": "25c96788-3df6-4aa7-a532-ccc5064303e8",
+            "$slug": "i-1-cucumber-sandwiches-and-marriage",
+            "beats": [
+              {
+                "$id": "34dadb89-298b-4194-be0d-1cf64b5441e1",
+                "$slug": "algernon-prizes-the-expression-of-his-piano-playing",
+                "text": "Algernon prizes the expression of his piano playing over accuracy; Lane refuses to judge it."
+              },
+              {
+                "$id": "c53d45e3-6a8f-441d-bfcc-eddcf9f17342",
+                "$slug": "while-preparing-for-lady-bracknell-s-tea-algernon-questions",
+                "text": "While preparing for Lady Bracknell's tea, Algernon questions Lane about the champagne consumed at dinner."
+              },
+              {
+                "$id": "530943b6-1b5b-4f36-bc2e-47d647413e21",
+                "$slug": "lane-s-account-of-his-own-marriage-unsettles-algernon-s",
+                "text": "Lane's account of his own marriage unsettles Algernon's assumptions about respectability."
+              },
+              {
+                "$id": "08eaedda-07fd-4438-9285-036d5f6df7a2",
+                "$slug": "algernon-dismisses-lane-then-blames-the-lower-orders",
+                "text": "Algernon dismisses Lane, then blames the lower orders for failing to provide a moral example."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.1 - Cucumber Sandwiches and Marriage"
+          },
+          {
+            "$id": "7f0e0c9e-eafb-4feb-ab56-037f38041435",
+            "$slug": "i-2-the-cigarette-case-and-bunburying",
+            "beats": [
+              {
+                "$id": "6b94a063-5c14-41f2-ae4c-20c0cf344b2c",
+                "$slug": "jack-arrives-as-ernest-and-declares-his-intention",
+                "text": "Jack arrives as Ernest and declares his intention to propose to Gwendolen; Algernon challenges his romantic expectations."
+              },
+              {
+                "$id": "f3f4e71f-a96d-4bab-85b9-e4ce5194e5c7",
+                "$slug": "algernon-withholds-his-consent-and-uses-jack-s-cigarette",
+                "text": "Algernon withholds his consent and uses Jack's cigarette case to demand an explanation of Cecily."
+              },
+              {
+                "$id": "e8327db5-5edc-4255-b640-5c13289f0ace",
+                "$slug": "the-inscription-exposes-jack-s-two-names-defeating-his",
+                "text": "The inscription exposes Jack's two names, defeating his claim that Cecily is his aunt."
+              },
+              {
+                "$id": "c3d9e79d-9ac0-4e48-a4dd-747da174fe0d",
+                "$slug": "jack-admits-that-cecily-is-his-ward-and",
+                "text": "Jack admits that Cecily is his ward and that his invented brother Ernest lets him escape his duties in the country."
+              },
+              {
+                "$id": "fa4d340a-f101-4290-9229-1fc49bdbb1c0",
+                "$slug": "algernon-reveals-his-own-fictitious-invalid-bunbury-and",
+                "text": "Algernon reveals his own fictitious invalid, Bunbury, and welcomes Jack as a fellow Bunburyist."
+              },
+              {
+                "$id": "11674091-c128-4e19-b625-28c6a9188880",
+                "$slug": "jack-proposes-retiring-ernest-while-algernon-offers-to",
+                "text": "Jack proposes retiring Ernest, while Algernon offers to distract Lady Bracknell in exchange for dinner."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.2 - The Cigarette Case and Bunburying"
+          },
+          {
+            "$id": "914f8acd-2a2a-4863-b2d8-47f765642fc9",
+            "$slug": "i-3-tea-with-lady-bracknell",
+            "beats": [
+              {
+                "$id": "b733a5cc-893b-4dce-b5ea-9c6f9984157d",
+                "$slug": "lady-bracknell-and-gwendolen-arrive-jack-and-gwendolen",
+                "text": "Lady Bracknell and Gwendolen arrive; Jack and Gwendolen draw together despite her mother's cold reception of him."
+              },
+              {
+                "$id": "c82c834c-64b7-4f53-95ee-72091f88facb",
+                "$slug": "lady-bracknell-requests-cucumber-sandwiches-and-lane-protects",
+                "text": "Lady Bracknell requests cucumber sandwiches, and Lane protects Algernon with an invented shortage of cucumbers."
+              },
+              {
+                "$id": "ade66839-94d2-4c50-bb02-d270b3a9cbc9",
+                "$slug": "algernon-invokes-bunbury-s-illness-to-escape-lady-bracknell-s",
+                "text": "Algernon invokes Bunbury's illness to escape Lady Bracknell's dinner."
+              },
+              {
+                "$id": "4a573c2f-e31e-42a2-887f-7621b833988f",
+                "$slug": "lady-bracknell-demands-that-bunbury-regulate-his-health",
+                "text": "Lady Bracknell demands that Bunbury regulate his health around her social calendar."
+              },
+              {
+                "$id": "7dbf62ec-a7c6-43be-83f6-a1494826e57a",
+                "$slug": "algernon-draws-lady-bracknell-into-the-music-room-leaving",
+                "text": "Algernon draws Lady Bracknell into the music-room, leaving Gwendolen behind with Jack."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.3 - Tea with Lady Bracknell"
+          },
+          {
+            "$id": "444b56fb-ad04-4567-97b7-54bcc5d299c9",
+            "$slug": "i-4-the-importance-of-the-name-ernest",
+            "beats": [
+              {
+                "$id": "b44e568c-88f4-4203-bb6a-6d97c9bcbb10",
+                "$slug": "gwendolen-cuts-through-jack-s-small-talk-and-encourages",
+                "text": "Gwendolen cuts through Jack's small talk and encourages him to declare himself."
+              },
+              {
+                "$id": "3329e26a-b7b7-4b59-944a-c5cde06bc204",
+                "$slug": "she-admits-her-love-but-explains-that-the",
+                "text": "She admits her love but explains that the name Ernest is the foundation of her ideal."
+              },
+              {
+                "$id": "3d435f3c-8d6f-4cc2-a363-678187b13c0f",
+                "$slug": "jack-tests-the-name-jack-and-discovers-that",
+                "text": "Jack tests the name Jack and discovers that Gwendolen rejects it, prompting thoughts of a christening."
+              },
+              {
+                "$id": "51093de5-0408-4ac1-b4cf-f2f843219a45",
+                "$slug": "gwendolen-insists-on-a-formal-proposal-jack-kneels",
+                "text": "Gwendolen insists on a formal proposal; Jack kneels, and she accepts."
+              },
+              {
+                "$id": "9724bb23-f42c-4f73-9edd-778627e4d81f",
+                "$slug": "their-celebration-is-interrupted-by-lady-bracknell-s-return",
+                "text": "Their celebration is interrupted by Lady Bracknell's return."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.4 - The Importance of the Name Ernest"
+          },
+          {
+            "$id": "ca642216-9ee6-4630-a237-3ca195bffe10",
+            "$slug": "i-5-an-engagement-overruled",
+            "beats": [
+              {
+                "$id": "3b734882-7854-48db-8e85-d208597b92c7",
+                "$slug": "lady-bracknell-orders-jack-to-rise-while-gwendolen",
+                "text": "Lady Bracknell orders Jack to rise, while Gwendolen tries to defend their private moment."
+              },
+              {
+                "$id": "45bad25c-cf72-4285-8070-6293d5a350e4",
+                "$slug": "gwendolen-announces-the-engagement-but-her-mother-asserts",
+                "text": "Gwendolen announces the engagement, but her mother asserts that only parents may arrange it."
+              },
+              {
+                "$id": "8eb45bd8-f2e2-465d-b135-83b7c643b9ba",
+                "$slug": "lady-bracknell-sends-gwendolen-to-the-carriage-so",
+                "text": "Lady Bracknell sends Gwendolen to the carriage so that she can question Jack alone; the lovers exchange covert kisses."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.5 - An Engagement Overruled"
+          },
+          {
+            "$id": "79322078-8652-4c9d-9674-2ded9678c1d7",
+            "$slug": "i-6-the-hand-bag-interview",
+            "beats": [
+              {
+                "$id": "dda0d772-2429-4d86-9ea4-746582520fd7",
+                "$slug": "lady-bracknell-assesses-jack-s-eligibility-approving-his-smoking",
+                "text": "Lady Bracknell assesses Jack's eligibility, approving his smoking, age, and professed ignorance."
+              },
+              {
+                "$id": "f0dd5e93-3f52-44cb-a005-758ae0b700f9",
+                "$slug": "his-investment-income-property-and-politics-largely-satisfy",
+                "text": "His investment income, property, and politics largely satisfy her social requirements."
+              },
+              {
+                "$id": "21ad1ade-a941-45fe-84a9-f2070faa862d",
+                "$slug": "questions-about-his-parents-force-jack-to-reveal",
+                "text": "Questions about his parents force Jack to reveal that Thomas Cardew found him as an infant in a hand-bag."
+              },
+              {
+                "$id": "c1b99912-10af-4c2c-a75c-6e5890a88bf0",
+                "$slug": "the-discovery-s-location-at-victoria-station-turns-lady",
+                "text": "The discovery's location at Victoria Station turns Lady Bracknell's approval into outrage."
+              },
+              {
+                "$id": "6a226ad7-4a58-4a97-b812-89c991f0f856",
+                "$slug": "she-demands-that-jack-acquire-a-parent-and",
+                "text": "She demands that Jack acquire a parent and leaves after refusing to let Gwendolen marry a man of unknown origin."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.6 - The Hand-bag Interview"
+          },
+          {
+            "$id": "ba7e2c21-ce1b-44ab-8a0c-685ef93b7df5",
+            "$slug": "i-7-ernest-s-proposed-demise",
+            "beats": [
+              {
+                "$id": "34d01cc5-68ce-459f-a9fb-b3354d91852a",
+                "$slug": "algernon-s-wedding-march-mocks-jack-s-frustration-over-lady",
+                "text": "Algernon's Wedding March mocks Jack's frustration over Lady Bracknell's refusal."
+              },
+              {
+                "$id": "901b323d-e76a-4fdc-8436-650f81ddf719",
+                "$slug": "jack-confirms-that-gwendolen-accepted-him-but-admits",
+                "text": "Jack confirms that Gwendolen accepted him but admits he has not told her about his double identity."
+              },
+              {
+                "$id": "294329cb-e6cc-4641-952b-4c8ef980348d",
+                "$slug": "the-men-settle-on-a-severe-chill-in",
+                "text": "The men settle on a severe chill in Paris as the cause of the invented Ernest's death."
+              },
+              {
+                "$id": "b83edf66-557f-490e-8076-8687a593c542",
+                "$slug": "jack-s-description-of-cecily-as-pretty-and-eighteen",
+                "text": "Jack's description of Cecily as pretty and eighteen intensifies Algernon's wish to meet her."
+              },
+              {
+                "$id": "eb0b152b-ad9e-47ff-b9f0-ad5c0d2926ad",
+                "$slug": "jack-refuses-an-introduction-and-the-men-drift",
+                "text": "Jack refuses an introduction, and the men drift into an inconclusive argument about their evening's entertainment."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.7 - Ernest's Proposed Demise"
+          },
+          {
+            "$id": "ee436066-1bfc-438f-9d57-39ea2c74cb22",
+            "$slug": "i-8-the-country-address",
+            "beats": [
+              {
+                "$id": "ef136b11-40c4-4551-95f6-355450278e36",
+                "$slug": "gwendolen-returns-and-orders-algernon-to-turn-away",
+                "text": "Gwendolen returns and orders Algernon to turn away so that she can speak to Jack."
+              },
+              {
+                "$id": "5bbd037d-904d-4508-9e19-f891f9ced932",
+                "$slug": "she-pledges-lasting-devotion-despite-her-mother-s-opposition",
+                "text": "She pledges lasting devotion despite her mother's opposition and asks for Jack's country address."
+              },
+              {
+                "$id": "3f542716-1289-45b8-b53b-83dd7326123e",
+                "$slug": "algernon-secretly-records-the-address-on-his-shirt-cuff",
+                "text": "Algernon secretly records the address on his shirt-cuff and consults the Railway Guide."
+              },
+              {
+                "$id": "679b11ce-d426-417e-b7c6-5710fb78ce9b",
+                "$slug": "gwendolen-promises-to-write-daily-and-jack-escorts",
+                "text": "Gwendolen promises to write daily, and Jack escorts her to her carriage."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.8 - The Country Address"
+          },
+          {
+            "$id": "2962678a-c6b8-490d-b8fc-87fd671fbacb",
+            "$slug": "i-9-packing-for-bunbury",
+            "beats": [
+              {
+                "$id": "404399fd-8fe8-490a-a16e-6bd8b971fc7a",
+                "$slug": "algernon-tears-up-the-letters-lane-presents-apparently",
+                "text": "Algernon tears up the letters Lane presents, apparently disposing of his bills."
+              },
+              {
+                "$id": "4ec64831-dfbe-4d91-9f16-50771c9e9007",
+                "$slug": "over-sherry-he-announces-that-he-will-go",
+                "text": "Over sherry, he announces that he will go Bunburying tomorrow and orders Lane to pack for the trip."
+              },
+              {
+                "$id": "de14194f-261e-4c28-9bc4-c2fb9b9ac3a0",
+                "$slug": "lane-s-pessimistic-forecast-of-the-weather-meets-algernon-s",
+                "text": "Lane's pessimistic forecast of the weather meets Algernon's criticism with unruffled service."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.9 - Packing for Bunbury"
+          },
+          {
+            "$id": "408387ae-5f57-4b45-a188-055da7f41874",
+            "$slug": "i-10-the-shirt-cuff-secret",
+            "beats": [
+              {
+                "$id": "1a06c980-9f0d-403b-8da5-669a74a3e2d8",
+                "$slug": "jack-returns-praising-gwendolen-but-algernon-s-laughter",
+                "text": "Jack returns praising Gwendolen, but Algernon's laughter unsettles him."
+              },
+              {
+                "$id": "1f4b999d-b167-4aad-b2de-3b438edb996e",
+                "$slug": "algernon-masks-his-amusement-as-concern-for-bunbury",
+                "text": "Algernon masks his amusement as concern for Bunbury, and Jack warns that the fiction will cause trouble."
+              },
+              {
+                "$id": "b44ee4a7-2114-4c40-9a75-013d657c505b",
+                "$slug": "after-jack-leaves-algernon-rereads-the-address-on",
+                "text": "After Jack leaves, Algernon rereads the address on his cuff and smiles as the act ends."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "I.10 - The Shirt-cuff Secret"
+          }
+        ],
+        "title": "Act I"
+      },
+      {
+        "$id": "0845329f-c447-4b72-bb94-3ad8d08b0916",
+        "$slug": "act-ii",
+        "scenes": [
+          {
+            "$id": "5d1b999c-4ecb-4a6b-8649-88a587b8b20f",
+            "$slug": "ii-1-lessons-diaries-and-a-lost-novel",
+            "beats": [
+              {
+                "$id": "554dbb32-67dd-4920-9181-0636b3181382",
+                "$slug": "miss-prism-calls-cecily-away-from-the-flowers",
+                "text": "Miss Prism calls Cecily away from the flowers to her German lesson and praises Jack's sense of duty."
+              },
+              {
+                "$id": "7c4a1411-9489-488e-9454-7f98675439ad",
+                "$slug": "cecily-counters-her-guardian-s-gravity-with-curiosity-about",
+                "text": "Cecily counters her guardian's gravity with curiosity about his supposedly wicked brother."
+              },
+              {
+                "$id": "82b32f05-7e82-42c7-bc6a-5311e61bd6d9",
+                "$slug": "miss-prism-tries-to-stop-cecily-writing-in",
+                "text": "Miss Prism tries to stop Cecily writing in her diary, prompting an argument about memory and fiction."
+              },
+              {
+                "$id": "9c82a267-7cf4-4c6d-9444-b58a74d4da79",
+                "$slug": "miss-prism-reveals-that-she-wrote-and-lost",
+                "text": "Miss Prism reveals that she wrote and lost a three-volume novel; Chasuble's approach interrupts the lesson."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.1 - Lessons, Diaries, and a Lost Novel"
+          },
+          {
+            "$id": "9c95ada5-096c-4064-ad9a-000a0fdb70dd",
+            "$slug": "ii-2-a-headache-and-a-stroll",
+            "beats": [
+              {
+                "$id": "b9dacd71-778c-48fc-a4d4-126554f90828",
+                "$slug": "chasuble-arrives-and-cecily-invents-a-headache-for",
+                "text": "Chasuble arrives, and Cecily invents a headache for Miss Prism to encourage a private walk."
+              },
+              {
+                "$id": "48501b26-007c-45ba-a2cb-07a436b9883b",
+                "$slug": "chasuble-s-compliments-to-miss-prism-reveal-affection-that",
+                "text": "Chasuble's compliments to Miss Prism reveal affection that he hurriedly disguises as classical and natural metaphors."
+              },
+              {
+                "$id": "02e00bf5-c15d-4670-90dd-f7961ec6fd2d",
+                "$slug": "miss-prism-adopts-the-headache-as-an-excuse",
+                "text": "Miss Prism adopts the headache as an excuse to leave with him, assigning Political Economy to Cecily."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.2 - A Headache and a Stroll"
+          },
+          {
+            "$id": "146834c7-9d7d-4e85-9e54-e2756f2c915c",
+            "$slug": "ii-3-a-card-from-ernest-worthing",
+            "beats": [
+              {
+                "$id": "f8f1402d-387d-4e33-8b0a-0353ec77f5e9",
+                "$slug": "left-alone-cecily-rejects-the-books-that-structure",
+                "text": "Left alone, Cecily rejects the books that structure her lessons."
+              },
+              {
+                "$id": "e28212ec-a495-4596-a86f-ff00ebbc1b4b",
+                "$slug": "merriman-announces-ernest-worthing-s-arrival-with-luggage-and",
+                "text": "Merriman announces Ernest Worthing's arrival with luggage, and Cecily identifies him as Jack's brother."
+              },
+              {
+                "$id": "d42b6d95-7cdd-4909-a4d4-322eb2409981",
+                "$slug": "she-arranges-a-room-and-a-private-meeting",
+                "text": "She arranges a room and a private meeting, anticipating her first encounter with a wicked man."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.3 - A Card from Ernest Worthing"
+          },
+          {
+            "$id": "0537493f-ad22-4a52-b730-fe1eb7b0418a",
+            "$slug": "ii-4-the-wicked-cousin",
+            "beats": [
+              {
+                "$id": "23b4681f-c5ec-4397-b2e4-e639332fea51",
+                "$slug": "algernon-presents-himself-as-cousin-ernest-cecily-challenges",
+                "text": "Algernon presents himself as cousin Ernest; Cecily challenges his denial of the wickedness that attracted her."
+              },
+              {
+                "$id": "99510d36-3aa7-4ad9-803e-1579293142c5",
+                "$slug": "their-discussion-of-jack-s-absence-reveals-that-jack",
+                "text": "Their discussion of Jack's absence reveals that Jack has threatened Ernest with emigration to Australia."
+              },
+              {
+                "$id": "2408bfb8-553c-4d34-a0d6-318bec7a499d",
+                "$slug": "algernon-turns-the-prospect-of-reform-into-an",
+                "text": "Algernon turns the prospect of reform into an opportunity to court Cecily."
+              },
+              {
+                "$id": "6677bce5-3826-4385-80f1-c2f353c296b9",
+                "$slug": "hunger-leads-to-an-invitation-indoors-delayed-while",
+                "text": "Hunger leads to an invitation indoors, delayed while Cecily cuts him a pink rose."
+              },
+              {
+                "$id": "69fb9c1f-a562-4f90-bf18-afe96e993a28",
+                "$slug": "their-flirtation-grows-more-direct-as-algernon-praises",
+                "text": "Their flirtation grows more direct as Algernon praises Cecily's beauty and welcomes its dangers."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.4 - The Wicked Cousin"
+          },
+          {
+            "$id": "4ed7e886-286f-4bcb-9c8e-faa06a4e309b",
+            "$slug": "ii-5-a-case-against-celibacy",
+            "beats": [
+              {
+                "$id": "290b1532-5868-40e3-9600-a157b7c608d1",
+                "$slug": "cecily-and-algernon-go-indoors-as-miss-prism",
+                "text": "Cecily and Algernon go indoors as Miss Prism and Chasuble return to the garden."
+              },
+              {
+                "$id": "f8e329b7-e194-4b28-9b60-b20acc2e4d6a",
+                "$slug": "miss-prism-urges-chasuble-to-marry-he-defends",
+                "text": "Miss Prism urges Chasuble to marry; he defends celibacy by invoking the Primitive Church."
+              },
+              {
+                "$id": "be90d562-230f-48b1-90e2-66df388477eb",
+                "$slug": "she-recasts-unmarried-men-as-public-temptations-and",
+                "text": "She recasts unmarried men as public temptations and argues for mature women before they notice Cecily's absence."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.5 - A Case against Celibacy"
+          },
+          {
+            "$id": "423cd815-084a-43f2-83c2-c29cd726db01",
+            "$slug": "ii-6-mourning-and-a-christening",
+            "beats": [
+              {
+                "$id": "04998046-69b8-47e7-a06d-7c70cefc2c3e",
+                "$slug": "jack-returns-unexpectedly-in-deep-mourning-and-announces",
+                "text": "Jack returns unexpectedly in deep mourning and announces his brother Ernest's death."
+              },
+              {
+                "$id": "bc03a16b-e9cd-43de-8e7f-331bf6bd37ea",
+                "$slug": "he-supplies-the-story-of-a-severe-chill",
+                "text": "He supplies the story of a severe chill in Paris, receiving sympathy from Chasuble and moral judgment from Miss Prism."
+              },
+              {
+                "$id": "4059da04-2b52-4d79-b0d7-e9e163dd2818",
+                "$slug": "chasuble-s-offer-of-a-memorial-allusion-in-his",
+                "text": "Chasuble's offer of a memorial allusion in his adaptable sermon reminds Jack of christenings."
+              },
+              {
+                "$id": "ae03641e-049e-446f-9da8-5c80f4beea50",
+                "$slug": "jack-asks-to-be-christened-himself-claiming-uncertainty",
+                "text": "Jack asks to be christened himself, claiming uncertainty about any earlier baptism."
+              },
+              {
+                "$id": "bd630891-b2a2-4414-83cd-b35afe57c109",
+                "$slug": "he-avoids-a-ceremony-alongside-infant-twins-and",
+                "text": "He avoids a ceremony alongside infant twins and secures an appointment for half-past five."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.6 - Mourning and a Christening"
+          },
+          {
+            "$id": "60593061-c845-4402-b5e7-f2be59d7cc2f",
+            "$slug": "ii-7-the-brother-in-the-dining-room",
+            "beats": [
+              {
+                "$id": "623ea19f-44bd-49fa-91c5-9c538676dcb9",
+                "$slug": "cecily-greets-jack-and-criticizes-the-mourning-clothes",
+                "text": "Cecily greets Jack and criticizes the mourning clothes that the others regard so solemnly."
+              },
+              {
+                "$id": "079d0692-5584-4461-8041-fa499fca9e8e",
+                "$slug": "she-announces-that-ernest-is-in-the-dining-room",
+                "text": "She announces that Ernest is in the dining-room, contradicting Jack's report of his death."
+              },
+              {
+                "$id": "416412ce-32c0-4eb8-ac63-93d24736bfa2",
+                "$slug": "jack-denies-having-a-brother-but-cecily-interprets",
+                "text": "Jack denies having a brother, but Cecily interprets this as cruelty and runs to fetch the visitor."
+              },
+              {
+                "$id": "a0dff856-e4a9-4fee-ad7c-e5e11cd3d3fa",
+                "$slug": "chasuble-welcomes-the-apparent-reprieve-while-miss-prism",
+                "text": "Chasuble welcomes the apparent reprieve while Miss Prism and Jack struggle with its implications."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.7 - The Brother in the Dining-room"
+          },
+          {
+            "$id": "c5966bee-d33b-46bc-b33a-86ee4ea899a6",
+            "$slug": "ii-8-a-forced-reconciliation",
+            "beats": [
+              {
+                "$id": "4cbe7803-34ad-4b39-88b5-b362f764fd7f",
+                "$slug": "algernon-enters-hand-in-hand-with-cecily-and",
+                "text": "Algernon enters hand in hand with Cecily and greets the furious Jack as Brother John."
+              },
+              {
+                "$id": "49416e85-96be-4ea5-a21a-dda6015d49b2",
+                "$slug": "he-performs-repentance-while-cecily-defends-his-supposed",
+                "text": "He performs repentance while Cecily defends his supposed kindness to the invalid Bunbury."
+              },
+              {
+                "$id": "8a73ef19-e83d-4d37-970a-e836735eb4d2",
+                "$slug": "cecily-makes-her-forgiveness-conditional-on-a-handshake",
+                "text": "Cecily makes her forgiveness conditional on a handshake, forcing Jack to accept Algernon's hand."
+              },
+              {
+                "$id": "473a951a-9b75-47f4-9d46-abac1a66df82",
+                "$slug": "chasuble-and-cecily-celebrate-the-reconciliation-then-leave",
+                "text": "Chasuble and Cecily celebrate the reconciliation, then leave with Miss Prism so the men can be alone."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.8 - A Forced Reconciliation"
+          },
+          {
+            "$id": "0103b853-645d-4f6c-a91c-d4ea3ca02285",
+            "$slug": "ii-9-the-unwelcome-guest",
+            "beats": [
+              {
+                "$id": "460fa13a-ef8c-415b-9650-da8367ff18c7",
+                "$slug": "jack-orders-algernon-to-leave-only-to-learn",
+                "text": "Jack orders Algernon to leave, only to learn from Merriman that his extensive luggage has already been unpacked."
+              },
+              {
+                "$id": "364dc3a2-2fb9-4abb-953e-ff66c6f29e5e",
+                "$slug": "jack-orders-the-dog-cart-while-algernon-claims-the",
+                "text": "Jack orders the dog-cart while Algernon claims the privileges of a guest and declares his admiration for Cecily."
+              },
+              {
+                "$id": "b870d7ee-eeb4-4e4b-b3b3-972b2aec4bb1",
+                "$slug": "algernon-makes-jack-s-mourning-clothes-an-excuse-to",
+                "text": "Algernon makes Jack's mourning clothes an excuse to remain until Jack changes."
+              },
+              {
+                "$id": "525e4117-c806-4ffa-9746-5dfcea628528",
+                "$slug": "jack-insists-on-the-four-five-train-and-goes",
+                "text": "Jack insists on the four-five train and goes indoors, declaring the Bunburying expedition a failure."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.9 - The Unwelcome Guest"
+          },
+          {
+            "$id": "02bab2d5-7492-46f4-8c86-13399579f4de",
+            "$slug": "ii-10-an-engagement-already-written",
+            "beats": [
+              {
+                "$id": "c78b50b0-23d5-44d3-9dc6-c99fe7c2cb6f",
+                "$slug": "algernon-privately-declares-his-visit-a-success-because",
+                "text": "Algernon privately declares his visit a success because he loves Cecily; her return gives him a chance to stay."
+              },
+              {
+                "$id": "1a2c1df6-117f-4866-9df1-2bcf010709b6",
+                "$slug": "cecily-delays-the-dog-cart-while-algernon-declares-his",
+                "text": "Cecily delays the dog-cart while Algernon declares his love for her to record in her diary."
+              },
+              {
+                "$id": "11f3be2c-2343-444b-835e-2e7504ee8474",
+                "$slug": "he-dismisses-the-waiting-carriage-and-proposes-only",
+                "text": "He dismisses the waiting carriage and proposes, only to learn that Cecily considers them already engaged."
+              },
+              {
+                "$id": "44ed2e22-6610-4fb1-97c2-c1c86effcdb6",
+                "$slug": "cecily-recounts-the-imaginary-courtship-purchased-ring-self",
+                "text": "Cecily recounts the imaginary courtship, purchased ring, self-written letters, and temporary breach that preceded their meeting."
+              },
+              {
+                "$id": "e43ab81f-7e94-4f55-8da7-84f623bd932a",
+                "$slug": "their-actual-romance-falters-when-cecily-reveals-her",
+                "text": "Their actual romance falters when Cecily reveals her devotion to the name Ernest and rejects the alternative Algernon."
+              },
+              {
+                "$id": "cd8832d4-27a0-4ce0-903a-b90d03c5d2de",
+                "$slug": "algernon-rushes-off-to-arrange-a-christening-promising",
+                "text": "Algernon rushes off to arrange a christening, promising a swift return."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.10 - An Engagement Already Written"
+          },
+          {
+            "$id": "4fddc25d-4e46-4142-b250-b2983c0ff443",
+            "$slug": "ii-11-rival-ernests-at-tea",
+            "beats": [
+              {
+                "$id": "d85dc494-027d-45a3-8125-c57edb3bad7f",
+                "$slug": "cecily-prepares-to-record-algernon-s-proposal-then-receives",
+                "text": "Cecily prepares to record Algernon's proposal, then receives Merriman's announcement of Miss Fairfax."
+              },
+              {
+                "$id": "7addb9bc-3887-41fb-902d-802e5ffb3c06",
+                "$slug": "cecily-and-gwendolen-declare-immediate-friendship-but-gwendolen",
+                "text": "Cecily and Gwendolen declare immediate friendship, but Gwendolen grows uneasy on learning that Cecily is Mr. Worthing's ward."
+              },
+              {
+                "$id": "6a7b911d-d03a-4884-be20-c7d02ce1fdc5",
+                "$slug": "the-distinction-between-jack-and-ernest-briefly-reassures",
+                "text": "The distinction between Jack and Ernest briefly reassures Gwendolen until Cecily announces her engagement to Ernest."
+              },
+              {
+                "$id": "f67fcd2f-4a4e-413c-8d20-652422c20f54",
+                "$slug": "both-women-produce-diaries-to-defend-their-rival",
+                "text": "Both women produce diaries to defend their rival claims, and polite disagreement becomes open hostility."
+              },
+              {
+                "$id": "ea66bba5-37a3-41c8-b744-bc3e8b4f9128",
+                "$slug": "the-servants-arrival-forces-the-quarrel-into-barbed",
+                "text": "The servants' arrival forces the quarrel into barbed small talk over tea."
+              },
+              {
+                "$id": "6fa23dff-1b62-4d3c-9631-7c1938bf57e4",
+                "$slug": "cecily-deliberately-serves-sugar-and-cake-against-gwendolen-s",
+                "text": "Cecily deliberately serves sugar and cake against Gwendolen's wishes, provoking a renewed confrontation."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.11 - Rival Ernests at Tea"
+          },
+          {
+            "$id": "062de641-c523-497b-bb88-b148ca1a8bf8",
+            "$slug": "ii-12-ernest-becomes-uncle-jack",
+            "beats": [
+              {
+                "$id": "58060a99-c155-4e12-9b26-e275c87d8ff8",
+                "$slug": "jack-arrives-and-gwendolen-greets-him-as-ernest",
+                "text": "Jack arrives, and Gwendolen greets him as Ernest but withholds her kiss until he answers her question."
+              },
+              {
+                "$id": "4223c8aa-760d-4224-aa22-8766e50a1086",
+                "$slug": "he-denies-any-engagement-to-cecily-apparently-vindicating",
+                "text": "He denies any engagement to Cecily, apparently vindicating Gwendolen."
+              },
+              {
+                "$id": "916a704e-2f24-40cb-90d2-85ea7bdefaa1",
+                "$slug": "cecily-identifies-him-as-her-guardian-john-worthing",
+                "text": "Cecily identifies him as her guardian, John Worthing, exposing his false name to Gwendolen."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.12 - Ernest Becomes Uncle Jack"
+          },
+          {
+            "$id": "bf89f701-0d63-4e81-b637-a81319e62253",
+            "$slug": "ii-13-neither-man-is-ernest",
+            "beats": [
+              {
+                "$id": "eea989b1-52a4-4ebe-b8a6-f83022346e22",
+                "$slug": "algernon-arrives-and-denies-being-engaged-to-gwendolen",
+                "text": "Algernon arrives and denies being engaged to Gwendolen, reassuring Cecily long enough to kiss her."
+              },
+              {
+                "$id": "9c8a3d43-821b-424f-bb8a-0a7266a828f5",
+                "$slug": "gwendolen-identifies-him-as-algernon-moncrieff-exposing-the",
+                "text": "Gwendolen identifies him as Algernon Moncrieff, exposing the second imposture."
+              },
+              {
+                "$id": "f3e899ed-1c51-4792-863a-77c72c6bc01c",
+                "$slug": "the-women-abandon-their-rivalry-and-unite-as",
+                "text": "The women abandon their rivalry and unite as fellow victims of deception."
+              },
+              {
+                "$id": "7ec725ee-a159-49c1-a310-0906536b1711",
+                "$slug": "asked-to-produce-the-real-ernest-jack-admits",
+                "text": "Asked to produce the real Ernest, Jack admits that he has no brother at all."
+              },
+              {
+                "$id": "d545a4bd-f40e-43ef-865e-ade605f55a29",
+                "$slug": "gwendolen-and-cecily-conclude-that-neither-engagement-can",
+                "text": "Gwendolen and Cecily conclude that neither engagement can stand and retreat into the house."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.13 - Neither Man Is Ernest"
+          },
+          {
+            "$id": "8bd92a8d-177e-4506-891b-3c984714402c",
+            "$slug": "ii-14-recriminations-and-muffins",
+            "beats": [
+              {
+                "$id": "8956cc9c-d287-4da5-b47b-a13c1a00fe75",
+                "$slug": "jack-condemns-algernon-s-bunburying-and-each-man-blames",
+                "text": "Jack condemns Algernon's Bunburying, and each man blames the other for deceiving the woman he loves."
+              },
+              {
+                "$id": "dd04daef-fc88-4785-b7a3-931cd2427df6",
+                "$slug": "algernon-turns-to-muffins-for-consolation-provoking-jack",
+                "text": "Algernon turns to muffins for consolation, provoking Jack into a struggle over food and hospitality."
+              },
+              {
+                "$id": "bd69ae79-1369-4e09-aaf0-252605470bc4",
+                "$slug": "algernon-reveals-his-christening-appointment-and-jack-counters",
+                "text": "Algernon reveals his christening appointment, and Jack counters that he has already booked an earlier one under the same name."
+              },
+              {
+                "$id": "e87cfd78-cc0b-475e-8344-ad9ddbeadb2a",
+                "$slug": "they-dispute-whose-claim-to-a-new-baptism",
+                "text": "They dispute whose claim to a new baptism is stronger and whether the ceremony might be dangerous."
+              },
+              {
+                "$id": "eed82c2a-de27-4093-b521-527d53bda28d",
+                "$slug": "jack-repeatedly-orders-algernon-to-leave-but-algernon",
+                "text": "Jack repeatedly orders Algernon to leave, but Algernon keeps eating as the act ends."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "II.14 - Recriminations and Muffins"
+          }
+        ],
+        "title": "Act II"
+      },
+      {
+        "$id": "9ff6dd82-316d-4304-af55-1ccc3d539834",
+        "$slug": "act-iii",
+        "scenes": [
+          {
+            "$id": "a34f50e0-72d9-4f0e-b5eb-5f2b8126205c",
+            "$slug": "iii-1-dignified-silence",
+            "beats": [
+              {
+                "$id": "23bb55a0-6c6f-45dd-8f62-f1355c601795",
+                "$slug": "at-the-window-gwendolen-and-cecily-try-to",
+                "text": "At the window, Gwendolen and Cecily try to interpret the men's failure to follow them."
+              },
+              {
+                "$id": "684cbdc7-4ce2-493a-980e-e208030999a8",
+                "$slug": "cecily-treats-their-muffin-eating-as-possible-repentance-but",
+                "text": "Cecily treats their muffin-eating as possible repentance, but their apparent indifference frustrates both women."
+              },
+              {
+                "$id": "e3cc97f2-6c1b-4b9b-8494-bd1d4a1ae36c",
+                "$slug": "as-the-men-approach-gwendolen-proposes-a-dignified",
+                "text": "As the men approach, Gwendolen proposes a dignified silence."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "III.1 - Dignified Silence"
+          },
+          {
+            "$id": "44960dfe-980f-444c-af90-b45eff4c08ac",
+            "$slug": "iii-2-explanations-and-self-sacrifice",
+            "beats": [
+              {
+                "$id": "53478a30-f7a8-4ad3-b861-14be43a7be53",
+                "$slug": "cecily-agrees-to-silence-but-jack-and-algernon-s",
+                "text": "Cecily agrees to silence, but Jack and Algernon's whistling quickly provokes the women into questioning them."
+              },
+              {
+                "$id": "69e90a62-2b34-487c-988a-e3af57a7307a",
+                "$slug": "algernon-explains-that-he-impersonated-ernest-to-meet",
+                "text": "Algernon explains that he impersonated Ernest to meet Cecily, and Jack endorses Gwendolen's romantic explanation of his fiction."
+              },
+              {
+                "$id": "dd2f24e3-0131-4805-b83a-39d0cbc3150f",
+                "$slug": "the-women-accept-the-style-of-the-explanations",
+                "text": "The women accept the style of the explanations despite their doubts about the truth."
+              },
+              {
+                "$id": "2f014d24-1ea8-4264-8ecd-61c5eba8a5f5",
+                "$slug": "speaking-together-they-identify-the-men-s-christian-names",
+                "text": "Speaking together, they identify the men's Christian names as the remaining barrier."
+              },
+              {
+                "$id": "633a6923-07c1-42a5-b6ec-a50de0d2f445",
+                "$slug": "the-promised-christenings-transform-deceit-into-apparent-self",
+                "text": "The promised christenings transform deceit into apparent self-sacrifice, and both couples embrace."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "III.2 - Explanations and Self-sacrifice"
+          },
+          {
+            "$id": "1227e487-82d4-44f4-828c-04fbca42f3bd",
+            "$slug": "iii-3-fortune-guardianship-and-a-standoff",
+            "beats": [
+              {
+                "$id": "b76d5a44-a191-4e33-ae41-7fb823ac6f3a",
+                "$slug": "merriman-announces-lady-bracknell-whose-arrival-interrupts-the",
+                "text": "Merriman announces Lady Bracknell, whose arrival interrupts the reconciled couples and renews her ban on Jack and Gwendolen's engagement."
+              },
+              {
+                "$id": "bc00ee90-4018-4126-87f1-19ed54ddfbdf",
+                "$slug": "questioned-about-bunbury-algernon-improvises-his-death-and",
+                "text": "Questioned about Bunbury, Algernon improvises his death and struggles to explain how he was exploded."
+              },
+              {
+                "$id": "2eaa2e5b-68e0-4b98-9df6-f0086d71f3ea",
+                "$slug": "lady-bracknell-investigates-cecily-s-family-and-credentials-as",
+                "text": "Lady Bracknell investigates Cecily's family and credentials as a prospective wife for Algernon."
+              },
+              {
+                "$id": "d96447f8-0082-4042-98cc-8d051ef95265",
+                "$slug": "news-of-cecily-s-hundred-and-thirty-thousand-pounds",
+                "text": "News of Cecily's hundred and thirty thousand pounds wins Lady Bracknell's enthusiastic consent."
+              },
+              {
+                "$id": "201d44cb-0584-49c1-a900-161225d0bf5b",
+                "$slug": "jack-exercises-his-guardianship-to-block-the-marriage",
+                "text": "Jack exercises his guardianship to block the marriage, citing Algernon's deception and conduct as a guest."
+              },
+              {
+                "$id": "f38867ac-8c32-4a0b-9b16-32e5444f93d3",
+                "$slug": "the-provision-keeping-cecily-under-guardianship-until-thirty",
+                "text": "The provision keeping Cecily under guardianship until thirty-five defeats a quick escape from Jack's authority."
+              },
+              {
+                "$id": "40ab80a0-e139-48e3-9682-f39b10d4c706",
+                "$slug": "jack-offers-consent-only-in-exchange-for-permission",
+                "text": "Jack offers consent only in exchange for permission to marry Gwendolen; Lady Bracknell refuses and prepares to leave."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "III.3 - Fortune, Guardianship, and a Standoff"
+          },
+          {
+            "$id": "98fd23ee-0443-4368-951a-800156235bce",
+            "$slug": "iii-4-the-name-miss-prism",
+            "beats": [
+              {
+                "$id": "308bf201-9f21-482f-aa23-6c6e83822bc9",
+                "$slug": "chasuble-arrives-ready-for-the-christenings-shocking-lady",
+                "text": "Chasuble arrives ready for the christenings, shocking Lady Bracknell with the prospect of adult baptism."
+              },
+              {
+                "$id": "8edb9c02-2775-47c6-a7c3-c73c98901b85",
+                "$slug": "lady-bracknell-forbids-algernon-s-ceremony-and-jack-concedes",
+                "text": "Lady Bracknell forbids Algernon's ceremony, and Jack concedes that baptism now seems of little practical use."
+              },
+              {
+                "$id": "ee3caf7d-c219-4322-ae79-459cc1cb8cea",
+                "$slug": "chasuble-s-mention-of-miss-prism-waiting-in-the",
+                "text": "Chasuble's mention of Miss Prism waiting in the vestry arrests Lady Bracknell's departure."
+              },
+              {
+                "$id": "93212bbb-862d-48fe-8506-e8025a28eb65",
+                "$slug": "she-questions-him-about-the-governess-and-demands",
+                "text": "She questions him about the governess and demands to see her just as Miss Prism approaches."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "III.4 - The Name Miss Prism"
+          },
+          {
+            "$id": "fbc91938-cad1-48a3-b97d-2e13e5d570bd",
+            "$slug": "iii-5-where-is-that-baby",
+            "beats": [
+              {
+                "$id": "2c013643-d0c8-445e-b753-3a800883ba0f",
+                "$slug": "miss-prism-enters-expecting-chasuble-and-recoils-at",
+                "text": "Miss Prism enters expecting Chasuble and recoils at Lady Bracknell's accusing stare."
+              },
+              {
+                "$id": "a9cdf565-3d7e-49ba-ad56-6dc0779be643",
+                "$slug": "lady-bracknell-confronts-her-about-a-baby-who",
+                "text": "Lady Bracknell confronts her about a baby who vanished twenty-eight years earlier, leaving a novel in its perambulator."
+              },
+              {
+                "$id": "f58e02f0-669f-461b-a348-d24f96e7ee87",
+                "$slug": "miss-prism-confesses-that-she-exchanged-the-baby",
+                "text": "Miss Prism confesses that she exchanged the baby and her manuscript, putting the infant in a hand-bag."
+              },
+              {
+                "$id": "3398680a-c533-419d-9735-1c5aabed4275",
+                "$slug": "jack-presses-her-until-she-identifies-the-cloak-room",
+                "text": "Jack presses her until she identifies the cloak-room at Victoria Station on the Brighton line."
+              },
+              {
+                "$id": "edebc8fa-95a0-49dd-ace3-2732392f2bc2",
+                "$slug": "recognizing-the-connection-to-his-own-discovery-jack",
+                "text": "Recognizing the connection to his own discovery, Jack rushes upstairs while Gwendolen promises to wait."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "III.5 - Where Is That Baby?"
+          },
+          {
+            "$id": "a000e674-c8d8-4fcd-9d95-7a361214d5a7",
+            "$slug": "iii-6-trunks-overhead",
+            "beats": [
+              {
+                "$id": "87ed350d-e95b-4871-81c4-33220b45b538",
+                "$slug": "chasuble-asks-what-jack-s-departure-means-but-lady",
+                "text": "Chasuble asks what Jack's departure means, but Lady Bracknell refuses to entertain an extraordinary coincidence."
+              },
+              {
+                "$id": "e7c96c9d-550c-47b7-be81-6cc652c0c444",
+                "$slug": "the-company-hears-trunks-being-thrown-about-upstairs",
+                "text": "The company hears trunks being thrown about upstairs and comments on Jack's agitation."
+              },
+              {
+                "$id": "04246700-1304-4ab1-8d68-ea2e44427ebf",
+                "$slug": "the-noise-stops-and-redoubles-testing-lady-bracknell-s",
+                "text": "The noise stops and redoubles, testing Lady Bracknell's patience as she demands a conclusion."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "III.6 - Trunks Overhead"
+          },
+          {
+            "$id": "6e0e3cc1-cd98-438f-b773-461a07b0fce9",
+            "$slug": "iii-7-ernest-john-moncrieff",
+            "beats": [
+              {
+                "$id": "fd9ffbe6-c503-49c9-b174-6e543eee3848",
+                "$slug": "gwendolen-savors-the-suspense-as-jack-returns-with",
+                "text": "Gwendolen savors the suspense as Jack returns with the black leather hand-bag."
+              },
+              {
+                "$id": "c7cc4b79-4b44-4607-b737-37a81e5d1254",
+                "$slug": "miss-prism-identifies-the-bag-by-its-damage",
+                "text": "Miss Prism identifies the bag by its damage, stain, and initials, confirming Jack's connection to the lost baby."
+              },
+              {
+                "$id": "e0935d07-50e2-4b93-b3be-9885f6b5f3cc",
+                "$slug": "jack-mistakes-miss-prism-for-his-mother-she",
+                "text": "Jack mistakes Miss Prism for his mother; she rejects the claim and directs him to Lady Bracknell."
+              },
+              {
+                "$id": "d880bf30-e6b9-41f7-8f7f-356e02db042b",
+                "$slug": "lady-bracknell-reveals-that-jack-is-her-sister-s",
+                "text": "Lady Bracknell reveals that Jack is her sister's son and Algernon's elder brother, supplying the family he lacked."
+              },
+              {
+                "$id": "3dd91f9f-b0a3-428f-bf3d-6e9d5c8167d8",
+                "$slug": "gwendolen-s-insistence-on-the-name-ernest-sends-jack",
+                "text": "Gwendolen's insistence on the name Ernest sends Jack in search of his father's Christian name."
+              },
+              {
+                "$id": "7565e3e8-d4ec-4948-a339-88efcebf7c4a",
+                "$slug": "the-army-lists-identify-the-general-as-ernest",
+                "text": "The Army Lists identify the General as Ernest John, establishing that Jack really is Ernest."
+              },
+              {
+                "$id": "cc11094f-e9ff-4a13-949c-477f394cb9a7",
+                "$slug": "the-lovers-reconcile-chasuble-and-miss-prism-embrace",
+                "text": "The lovers reconcile, Chasuble and Miss Prism embrace, and Jack closes the play by declaring the importance of being earnest."
+              }
+            ],
+            "text": { "$file": "text.txt" },
+            "title": "III.7 - Ernest John Moncrieff"
+          }
+        ],
+        "title": "Act III"
+      }
+    ],
+    "author": "Oscar Wilde",
+    "characters": [
+      {
+        "$id": "a158b9ce-da1b-490d-8e84-16198b31b5a3",
+        "$slug": "john-worthing-j-p",
+        "description": "Known as Jack in the country and Ernest in town; Cecily Cardew's guardian.",
+        "name": "John Worthing, J.P."
+      },
+      {
+        "$id": "39e5a073-e30c-4edf-acc0-fb089ec2005c",
+        "$slug": "algernon-moncrieff",
+        "description": "Jack's friend; Gwendolen's cousin and Lady Bracknell's nephew.",
+        "name": "Algernon Moncrieff"
+      },
+      {
+        "$id": "53d071bc-8aaf-40b3-8bc2-d0af338990f6",
+        "$slug": "rev-canon-chasuble-d-d",
+        "description": "Rector of Jack's parish.",
+        "name": "Rev. Canon Chasuble, D.D."
+      },
+      {
+        "$id": "7820be36-eb8e-42b5-a6f4-37a04a49bd64",
+        "$slug": "merriman",
+        "description": "Butler at the Manor House.",
+        "name": "Merriman"
+      },
+      {
+        "$id": "96dcb53b-900a-4257-8010-748e8c6da7a8",
+        "$slug": "lane",
+        "description": "Algernon's manservant.",
+        "name": "Lane"
+      },
+      {
+        "$id": "bbb4959a-f3b7-4cb4-8d7d-b8dad3dd1e00",
+        "$slug": "lady-bracknell",
+        "description": "Gwendolen's mother and Algernon's aunt.",
+        "name": "Lady Bracknell"
+      },
+      {
+        "$id": "4128ebdb-1ea1-45e9-9b9f-25ca2375a08e",
+        "$slug": "hon-gwendolen-fairfax",
+        "description": "Lady Bracknell's daughter; in love with Jack, whom she knows as Ernest.",
+        "name": "Hon. Gwendolen Fairfax"
+      },
+      {
+        "$id": "1c6417ad-09d1-4f05-b1c5-ffcf581580f1",
+        "$slug": "cecily-cardew",
+        "description": "Jack's eighteen-year-old ward.",
+        "name": "Cecily Cardew"
+      },
+      {
+        "$id": "e00ffee6-b060-4168-8a92-8662b2490820",
+        "$slug": "miss-prism",
+        "description": "Cecily's governess.",
+        "name": "Miss Prism"
+      }
+    ],
+    "subtitle": "A Trivial Comedy for Serious People",
+    "title": "The Importance of Being Earnest"
+  },
+  "transcript": []
+}

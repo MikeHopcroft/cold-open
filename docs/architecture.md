@@ -14,16 +14,19 @@ check enforces the boundaries.
 cold-open/
 ├─ core/            Browser and Node. The project model, edits, annotations,
 │                   changes, the write-ahead journal, Git history, and
-│                   ProjectSession, the API that the UI, scripts, and agents share.
-│  └─ env.d.ts      The globals that browsers and Node both provide.
+│                   ProjectSession (session.ts), the API that the UI, scripts,
+│                   and agents share.
+│  ├─ env.d.ts      The globals that browsers and Node both provide.
+│  └─ fs.ts         The filesystem operations the core needs from its host.
 ├─ agent/           planned. Browser and Node: the agent loop, the tool adapter,
 │  │                tool definitions, rate limiter, instructions, and the brief.
 │  └─ node/         planned. Node only: the Foundry client (signed in with
 │                   az login), quota lookup, transcripts, command-line runner.
 ├─ eval/            planned. Node only: the regression set, runners, checks,
 │                   the stage 4 scenario, and new run results.
-├─ fixtures/        planned. Projects for tests, evaluation, and client
-│                   development, starting with Earnest.
+├─ fixtures/        Projects for tests, evaluation, and client development.
+│                   earnest/ is the spike's canonical fixture; earnest.test.ts
+│                   checks it against the original source in spikes/earnest.
 ├─ client/          The React web client, built with Vite. Later it hosts the
 │                   project worker and the agent.
 ├─ server/          The CLI and HTTP server, Node only. Later it serves /git/
@@ -34,8 +37,8 @@ cold-open/
 │  ├─ e2e/                 Playwright tests of the client and server
 │  ├─ browser/             planned. A harness page that runs the core in
 │  │                       Chromium on LightningFS, driven by Playwright
-│  └─ support/             planned. Node-only helpers for tests, such as
-│                          disposable repositories
+│  └─ support/             Node-only helpers for tests: workspace.ts creates
+│                          disposable fixture repositories with guarded cleanup
 ├─ docs/            Design notes and this document.
 └─ spikes/          Frozen experiments. Not part of the application.
 ```
@@ -45,12 +48,16 @@ cold-open/
 | Configuration | Checks | Types available |
 | --- | --- | --- |
 | [tsconfig.core.json](../tsconfig.core.json) | `core/` and `agent/`, except tests and `agent/node/` | ES2023 and [core/env.d.ts](../core/env.d.ts) only |
-| [tsconfig.json](../tsconfig.json) | `server/`, `tests/`, `eval/`, `agent/`, core tests, tool configs | ES2023 and Node |
+| [tsconfig.json](../tsconfig.json) | `server/`, `tests/`, `eval/`, `agent/`, `fixtures/`, core tests, tool configs | ES2023 and Node |
 | [tsconfig.client.json](../tsconfig.client.json) | `client/src/` | ES2023, DOM, Vite |
 | [tsconfig.server.json](../tsconfig.server.json) | `server/`, compiled to `dist/` | as tsconfig.json |
 
 `npm run typecheck` runs the first three; `npm run build` also compiles the
 server.
+
+While the core is being ported, `tsconfig.core.json` lists the core files
+that are already browser-safe instead of `core/**/*.ts`; the rest still use
+`node:` modules and are checked only with Node types, through their tests.
 
 Rules for code checked by `tsconfig.core.json`:
 

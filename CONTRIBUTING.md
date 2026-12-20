@@ -22,8 +22,9 @@ the separate headless shell.
 - `npm run build`: typecheck and build the server and client into `dist/`.
 - `npm run typecheck`: check application, configuration, and test types,
   including the core's browser-and-Node configuration.
-- `npm test`: build; test HTTP serving and the core's type boundaries; and
-  install and launch a packed tarball from outside the repository.
+- `npm test`: build; run the core, test-support, and fixture unit tests;
+  test HTTP serving and the core's type boundaries; and install and launch a
+  packed tarball from outside the repository.
 - `npm run test:e2e`: build and run Chromium tests against the packaged-style
   HTTP server. Tests use full Chromium in headless mode. Playwright starts and
   stops the server automatically.
