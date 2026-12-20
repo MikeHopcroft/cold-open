@@ -36,6 +36,7 @@
     "@azure/identity": "^4.14.1",
     "@codemirror/merge": "^6.13.0",
     "@codemirror/state": "^6.7.6",
+    "@noble/hashes": "^2.5.0",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",

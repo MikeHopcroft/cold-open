@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { compareProjects, nodeAddress } from './changes.ts';
 import type { Change } from './changes.ts';
 import { applyBatch } from './edit.ts';
@@ -171,7 +170,7 @@ export class ProjectSession {
   #model: ProjectModel;
   readonly #schema: Schema;
   readonly #writer: Writer | undefined;
-  readonly #nonce = randomUUID().slice(0, 8);
+  readonly #nonce = crypto.randomUUID().slice(0, 8);
   #counter = 1;
   #queue: Promise<unknown> = Promise.resolve();
   readonly #cursors = new Map<string, CursorState>();
@@ -592,7 +591,7 @@ export class ProjectSession {
   }
 
   #cursor(tool: PagedTool, args: Args, offset: number): string {
-    const id = `c${randomUUID().slice(0, 8)}`;
+    const id = `c${crypto.randomUUID().slice(0, 8)}`;
     this.#cursors.set(id, { tool, args, revision: this.revision, offset });
     if (this.#cursors.size > defaults.cursorCapacity) this.#cursors.delete(this.#cursors.keys().next().value!);
     return id;

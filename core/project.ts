@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import type { ProjectFilesystem } from './fs.ts';
+import { sha256Hex } from './hash.ts';
+import { join } from './paths.ts';
 import { serializeProject } from './serialize.ts';
-import type { WorkspaceFilesystem } from './fs.ts';
 
 export const projectFormat = 'browser-git-authoring/2';
 export const maxSegmentLength = 64;
@@ -144,7 +144,7 @@ export interface ProjectModel {
   readonly files: ReadonlyMap<string, string>;
 }
 
-export type ProjectReader = Pick<WorkspaceFilesystem['promises'], 'lstat' | 'readdir' | 'readFile'>;
+export type ProjectReader = Pick<ProjectFilesystem['promises'], 'lstat' | 'readdir' | 'readFile'>;
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -606,7 +606,7 @@ function validateNode(context: ValidationContext, value: unknown, type: NodeType
 
 /** SHA-256 of the UTF-8 bytes, as an annotation source version. */
 export function textVersion(text: string): string {
-  return `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
+  return `sha256:${sha256Hex(text)}`;
 }
 
 function splitsSurrogate(text: string, offset: number): boolean {

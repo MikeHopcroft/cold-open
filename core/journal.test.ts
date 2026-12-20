@@ -11,13 +11,14 @@ import {
 } from './journal.ts';
 import type { FileChange, JournalFilesystem } from './journal.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
+import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
 
 const sceneText = 'files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt';
 const deletedOwner = 'files/7f/7f0e0c9e-eafb-4feb-ab56-037f38041435';
 const added = 'files/00/00000000-0000-4000-8000-000000000000/notes.md';
 
 async function repository(t: TestContext, backend: 'disk' | 'memory') {
-  const filesystem = (backend === 'disk' ? fs : memfs().fs) as unknown as JournalFilesystem;
+  const filesystem = (backend === 'disk' ? fs : memfs().fs) as unknown as WorkspaceFilesystem;
   const temporaryRoot = backend === 'disk' ? tmpdir() : join(tmpdir(), `cold-open-journal-${randomUUID()}`);
   if (backend === 'memory') await filesystem.promises.mkdir(temporaryRoot, { recursive: true });
   const { workspace } = await createFixtureRepository({ fs: filesystem, temporaryRoot });
@@ -83,6 +84,29 @@ for (const backend of ['disk', 'memory'] as const) {
     await cleanup();
   });
 }
+
+test('the journal creates folders one level at a time, as LightningFS requires', async (t) => {
+  const { fs: filesystem, dir, options, cleanup } = await repository(t, 'memory');
+  // LightningFS's mkdir has no recursive option; this one refuses any options.
+  const promises = new Proxy(filesystem.promises, {
+    get(target, key) {
+      if (key === 'mkdir') {
+        return (path: string, ...rest: unknown[]) => {
+          if (rest.length) throw new Error(`mkdir was given options: ${JSON.stringify(rest)}`);
+          return target.mkdir(path);
+        };
+      }
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const strict = { promises } as JournalFilesystem;
+  const before = await snapshot(filesystem, dir);
+  const { changes, after } = batch(before);
+  await writeBatch(strict, dir, changes, options);
+  assert.deepEqual(await snapshot(filesystem, dir), after, 'the new owner and shard folders were created');
+  await cleanup();
+});
 
 test('a crash at any step recovers to the previous batch or the new one, never a mix', async (t) => {
   const steps: string[] = [];

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import git from 'isomorphic-git';
-import type { FileInfo, WorkspaceFilesystem } from '../../core/fs.ts';
+import type { FileInfo } from '../../core/fs.ts';
+import type { JournalFilesystem } from '../../core/journal.ts';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const checkout = resolve(directory, '..', '..');
@@ -15,6 +16,19 @@ const prefix = 'cold-open-authoring-';
 export interface OwnedWorkspace {
   readonly directory: string;
   readonly repositoryDirectory: string;
+}
+
+/**
+ * The core's filesystem (with rename, for the journal), plus what creating and
+ * checking disposable workspaces needs. Native fs and memfs provide it.
+ */
+export interface WorkspaceFilesystem extends JournalFilesystem {
+  readonly promises: JournalFilesystem['promises'] & {
+    writeFile(path: string, data: string | Uint8Array, options?: { flag: 'wx' }): Promise<void>;
+    mkdir(path: string, options?: { recursive: boolean }): Promise<unknown>;
+    mkdtemp(prefix: string): Promise<string | Uint8Array>;
+    realpath(path: string, options: { encoding: 'utf8' }): Promise<string | Uint8Array>;
+  };
 }
 
 export interface WorkspaceOptions {
@@ -110,7 +124,7 @@ export async function createFixtureRepository(options: WorkspaceOptions = {}): P
   readonly workspace: OwnedWorkspace;
   readonly initialCommit: string;
 }> {
-  const filesystem = options.fs ?? fs;
+  const filesystem: WorkspaceFilesystem = options.fs ?? fs;
   const temporaryRoot = options.temporaryRoot ?? tmpdir();
   if (!isAbsolute(temporaryRoot)) throw new Error('Temporary root must be a nonempty absolute path.');
   // memfs returns POSIX-style realpaths even for Windows-style input paths.

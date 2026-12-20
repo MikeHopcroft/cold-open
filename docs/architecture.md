@@ -17,7 +17,10 @@ cold-open/
 │                   ProjectSession (session.ts), the API that the UI, scripts,
 │                   and agents share.
 │  ├─ env.d.ts      The globals that browsers and Node both provide.
-│  └─ fs.ts         The filesystem operations the core needs from its host.
+│  ├─ fs.ts         ProjectFilesystem: the filesystem operations the core
+│  │                needs from its host (native fs, memfs, LightningFS).
+│  ├─ paths.ts      Path joining and absolute-path checks for every platform.
+│  └─ hash.ts       SHA-256 (@noble/hashes), identical in browsers and Node.
 ├─ agent/           planned. Browser and Node: the agent loop, the tool adapter,
 │  │                tool definitions, rate limiter, instructions, and the brief.
 │  └─ node/         planned. Node only: the Foundry client (signed in with
@@ -55,10 +58,6 @@ cold-open/
 `npm run typecheck` runs the first three; `npm run build` also compiles the
 server.
 
-While the core is being ported, `tsconfig.core.json` lists the core files
-that are already browser-safe instead of `core/**/*.ts`; the rest still use
-`node:` modules and are checked only with Node types, through their tests.
-
 Rules for code checked by `tsconfig.core.json`:
 
 - No Node modules, Node globals such as `Buffer` or `process`, and no DOM.
@@ -72,9 +71,14 @@ Rules for code checked by `tsconfig.core.json`:
 - Hosts supply what differs between environments: the filesystem, the
   instructions text, the model client. The core and agent code take these as
   parameters.
-- Paths inside the core use forward slashes. Absolute paths may be POSIX
-  (`/…`), Windows drive (`C:/…` or `C:\…`), or UNC (`\\server\share`). Node
-  accepts forward slashes on Windows.
+- Paths inside the core use forward slashes, joined with
+  [core/paths.ts](../core/paths.ts), which refuses empty, `.`, `..`, and
+  multi-level segments. Absolute paths may be POSIX (`/…`), Windows drive
+  (`C:/…` or `C:\…`), or UNC (`\\server\share`). Node accepts forward
+  slashes on Windows.
+- `mkdir` is called without options, because LightningFS has no recursive
+  mode; the core creates nested folders one level at a time, below a folder
+  it knows exists.
 
 `core/env.d.ts` is included only by `tsconfig.core.json`. Configurations that
 include Node or DOM types must not include it, because its declarations would

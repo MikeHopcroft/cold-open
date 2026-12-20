@@ -9,8 +9,7 @@ import { fileURLToPath } from 'node:url';
 import git from 'isomorphic-git';
 import { memfs } from 'memfs';
 import { cleanupWorkspace, createFixtureRepository } from './workspace.ts';
-import type { WorkspaceFilesystem } from '../../core/fs.ts';
-import type { WorkspaceOptions } from './workspace.ts';
+import type { WorkspaceFilesystem, WorkspaceOptions } from './workspace.ts';
 
 const fixture = fileURLToPath(new URL('../../fixtures/earnest', import.meta.url));
 const markerName = '.cold-open-workspace-owner';

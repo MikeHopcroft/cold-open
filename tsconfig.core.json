@@ -4,11 +4,6 @@
     "lib": ["ES2023"],
     "types": []
   },
-  // Temporary: core files that still use node: modules are left out until they
-  // are made browser-safe; then this goes back to "core/**/*.ts".
-  "include": [
-    "core/env.d.ts", "core/fs.ts", "core/schema.ts", "core/serialize.ts", "core/textmatch.ts", "core/annotations.ts",
-    "agent/**/*.ts"
-  ],
+  "include": ["core/**/*.ts", "agent/**/*.ts"],
   "exclude": ["**/*.test.ts", "agent/node/**"]
 }

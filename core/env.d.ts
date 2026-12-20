@@ -5,7 +5,7 @@
 
 declare function structuredClone<T>(value: T): T;
 
-declare function setTimeout(callback: () => void, milliseconds?: number): unknown;
+declare function setTimeout(callback: (...args: never[]) => void, milliseconds?: number): unknown;
 
 declare const crypto: {
   randomUUID(): `${string}-${string}-${string}-${string}-${string}`;

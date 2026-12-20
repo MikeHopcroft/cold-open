@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { mapAnchor } from './annotations.ts';
 import type { TextChange } from './annotations.ts';
 import {
@@ -379,7 +378,7 @@ function annotate(base: ProjectModel, schema: Schema, draft: Draft, op: Args, no
     }
   }
   if (range.from >= range.to) throw invalid('The annotated range is empty.', { address: target.address });
-  const id = randomUUID();
+  const id = crypto.randomUUID();
   annotations.push({
     $id: id, $slug: slug,
     target: { $ref: { nodeId: target.owner.id, field: target.fieldPath.join('/'), path: target.address } },
@@ -621,7 +620,7 @@ function insertionIndex(context: Context, op: Args, array: readonly Record<strin
 /** Gives a new node and every node inside it a fresh identity, and stores its text inline or by identity. */
 function materialize(context: Context, value: Record<string, unknown>, type: string): Record<string, unknown> {
   if ('$id' in value) throw invalid('New nodes get their $id from the API; leave it out of value.');
-  const node: Record<string, unknown> = { $id: randomUUID(), ...structuredClone(value) };
+  const node: Record<string, unknown> = { $id: crypto.randomUUID(), ...structuredClone(value) };
   const fill = (container: Record<string, unknown>, fields: TypeFields, path: string[]) => {
     for (const [name, spec] of Object.entries(fields)) {
       const item = container[name];

@@ -1,7 +1,7 @@
-import { dirname, isAbsolute, join } from 'node:path';
 import git from 'isomorphic-git';
+import type { ProjectFilesystem } from './fs.ts';
+import { isAbsolute, join } from './paths.ts';
 import { isTextFilePath } from './project.ts';
-import type { WorkspaceFilesystem } from './fs.ts';
 
 /**
  * Write-ahead journal for batches that change project.json and text files.
@@ -11,8 +11,8 @@ import type { WorkspaceFilesystem } from './fs.ts';
 
 export const journalFormat = 'cold-open-journal/1';
 
-export interface JournalFilesystem extends WorkspaceFilesystem {
-  readonly promises: WorkspaceFilesystem['promises'] & {
+export interface JournalFilesystem extends ProjectFilesystem {
+  readonly promises: ProjectFilesystem['promises'] & {
     rename(from: string, to: string): Promise<void>;
   };
 }
@@ -90,6 +90,23 @@ function journalDir(dir: string): string {
 
 function local(dir: string, path: string): string {
   return join(dir, ...path.split('/'));
+}
+
+/**
+ * Creates each folder of `path` below `dir` that does not exist yet. `dir` is
+ * known to exist, so nothing is created outside it; and mkdir takes no
+ * recursive option, which LightningFS does not support.
+ */
+async function makeFolders(fs: JournalFilesystem, dir: string, path: string): Promise<void> {
+  if (!path) return;
+  const steps = path.split('/');
+  for (let depth = 1; depth <= steps.length; depth++) {
+    try {
+      await fs.promises.mkdir(local(dir, steps.slice(0, depth).join('/')));
+    } catch (error) {
+      if (code(error) !== 'EEXIST') throw error;
+    }
+  }
 }
 
 function code(error: unknown): string | undefined {
@@ -171,7 +188,7 @@ async function apply(
   fs: JournalFilesystem, dir: string, journal: Journal, options: JournalOptions,
 ): Promise<void> {
   const staging = join(journalDir(dir), 'staging');
-  await fs.promises.mkdir(staging, { recursive: true });
+  await makeFolders(fs, dir, '.git/cold-open/staging');
   const ordered = [
     ...journal.changes.filter((entry) => entry.path !== 'project.json'),
     ...journal.changes.filter((entry) => entry.path === 'project.json'),
@@ -182,7 +199,7 @@ async function apply(
       const { blob } = await git.readBlob({ fs, dir, oid: entry.oid });
       const temporary = join(staging, String(index));
       await fs.promises.writeFile(temporary, blob);
-      await fs.promises.mkdir(dirname(target), { recursive: true });
+      await makeFolders(fs, dir, entry.path.split('/').slice(0, -1).join('/'));
       if (options.unlinkBeforeReplace && await exists(fs, target)) await fs.promises.unlink(target);
       await renameWithRetry(fs, temporary, target, options.retryDelays);
     } else {
@@ -232,7 +249,7 @@ export async function writeBatch(
   }
   await options.afterStep?.('blobs');
   const folder = journalDir(dir);
-  await fs.promises.mkdir(folder, { recursive: true });
+  await makeFolders(fs, dir, '.git/cold-open');
   const journal: Journal = { format: journalFormat, changes: entries };
   const temporary = join(folder, 'journal.json.tmp');
   await fs.promises.writeFile(temporary, JSON.stringify(journal, null, 2));

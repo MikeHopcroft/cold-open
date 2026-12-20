@@ -10,13 +10,14 @@ import { memfs } from 'memfs';
 import { ProjectSession, spikeAuthor } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
+import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
 
 const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
 const other = 'script/acts/act-i/scenes/i-5-an-engagement-overruled';
 const polite = 'I didn’t think it polite to listen, sir.';
 
 async function workspace(t: TestContext, backend: 'disk' | 'memory' = 'memory') {
-  const filesystem = (backend === 'disk' ? fs : memfs().fs) as unknown as JournalFilesystem;
+  const filesystem = (backend === 'disk' ? fs : memfs().fs) as unknown as WorkspaceFilesystem;
   const temporaryRoot = backend === 'disk' ? tmpdir() : join(tmpdir(), `cold-open-history-${randomUUID()}`);
   if (backend === 'memory') await filesystem.promises.mkdir(temporaryRoot, { recursive: true });
   const { workspace } = await createFixtureRepository({ fs: filesystem, temporaryRoot });
