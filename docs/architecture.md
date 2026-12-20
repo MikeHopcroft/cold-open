@@ -21,10 +21,13 @@ cold-open/
 │  │                needs from its host (native fs, memfs, LightningFS).
 │  ├─ paths.ts      Path joining and absolute-path checks for every platform.
 │  └─ hash.ts       SHA-256 (@noble/hashes), identical in browsers and Node.
-├─ agent/           planned. Browser and Node: the agent loop, the tool adapter,
-│  │                tool definitions, rate limiter, instructions, and the brief.
-│  └─ node/         planned. Node only: the Foundry client (signed in with
-│                   az login), quota lookup, transcripts, command-line runner.
+├─ agent/           Browser and Node: the agent loop (loop.ts), the tool adapter
+│  │                that hides revisions (adapter.ts), tool definitions
+│  │                (tools.ts), rate limiter, and instructions.ts, which takes
+│  │                the instructions from brief.md, the agent brief.
+│  └─ node/         Node only: the Foundry client signed in with az login
+│                   (foundry.ts), quota lookup, transcripts, loading the brief
+│                   from disk, and run.ts, which runs one request.
 ├─ eval/            planned. Node only: the regression set, runners, checks,
 │                   the stage 4 scenario, and new run results.
 ├─ fixtures/        Projects for tests, evaluation, and client development.
@@ -71,6 +74,8 @@ Rules for code checked by `tsconfig.core.json`:
 - Hosts supply what differs between environments: the filesystem, the
   instructions text, the model client. The core and agent code take these as
   parameters.
+- Shared agent code never imports from `agent/node/`. The check enforces
+  this too: it follows imports, so a Node-only file reached that way fails it.
 - Paths inside the core use forward slashes, joined with
   [core/paths.ts](../core/paths.ts), which refuses empty, `.`, `..`, and
   multi-level segments. Absolute paths may be POSIX (`/…`), Windows drive
