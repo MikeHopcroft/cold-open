@@ -13,6 +13,7 @@ This document explores some options for service architecture and storage and is 
 - Would like to be serverless on the cloud side as much as possible. Don't want to manage per-session storage (attached disks) and lifetimes if at all possible. Don't want to deploy VMs. Would prefer to leverage hosted services like Postgres, blob storage, GitHub, etc.
 - Dev inner loop should not be delayed by things like container build and deploy.
 - Would rather not shell exec to git cli as this increases the security risk surface area (e.g. path injection). Prefer git libraries over CLI. 
+- Would rather not own the agentic loop if at all possible as this prevents me from benefitting from Frontier Lab investments and innovation in agentic loops.
 
 ## Conversation History
 
@@ -82,3 +83,165 @@ This document explores some options for service architecture and storage and is 
 - in this design, the client-side data structures exist only to support the editing UI internals and are not a source of truth.
 - the client sends API calls to the service, which sends ground truth updates back to the client. These ground truth updates could include changes from other clients, if we allow multiple clients to edit one branch.
 - how does client handle large structural updates from service (where, say, scroll position and selection no longer exist or are in drastically different locations)?
+
+## Proposed Direction
+
+**Status: proposed, not yet built or tested.** This section describes one design that fits the characteristics above. [Open questions](#open-questions) lists what is still undecided.
+
+In short:
+
+- The service holds the live project in Postgres. Every edit is saved there within seconds.
+- Authors edit a shared live draft together.
+- Each agent task runs in a private draft. When it finishes, its changes are merged into the shared draft automatically, as one unit that can be undone.
+- Git holds versions of the project and is not the live store.
+
+### What we are protecting
+
+In priority order:
+
+1. **The biggest and newest text.** Authors write alone for long stretches, sometimes over days, and may feel they could never write the same thing again. These sessions have no turns, so a design that saves only at the end of a turn protects them least.
+2. **History.** Authors want to look back at what was said and what each turn changed.
+
+The measure to minimize is how much writing exists only in one browser. The newest version is not always the best one, for example after an accidental select-all and delete, so nothing is overwritten without keeping the old text.
+
+### Four separate concepts
+
+The notes above use "commit" for several things. This design separates them:
+
+| Concept | Purpose | When it happens |
+| --- | --- | --- |
+| Autosave | Never lose writing | Every second or two while someone is editing |
+| Version | Go back in time, see what a turn changed | At turns, at pauses, and before risky changes |
+| Draft | Work together, or try something separately | A person creates one deliberately |
+| Merge | Combine work from two drafts | When an agent finishes, or when a person asks |
+
+### Data model
+
+- **Text** has a permanent logical ID: its node's `$id` plus the field name. Moving or renaming a node does not change it.
+- **A draft** has a name, a link, and a numbered sequence of edits. Each edit records who made it, when, and in which turn.
+- **A version** is a point in a draft's sequence. It records the project tree and the exact content of every text, and has one or more parent versions. Versions form the DAG; individual texts do not, because we would then have to work out which text revisions belong together.
+- **A turn** records its message and the versions before and after it, so we can always show what that turn changed.
+
+### Saving and versions
+
+- The browser sends edits, not commits. It keeps unsent edits in a small local queue and shows "Saved" only after Postgres has stored them.
+- The service creates a version when an author sends a message to the agent, when an agent's changes land, and when editing pauses. An author's last edits therefore never depend on anyone ending a turn.
+- The service also creates a version before a risky change: deleting a node, restoring an old version, or shrinking a passage well below its recent peak size (for example, by 30%). Comparing with the peak also catches slow deletion. The edit log keeps everything, so a missed case is harder to find but not lost.
+- Fine-grained edits can be thinned out over time, but only once a version pushed to GitHub covers them. Text is small, so at first we keep everything.
+
+### Git
+
+- One worker writes a version from the database, commits it with a Git library, pushes it, and records the commit ID. With only one worker pushing, pushes do not race.
+- The export is one-way. The app does not read live state from Git.
+- Commits can be built in memory or through GitHub's API, so no mounted disk is needed.
+- Edits since the last push exist only in Postgres, so production Postgres needs its own backups.
+
+Git is not used for autosave because:
+
+- GitHub recommends at most [6 pushes per minute per repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits).
+- Saving every 3 seconds would make 1,200 commits an hour, too many to browse.
+- A live Git folder needs a disk.
+
+Commit speed is not the obstacle. Median times for 500 commits in Node on a local disk, each changing one file:
+
+| Method | 31 text files | 1,031 text files |
+| --- | --- | --- |
+| `commitWorkingCopy` in [history.ts](../core/history.ts), which checks every file | 9 ms | 146 ms |
+| Prototype that writes only the changed Git objects | 3 ms | 5 ms |
+
+Each commit added about 32 KB before Git compacted the repository.
+
+### Shared drafts
+
+- A project has a small number of named, shared, live drafts. Opening the project opens its main draft, along with anyone else who is there.
+- Authors never look for a "session". A session is only a connection, so losing a tab loses nothing except edits not yet sent, which stay in the local queue.
+- Prose uses a CRDT, so several people can type in the same passage. A CRDT guarantees that everyone sees the same text, not that the text reads well.
+- Changes to the tree do not use a CRDT. The service applies them one at a time.
+
+Changes to the tree should not disrupt people who are editing. Open tabs track the node's `$id`, not its address:
+
+| Change | Behavior for others |
+| --- | --- |
+| Move or rename | Their tab, cursor, and scroll position stay put |
+| Delete | An open tab stays open and offers to restore the node |
+| Split or join passages | Blocked while someone else is typing there |
+| Large reorganization | Best done in a separate draft, then merged |
+
+### Agent runs
+
+The main scenario is authors on a call making small edits while one agent works on a larger task.
+
+1. An author sends a request. The service saves a version and creates a private draft from it. Private drafts are temporary and do not appear in the list of drafts.
+2. The agent works in its private draft. Authors keep editing, and can see that "Agent is working on Act 2". Nothing is locked.
+3. When the agent finishes, the service merges the authors' changes since step 1 into the **private** draft, so any problems stay out of the shared one.
+4. If needed, a short **reconcile run** resolves what the merge could not.
+5. The result must pass the project's structural checks. It then lands in the shared draft as one unit.
+
+The merge in step 3 compares three texts for each passage: the starting version, the agent's, and the authors':
+
+| Since the agent started, authors changed | Result |
+| --- | --- |
+| Nothing in this passage | Use the agent's text |
+| A different part of the passage | Combine both |
+| The same words | Keep the authors' text and start a reconcile run |
+
+A CRDT should not make this decision. It always produces a result, even if that result is two rewrites of one sentence mixed together.
+
+**Reconcile run.** This is a new, small agent task, not a continuation of the first. It receives the original request, the agent's changes, and the authors' changes. It runs when text overlaps, or when authors changed something the agent read or edited. It resolves overlaps and looks for problems of meaning, such as a character who has been renamed. It treats the authors' edits as deliberate and does not undo them.
+
+**Edits during reconciling.** The service merges just the newer edits. After one or two attempts it lands everything that is clean and shows the rest as suggestions. A passage where someone is typing at that moment is also shown as a suggestion.
+
+**Several agents.** They land one at a time, each merged with the result of the one before.
+
+**Stop.** Each run has a status in Postgres. After an author presses Stop, the service refuses further tool calls from that run and never lands its draft, even if the agent itself cannot be cancelled.
+
+**Any agent loop.** The agent only needs tools that read and edit its private draft. Nothing is injected into its conversation while it works, so we do not need to own the loop. [loop.ts](../agent/loop.ts) and [adapter.ts](../agent/adapter.ts) are examples, not requirements.
+
+### Seeing and undoing agent changes
+
+Agent changes are accepted by default. Authors can spot-check them and undo what they do not like.
+
+- After landing, authors see a short summary, such as "Agent updated 14 passages. 1 needs a look. View · Undo".
+- The inline diff shows one turn at a time. It compares the agent's result with its own starting point, so other people's edits do not appear in it.
+- Undo works on one passage or a whole turn. It reverses only that turn's changes. Restoring the earlier version would also remove everyone else's later work.
+- If a passage has been edited since the turn landed, undo shows both texts and lets the author choose.
+
+Landing, undo, and merging named drafts can share the same three-way merge code.
+
+We cannot hide merging completely, but we can present it as something authors already know: going through marked-up copies and deciding what to keep. Where two versions overlap, the author can keep one, use the other, or ask the agent to blend them. The merge is itself a draft, so it can take as many turns as it needs.
+
+### Deployment
+
+- One Node server provides the web app, the API, and WebSockets. State is in Postgres.
+- Development runs on the local machine without building containers. PGlite, an embedded Postgres, may remove the need to install a database.
+- In production the server can run in a container without a mounted disk. The disk is the expensive part, because it brings backups, failover, and tying each project to one machine.
+- One server instance is enough at first. Running several means passing live edits between them.
+
+### Alternatives considered
+
+| Alternative | Why not |
+| --- | --- |
+| Git repository in the browser | Unsynced work exists in only one browser, which can delete it. LightningFS can also lose or tear recent changes; see [browser-storage.md](browser-storage.md). This is a limit of LightningFS rather than IndexedDB, whose transactions are atomic. |
+| A separate draft for each author | Authors would have to merge often. |
+| Review agent changes before accepting them | Too slow for small requests, which authors will often trust or spot-check. |
+| Tell the agent about author edits while it works | Needs change notices, rules for re-reading, and a way to restart the agent when too much changes. The agent must also reason about text that changes under it. Merging at the end avoids all of this. |
+
+The last alternative is deferred, not ruled out. Merging at the end costs more as runs get longer and overlap more with authors' edits. If conflicts become common, the first remedy is to split large tasks into smaller ones that land separately.
+
+### Open questions
+
+- **Offline work.** This design assumes authors are usually connected. Working for days without a connection would need much more in the browser.
+- **Large tasks land all at once.** This avoids a half-finished Act 2, but authors wait longer to see results. Would a view of the agent's private draft help?
+- **One conflict does not block the rest.** The draft may be briefly inconsistent, for example with a character renamed everywhere but one line. Is that acceptable?
+- **Conversations and drafts.** Does each named draft have its own conversation, or does the project have one?
+- **Building commits without a disk.** Is a Git library in memory practical, or is GitHub's API better?
+- **Deleted text.** How long do we keep text an author has deleted, and can they remove it permanently?
+
+### First experiment
+
+Build a small spike in which two browsers edit one scene while an agent works on a larger task that includes it. It should answer:
+
+- Does shared live editing feel right, including when the tree changes?
+- Does work survive closing a tab, losing the connection, and restarting the server?
+- How long do agent runs take, how often do they overlap with authors' edits, and how often does reconciling succeed?
+- Does the reconcile run notice changes in meaning? Test cases should rename a character, change a plot fact, and delete a scene while the agent is working.
