@@ -121,6 +121,8 @@ The notes above use "commit" for several things. This design separates them:
 - **A draft** has a name, a link, and a numbered sequence of edits. Each edit records who made it, when, and in which turn.
 - **A version** is a point in a draft's sequence. It records the project tree and the exact content of every text, and has one or more parent versions. Versions form the DAG; individual texts do not, because we would then have to work out which text revisions belong together.
 - **A turn** records its message and the versions before and after it, so we can always show what that turn changed.
+- **A message** points to the message before it. Drafts that branch from the same place therefore share their earlier conversation without copying it.
+- **IDs are our own.** Git commit IDs are recorded with a version but never used as a permanent reference, because rewriting Git history changes them.
 
 ### Saving and versions
 
@@ -133,14 +135,14 @@ The notes above use "commit" for several things. This design separates them:
 
 - One worker writes a version from the database, commits it with a Git library, pushes it, and records the commit ID. With only one worker pushing, pushes do not race.
 - The export is one-way. The app does not read live state from Git.
-- Commits can be built in memory or through GitHub's API, so no mounted disk is needed.
+- No persistent, mounted disk is needed. The worker's copy of the repository can live in memory or in a temporary folder, because it can always be rebuilt from Postgres.
 - Edits since the last push exist only in Postgres, so production Postgres needs its own backups.
 
 Git is not used for autosave because:
 
 - GitHub recommends at most [6 pushes per minute per repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits).
 - Saving every 3 seconds would make 1,200 commits an hour, too many to browse.
-- A live Git folder needs a disk.
+- A live Git folder needs a persistent disk.
 
 Commit speed is not the obstacle. Median times for 500 commits in Node on a local disk, each changing one file:
 
@@ -150,6 +152,16 @@ Commit speed is not the obstacle. Median times for 500 commits in Node on a loca
 | Prototype that writes only the changed Git objects | 3 ms | 5 ms |
 
 Each commit added about 32 KB before Git compacted the repository.
+
+There are two established ways to build commits without a persistent disk:
+
+| | Git library in memory | GitHub's API |
+| --- | --- | --- |
+| Example | Cloudflare documents [isomorphic-git with an in-memory filesystem](https://developers.cloudflare.com/artifacts/examples/isomorphic-git/) | GitHub documents [creating commits through its REST API](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database) |
+| Strengths | Works with any Git host; one push can carry many commits | No clone; one call can include every changed file |
+| Weaknesses | Memory use grows with the project | GitHub only; about three writes per version, subject to [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
+
+We start with `isomorphic-git`, which the code already uses, behind a small interface so that we can switch to GitHub's API. Neither way suits very large repositories, but projects are mostly text.
 
 ### Shared drafts
 
@@ -166,6 +178,12 @@ Changes to the tree should not disrupt people who are editing. Open tabs track t
 | Delete | An open tab stays open and offers to restore the node |
 | Split or join passages | Blocked while someone else is typing there |
 | Large reorganization | Best done in a separate draft, then merged |
+
+### Conversations
+
+- Each named draft has its own conversation. It shares the history from before the draft branched off.
+- When one draft is merged into another, the destination's conversation continues. The other conversation is squashed into one new message, which summarizes what was decided and why, and links to the full conversation.
+- The squashed conversation is kept and stays readable. The agent sees the summary and can look up the rest.
 
 ### Agent runs
 
@@ -210,6 +228,12 @@ Landing, undo, and merging named drafts can share the same three-way merge code.
 
 We cannot hide merging completely, but we can present it as something authors already know: going through marked-up copies and deciding what to keep. Where two versions overlap, the author can keep one, use the other, or ask the agent to blend them. The merge is itself a draft, so it can take as many turns as it needs.
 
+### Deleting text
+
+- **Ordinary deletes** can be undone, because the text stays in history. Saving space is not a reason to remove it.
+- **Permanent removal** is for cases such as a pasted password, private details about a real person, or a legal request to erase personal data. It is hard because the text is also in the edit log, old versions, database backups, and GitHub.
+- At first, authors can permanently delete only a whole project. Anything narrower is done by hand: blank the text in Postgres, then export the Git history again. This changes Git commit IDs, which is why we do not depend on them. Database backups keep the text until they expire.
+
 ### Deployment
 
 - One Node server provides the web app, the API, and WebSockets. State is in Postgres.
@@ -233,9 +257,8 @@ The last alternative is deferred, not ruled out. Merging at the end costs more a
 - **Offline work.** This design assumes authors are usually connected. Working for days without a connection would need much more in the browser.
 - **Large tasks land all at once.** This avoids a half-finished Act 2, but authors wait longer to see results. Would a view of the agent's private draft help?
 - **One conflict does not block the rest.** The draft may be briefly inconsistent, for example with a character renamed everywhere but one line. Is that acceptable?
-- **Conversations and drafts.** Does each named draft have its own conversation, or does the project have one?
-- **Building commits without a disk.** Is a Git library in memory practical, or is GitHub's API better?
-- **Deleted text.** How long do we keep text an author has deleted, and can they remove it permanently?
+- **Pushing from a shallow clone.** Can `isomorphic-git` commit and push reliably without downloading the full history? If not, GitHub's API is the fallback.
+- **Permanent removal.** What do the law and our authors require before we open this to the public?
 
 ### First experiment
 
