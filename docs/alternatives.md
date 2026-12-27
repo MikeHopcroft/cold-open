@@ -124,6 +124,14 @@ The notes above use "commit" for several things. This design separates them:
 - **A message** points to the message before it. Drafts that branch from the same place therefore share their earlier conversation without copying it.
 - **Version IDs are our own.** Turns, links, and conversations refer to these. A separate table maps each version to its Git commit ID, and each commit message includes the version ID, so we can look up either from the other. If Git history is rewritten, only the table changes.
 
+Postgres stores each draft as:
+
+- **One tree document.** This is the JSON that `project.json` holds today, without its text: every interior node, with its order, its slug, and values such as whether an annotation is resolved.
+- **One record for each text field,** however short the text is, including titles. Today `project.json` also holds single-line text of up to 200 characters. If the database did the same, typing in a short beat would rewrite and lock the whole tree, and text would change location as it grew. The Git export can still put short text in `project.json`, so the exported files look the same as now.
+- **The edit log.**
+
+Rewriting the whole tree document for each structural edit is cheap. Parsing and serializing the *Earnest* fixture's `project.json` (182 nodes, 52 KB) took 0.1 ms, and one 20 times larger took 2 ms, not counting validation or the database write.
+
 ### Saving and versions
 
 - The browser sends edits, not commits. It keeps unsent edits in a small local queue and shows "Saved" only after Postgres has stored them.
@@ -168,7 +176,7 @@ We start with `isomorphic-git`, which the code already uses, behind a small inte
 - A project has a small number of named, shared, live drafts. Opening the project opens its main draft, along with anyone else who is there.
 - Authors never look for a "session". A session is only a connection, so losing a tab loses nothing except edits not yet sent, which stay in the local queue.
 - Prose uses a CRDT, so several people can type in the same passage. A CRDT guarantees that everyone sees the same text, not that the text reads well.
-- Changes to the tree do not use a CRDT. The service applies them one at a time.
+- Changes to the tree do not use a CRDT. The service applies them one at a time; see [Structural edits](#structural-edits).
 
 Changes to the tree should not disrupt people who are editing. Open tabs track the node's `$id`, not its address:
 
@@ -178,6 +186,28 @@ Changes to the tree should not disrupt people who are editing. Open tabs track t
 | Delete | An open tab stays open and offers to restore the node |
 | Split or join passages | Blocked while someone else is typing there |
 | Large reorganization | Best done in a separate draft, then merged |
+
+### Structural edits
+
+Structural edits are changes to the tree, such as adding, moving, renaming, or deleting a node. The service applies them one at a time, but rejects one only when it conflicts with a change to the same part of the tree. Rejecting every edit that arrives after another structural change, as the core does now, would let one author's rename block another author's unrelated move.
+
+Each request says what the author wants and what they saw, using node `$id`s rather than addresses, which a rename can change. For example: move this scene after that scene; it was in Act 1. In one transaction, the service locks the draft, checks what the author saw, applies the change, validates the tree, and saves the tree document and the log entry.
+
+| Meanwhile, someone else | Result |
+| --- | --- |
+| Changed something unrelated | Apply both |
+| Edited text inside a node being moved or renamed | Apply both |
+| Renamed or moved the same node | Reject, and show the current name or place |
+| Moved or deleted the neighbor it was to be placed after | Reject, and show the current order |
+| Deleted the destination | Reject, and offer to restore it |
+| Edited text inside a node being deleted | Ask before deleting |
+
+- The client waits for the service to confirm a structural edit before showing it, so the tree never changes and then changes back.
+- Structural edits are disabled while disconnected. Text edits can wait in the local queue, but a move planned against an old tree may no longer make sense.
+- Each request has an ID, so a retry after a dropped connection is not applied twice.
+- Agents work in private drafts, so their structural changes are checked once, when they land.
+
+**Type guides** are advisory: content that does not match its guide is still valid. A change to a guide therefore cannot invalidate content, and guides can be edited like other nodes. If we enforced guides, one change could affect the whole project and would need a project-wide check.
 
 ### Conversations
 
@@ -224,7 +254,7 @@ Agent changes are accepted by default. Authors can spot-check them and undo what
 - Undo works on one passage or a whole turn. It reverses only that turn's changes. Restoring the earlier version would also remove everyone else's later work.
 - If a passage has been edited since the turn landed, undo shows both texts and lets the author choose.
 
-Landing, undo, and merging named drafts can share the same three-way merge code.
+Landing, undo, and merging named drafts can share the same three-way merge code. It merges the tree node by node, matching nodes by `$id`. Merging the JSON as lines of text could produce invalid JSON or false conflicts. [changes.ts](../core/changes.ts) already compares two trees this way, but the three-way merge is not written yet and is probably the largest new piece of core code in this design.
 
 We cannot hide merging completely, but we can present it as something authors already know: going through marked-up copies and deciding what to keep. Where two versions overlap, the author can keep one, use the other, or ask the agent to blend them. The merge is itself a draft, so it can take as many turns as it needs.
 
@@ -246,6 +276,7 @@ We cannot hide merging completely, but we can present it as something authors al
 | Alternative | Why not |
 | --- | --- |
 | Git repository in the browser | Unsynced work exists in only one browser, which can delete it. LightningFS can also lose or tear recent changes; see [browser-storage.md](browser-storage.md). This is a limit of LightningFS rather than IndexedDB, whose transactions are atomic. |
+| Tree nodes as separate database rows | Allows parallel structural edits and SQL queries over nodes, which we do not need yet. The core would need translation in both directions, and versions would span many rows. Worth revisiting if trees reach several megabytes or we need to search across projects. |
 | A separate draft for each author | Authors would have to merge often. |
 | Review agent changes before accepting them | Too slow for small requests, which authors will often trust or spot-check. |
 | Tell the agent about author edits while it works | Needs change notices, rules for re-reading, and a way to restart the agent when too much changes. The agent must also reason about text that changes under it. Merging at the end avoids all of this. |
@@ -257,6 +288,7 @@ The last alternative is deferred, not ruled out. Merging at the end costs more a
 - **Offline work.** This design assumes authors are usually connected. Working for days without a connection would need much more in the browser.
 - **Large tasks land all at once.** This avoids a half-finished Act 2, but authors wait longer to see results. Would a view of the agent's private draft help?
 - **One conflict does not block the rest.** The draft may be briefly inconsistent, for example with a character renamed everywhere but one line. Is that acceptable?
+- **Annotation ranges.** Today the tree document stores where each annotation starts and ends in its text, so typing before an annotation changes the tree. Should these positions be stored with the text instead? CRDTs usually offer positions that move with the text.
 - **Pushing from a shallow clone.** Can `isomorphic-git` commit and push reliably without downloading the full history? If not, GitHub's API is the fallback.
 - **Permanent removal.** What do the law and our authors require before we open this to the public?
 
