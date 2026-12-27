@@ -122,7 +122,7 @@ The notes above use "commit" for several things. This design separates them:
 - **A version** is a point in a draft's sequence. It records the project tree and the exact content of every text, and has one or more parent versions. Versions form the DAG; individual texts do not, because we would then have to work out which text revisions belong together.
 - **A turn** records its message and the versions before and after it, so we can always show what that turn changed.
 - **A message** points to the message before it. Drafts that branch from the same place therefore share their earlier conversation without copying it.
-- **IDs are our own.** Git commit IDs are recorded with a version but never used as a permanent reference, because rewriting Git history changes them.
+- **Version IDs are our own.** Turns, links, and conversations refer to these. A separate table maps each version to its Git commit ID, and each commit message includes the version ID, so we can look up either from the other. If Git history is rewritten, only the table changes.
 
 ### Saving and versions
 
@@ -232,7 +232,7 @@ We cannot hide merging completely, but we can present it as something authors al
 
 - **Ordinary deletes** can be undone, because the text stays in history. Saving space is not a reason to remove it.
 - **Permanent removal** is for cases such as a pasted password, private details about a real person, or a legal request to erase personal data. It is hard because the text is also in the edit log, old versions, database backups, and GitHub.
-- At first, authors can permanently delete only a whole project. Anything narrower is done by hand: blank the text in Postgres, then export the Git history again. This changes Git commit IDs, which is why we do not depend on them. Database backups keep the text until they expire.
+- At first, authors can permanently delete only a whole project. Anything narrower is done by hand: blank the text in Postgres, then export the Git history again. This changes Git commit IDs, so the mapping table must be updated. Database backups keep the text until they expire.
 
 ### Deployment
 
