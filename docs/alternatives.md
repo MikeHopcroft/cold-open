@@ -288,7 +288,11 @@ The last alternative is deferred, not ruled out. Merging at the end costs more a
 - **Offline work.** This design assumes authors are usually connected. Working for days without a connection would need much more in the browser.
 - **Large tasks land all at once.** This avoids a half-finished Act 2, but authors wait longer to see results. Would a view of the agent's private draft help?
 - **One conflict does not block the rest.** The draft may be briefly inconsistent, for example with a character renamed everywhere but one line. Is that acceptable?
-- **Annotation ranges.** Today the tree document stores where each annotation starts and ends in its text, so typing before an annotation changes the tree. Should these positions be stored with the text instead? CRDTs usually offer positions that move with the text.
+- **Where annotations live.** Today they are a flat list in `project.json`, and each stores where it starts and ends as character offsets in its text. Typing before an annotation therefore changes the tree document. There are two separate questions:
+  - *How are positions stored?* Offsets must be updated as people type, wherever they are stored. CRDTs usually offer relative positions, which stay with a particular character. These depend on the CRDT's own history, so they stop working if a text is rebuilt from plain text, for example after a Git import. We could then search for the annotation's source text, which is already stored, and mark the annotation as detached if it is not found.
+  - *Should each annotation be its own record?* It could be a row that names its target (node `$id` and field), its start and end, its source text, and whether it is resolved. Adding or resolving a note would then not lock the tree. The Git export could still put annotations in `project.json`.
+
+  Either way, a version must include its annotations, or going back in time would show old text with today's notes.
 - **Pushing from a shallow clone.** Can `isomorphic-git` commit and push reliably without downloading the full history? If not, GitHub's API is the fallback.
 - **Permanent removal.** What do the law and our authors require before we open this to the public?
 
