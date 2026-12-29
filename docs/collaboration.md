@@ -409,9 +409,9 @@ commits later if that becomes useful.
 | `agent-interface` | Do agents work better with our tools, or with files and Git? | The 40 [regression cards](../eval/regression.md) run both ways, compared on accuracy and cost |
 
 `live-draft` starts with scripted clients and no user interface, then adds a
-small web page. Its first stage decides whether we use
+small web page. Its first stage chose
 [Hocuspocus](https://tiptap.dev/docs/hocuspocus/server/hooks), an open source Yjs
-server, or write a small one ourselves.
+server, with our own message to confirm that edits are stored.
 
 `agent-landing` needs `core/merge.ts`. The merge, import, and export are needed
 whatever the spikes find, so they belong in the core rather than in a spike.

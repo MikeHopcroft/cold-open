@@ -1,6 +1,7 @@
 # Live draft
 
-**Status: planned.** Nothing is implemented yet.
+**Status: in progress.** Stage 1 is done, and stages 2 to 5 have not been started.
+See the [findings](#findings).
 
 ## Question
 
@@ -20,7 +21,7 @@ It succeeds if:
 3. Browsers that stop editing end up with the same text and the same valid tree.
 4. Moving, renaming, or deleting a scene does not disturb someone typing in it.
 
-## What we know already
+## What we knew before starting
 
 A short probe of Hocuspocus 4.11.0, with two scripted clients and a pretend
 store that took 400 ms, found:
@@ -36,6 +37,27 @@ store that took 400 ms, found:
 
 So the normal case looks workable, and recovering from a failed save is the
 first problem to solve.
+
+## Run
+
+Requires Node.js 22.18 or newer. Run `npm install` in the repository root and
+then here, and then:
+
+```sh
+npm test
+```
+
+The tests start PGlite in its own process, with its data in a temporary folder,
+and remove both afterwards.
+
+| File | Purpose |
+| --- | --- |
+| [server.ts](server.ts) | Hocuspocus, storing each edit before applying it |
+| [client.ts](client.ts) | One author's copy of a draft, and its "saved" state |
+| [messages.ts](messages.ts) | The messages that confirm edits |
+| [store.ts](store.ts) | Text edits in Postgres |
+| [database.ts](database.ts) | Starts and kills PGlite |
+| [confirm.test.ts](confirm.test.ts) | Stage 1 |
 
 ## Scope
 
@@ -62,8 +84,7 @@ Postgres: tree, text edits, text snapshot, annotations, content, versions
   core's model from the tree and the Yjs document. The core itself does not
   change in this spike.
 - **Text:** `yjs`, with `y-codemirror.next` in the web page.
-- **Server:** Hocuspocus if it passes stage 1. Otherwise a small WebSocket server
-  using `y-protocols`.
+- **Server:** Hocuspocus, chosen in [stage 1](#stage-1-confirm-only-what-is-stored).
 - **Storage:** our own module, using ordinary SQL.
 - **Database:** PGlite, run as its own process with
   [`pglite-server`](https://pglite.dev/docs/pglite-socket), so that our server
@@ -84,14 +105,14 @@ Each stage can stop the spike. Record what was learned before starting the next.
 
 Two scripted clients type into one text.
 
-- [ ] An edit is confirmed only after its Postgres transaction commits.
-- [ ] If a save fails, the edit stays unconfirmed. When the store recovers, it is
+- [x] An edit is confirmed only after its Postgres transaction commits.
+- [x] If a save fails, the edit stays unconfirmed. When the store recovers, it is
       saved without the client restarting.
-- [ ] If the connection drops after the commit but before the confirmation, the
+- [x] If the connection drops after the commit but before the confirmation, the
       edit is sent again and appears once.
-- [ ] Each stored edit has the right author and time.
+- [x] Each stored edit has the right author and time.
 
-**Decide:** Hocuspocus, or our own server.
+**Decided:** Hocuspocus, with our own confirmation.
 
 ### 2. Survive crashes
 
@@ -170,4 +191,50 @@ database calls to see how the design behaves with a slower one.
 
 ## Findings
 
-None yet.
+### Stage 1: confirm only what is stored
+
+**"Saved" can be trusted in every case we tried, but not with Hocuspocus's own
+signal.** Nine tests pass, and passed on every one of 18 repeated runs. They
+include killing the database process, and three clients making 600 random edits
+through 27 to 42 dropped connections and failed saves. No edit was lost or
+repeated, and no client said "saved" while an edit it could see was not stored.
+We also broke the code in seven ways, and the tests caught each one.
+
+**What Hocuspocus gets wrong for us:**
+
+| Problem | What we do |
+| --- | --- |
+| It confirms edits held only in memory. | Store each edit in `beforeSync`, which runs before the edit is applied or confirmed. |
+| Its count of unsynced changes can reach zero too early. After three edits made offline, it did so when only the first was stored. | Ignore it, and use our own confirmation. |
+| After a failed save, it closes the document's connection but not the socket, and never tries again. | The client calls `authenticate()` again, waiting longer each time. |
+| If a draft cannot be loaded, the client is told that permission was denied, after being told that it was accepted. | Treat this as a failure to try again. A real sign-in will need to tell the two apart. |
+| If `delay` is set below `minDelay` (1 second by default), the client never connects, and reports nothing. | Set both. |
+
+**How our confirmation works.** The client numbers its own edits. After sending
+some, it sends a checkpoint that asks whether everything up to edit N is stored.
+Hocuspocus handles one connection's messages in order, so when the server reaches
+the checkpoint, it has already stored the edits sent before it. After a
+reconnection, earlier edits may have been lost on the way, so the server first
+waits until it has stored the client's reply to its sync message, which holds
+everything the server lacks.
+
+**Decision: keep Hocuspocus.** The workarounds are small, and it gives us
+connections, reconnecting, presence, and several documents on one socket.
+Reconsider if stage 3 needs more workarounds of this kind.
+
+**Worth knowing for later stages:**
+
+- Other authors see an edit only after it is stored, so a slow database delays
+  live editing as well as "Saved". With no batching and a local PGlite, other
+  clients saw an edit after about 1 ms and "Saved" took about 2 ms (medians). A
+  hosted database will be slower.
+- Each batch of edits is one row and one message, so the batching delay sets both
+  the number of rows and how live the editing feels. The tests use 5 to 20 ms. A
+  real value still has to be chosen.
+- An edit can be stored more than once, if its confirmation was lost. This is
+  harmless, because applying a Yjs edit twice changes nothing.
+- A row's author is whoever sent it.
+- An edit that was never confirmed exists only in the browser's memory, so closing
+  the tab loses it. Stage 5 covers the warning.
+- Each text is a named text at the top of the Yjs document for now, not an entry
+  in a map that only the service adds to. Stage 3 changes this.
