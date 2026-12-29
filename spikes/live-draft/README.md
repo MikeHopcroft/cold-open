@@ -65,10 +65,16 @@ Postgres: tree, text edits, text snapshot, annotations, content, versions
 - **Server:** Hocuspocus if it passes stage 1. Otherwise a small WebSocket server
   using `y-protocols`.
 - **Storage:** our own module, using ordinary SQL.
-- **Database:** PGlite for most work. It runs inside the server's process, so it
-  cannot show what happens when only the server dies, and we have not checked
-  whether it survives being killed. The crash tests in stage 2 must also pass
-  on a real Postgres server.
+- **Database:** PGlite, run as its own process with
+  [`pglite-server`](https://pglite.dev/docs/pglite-socket), so that our server
+  can be killed separately. We connect with an ordinary Postgres client, so
+  changing to real Postgres is only a change of address.
+  - In a short test, killing the PGlite process itself 12 times during continuous
+    inserts lost no confirmed rows.
+  - It shares one connection among its clients. A second client waited while the
+    first had a transaction open, so it cannot test locking between transactions.
+  - It runs with `fsync` off, so it cannot show that data survives a power
+    failure.
 
 ## Stages
 
@@ -100,6 +106,7 @@ were confirmed.
 - [ ] A version holds the text, tree, and annotations from one moment, even while
       people type.
 - [ ] Restoring a version works while clients are connected.
+- [ ] Once these pass on PGlite, run them again on real Postgres.
 
 **Decide:** whether the storage design holds, and how often to fold edits.
 
