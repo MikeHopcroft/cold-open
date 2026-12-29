@@ -404,14 +404,14 @@ commits later if that becomes useful.
 
 | Spike | Question | Succeeds if |
 | --- | --- | --- |
-| `live-draft` | Can we trust "Saved", and do the tree and text work well together while several people edit? | No confirmed edit is lost when a crash is injected at each step, and two browsers stay in step |
+| [`live-draft`](../spikes/live-draft/README.md) | Can we trust "Saved", and do the tree and text work well together while several people edit? | No confirmed edit is lost when a crash is injected at each step, and two browsers stay in step |
 | `agent-landing` | Can agent work be merged into a draft, and undone, while people type? | Changes land without losing text, and undo removes only the agent's changes |
 | `agent-interface` | Do agents work better with our tools, or with files and Git? | The 40 [regression cards](../eval/regression.md) run both ways, compared on accuracy and cost |
 
 `live-draft` starts with scripted clients and no user interface, then adds a
-small web page. It should first check whether
+small web page. Its first stage decides whether we use
 [Hocuspocus](https://tiptap.dev/docs/hocuspocus/server/hooks), an open source Yjs
-server, can confirm an edit only after Postgres has stored it.
+server, or write a small one ourselves.
 
 `agent-landing` needs `core/merge.ts`. The merge, import, and export are needed
 whatever the spikes find, so they belong in the core rather than in a spike.
