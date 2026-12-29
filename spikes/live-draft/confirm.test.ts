@@ -7,7 +7,8 @@ import * as Y from 'yjs';
 import { DraftClient } from './client.ts';
 import { Database } from './database.ts';
 import { startServer } from './server.ts';
-import { EditStore } from './store.ts';
+import { DraftStore } from './store.ts';
+import { pause, read, scene, sceneTree, storedText, type, until } from './test-support.ts';
 
 /** Stage 1: an edit is shown as saved only once it is stored, whatever goes wrong. */
 
@@ -18,18 +19,8 @@ after(async () => { await database.remove(); });
 // Hocuspocus logs each failed save; these tests cause many on purpose.
 console.error = () => undefined;
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function until(condition: () => boolean | Promise<boolean>, what: string, timeout = 15_000): Promise<void> {
-  const deadline = Date.now() + timeout;
-  while (!(await condition())) {
-    if (Date.now() > deadline) assert.fail(`Timed out waiting until ${what}.`);
-    await pause(10);
-  }
-}
-
 /** The real store, with faults on request and a record of what has been committed. */
-class TestStore extends EditStore {
+class TestStore extends DraftStore {
   readonly committed = new Y.Doc();
   commits = 0;
   delay = 0;
@@ -52,6 +43,7 @@ async function setUp(t: TestContext) {
   const draft = `draft-${++drafts}`;
   const store = new TestStore(database.url);
   await store.createTables();
+  await store.createDraft(draft, sceneTree);
   const server = await startServer(store);
   const clients: DraftClient[] = [];
   const falselySaved: string[] = [];
@@ -65,28 +57,17 @@ async function setUp(t: TestContext) {
       url: server.url, draft, author, saveDelay,
       // Every word this client can see must be stored at the moment it says "saved".
       onSaved: () => {
-        const stored = new Set(store.committed.getText('scene').toString().split(' '));
-        const missing = client.text('scene').toString().split(' ').filter((word) => !stored.has(word));
+        const stored = new Set(store.committed.getText(scene).toString().split(' '));
+        const missing = client.text(scene).toString().split(' ').filter((word) => !stored.has(word));
         if (missing.length) falselySaved.push(`${author}: ${missing.join(' ')}`);
       },
     });
     clients.push(client);
     return client;
   };
-  /** What a server would load after a restart, read separately from the store under test. */
-  const reload = async (): Promise<string> => {
-    const document = new Y.Doc();
-    for (const edit of await store.load(draft)) Y.applyUpdate(document, edit.data);
-    return document.getText('scene').toString();
-  };
+  const reload = () => storedText(store, draft);
   return { draft, store, server, open, reload, falselySaved };
 }
-
-const type = (client: DraftClient, words: string) => {
-  const text = client.text('scene');
-  text.insert(text.length, words);
-};
-const read = (client: DraftClient) => client.text('scene').toString();
 
 test('an edit is confirmed, and shown to others, only after it is committed', async (t) => {
   const { store, open, reload, falselySaved } = await setUp(t);
@@ -118,7 +99,7 @@ test('each stored edit has its author and time', async (t) => {
   await until(() => read(ben) === 'Fog ', 'Ben sees it');
   type(ben, 'rolls ');
   await until(() => ben.saved, 'Ben is saved');
-  const edits = await store.load(draft);
+  const edits = await store.edits(draft);
   assert.deepEqual(edits.map((edit) => edit.author), ['Ana', 'Ben']);
   for (const { savedAt } of edits) assert.ok(Math.abs(savedAt.getTime() - start) < 10_000);
 });
@@ -179,7 +160,7 @@ test('deletions are confirmed and stored too', async (t) => {
   const ana = open('Ana');
   type(ana, 'Fog rolls in');
   await until(() => ana.saved, 'the text is saved');
-  ana.text('scene').delete(3, 6);
+  ana.text(scene).delete(3, 6);
   assert.equal(ana.saved, false);
   await until(() => ana.saved, 'the deletion is saved');
   assert.equal(await reload(), 'Fog in');
@@ -217,7 +198,7 @@ test('random typing, dropped connections, and failed saves lose and repeat nothi
     const client = clients[step % clients.length]!;
     const word = `w${step}`;
     expected.push(word);
-    client.text('scene').insert(0, `${word} `);
+    client.text(scene).insert(0, `${word} `);
     if (Math.random() < 0.02) { faults++; client.dropConnection(); }
     await pause(Math.random() * 8);
   }
@@ -238,7 +219,7 @@ test("Hocuspocus's own signal says synced too early, which is why we have our ow
   const provider = new HocuspocusProvider({
     websocketProvider: socket, name: draft, document, token: 'Ana',
     onUnsyncedChanges: ({ number }) => {
-      if (number === 0 && store.committed.getText('scene').length < document.getText('scene').length) early = true;
+      if (number === 0 && store.committed.getText(scene).length < document.getText(scene).length) early = true;
     },
   });
   t.after(() => { provider.destroy(); socket.destroy(); });
@@ -247,8 +228,8 @@ test("Hocuspocus's own signal says synced too early, which is why we have our ow
   store.delay = 50;
   socket.disconnect();
   await pause(50);
-  for (const word of ['one ', 'two ', 'three ']) document.getText('scene').insert(0, word);
+  for (const word of ['one ', 'two ', 'three ']) document.getText(scene).insert(0, word);
   void socket.connect();
-  await until(() => store.committed.getText('scene').length === document.getText('scene').length, 'all is stored');
+  await until(() => store.committed.getText(scene).length === document.getText(scene).length, 'all is stored');
   assert.equal(early, true);
 });

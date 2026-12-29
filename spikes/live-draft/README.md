@@ -1,7 +1,7 @@
 # Live draft
 
-**Status: in progress.** Stage 1 is done, and stages 2 to 5 have not been started.
-See the [findings](#findings).
+**Status: in progress.** Stage 1 is done. Stage 2 is written but not finished; see
+[where stage 2 stands](#stage-2-in-progress). Stages 3 to 5 have not been started.
 
 ## Question
 
@@ -238,3 +238,30 @@ Reconsider if stage 3 needs more workarounds of this kind.
   the tab loses it. Stage 5 covers the warning.
 - Each text is a named text at the top of the Yjs document for now, not an entry
   in a map that only the service adds to. Stage 3 changes this.
+
+### Stage 2: in progress
+
+The code and tests exist ([versions.test.ts](versions.test.ts),
+[crash.test.ts](crash.test.ts), [main.ts](main.ts), [measure.ts](measure.ts)), and
+all 39 tests pass. A longer run of 200 random kills also passed: 12,318 words
+typed, 883 versions made, and nothing lost or repeated.
+
+**Left to do:**
+
+- Update the rest of this README, which still describes PGlite, and tick the
+  stage 2 checks.
+- Decide how often to fold.
+
+**Learned so far:**
+
+- **PGlite is out.** With a transaction open on one connection, `pglite-server`
+  gave other connections the wrong answers about half the time. The spike now runs
+  real Postgres from the npm package `embedded-postgres`, or from `POSTGRES_BIN`.
+- After a crash, an edit can be stored before one it depends on. Folding must
+  carry it along, not refuse it.
+- Folding must delete exactly the rows it read, because rows can commit out of
+  order.
+- Restoring must save the current state in the same transaction.
+- Making a version blocks the server's one thread, for about 16 ms at 1,800 edits
+  and 73 ms at 10,000. With versions and folding running constantly, saving fell
+  behind about 750 edits a second.
