@@ -3,6 +3,16 @@
 *Design document, v1. "ColdOpen" is a working name.*
 *This is an evolving discussion of design alternatives and does not represent any formal design decisions, consensus, or booked plan. Concepts in this document should not be used as constraints or requirements or precedent for other design decisions.*
 
+> **Partly out of date.** This document assumes a Dolt database and partners who take turns. [collaboration.md](collaboration.md) has the current design for storage, live editing, versions, and agent work, and takes precedence where the two differ. [alternatives.md](alternatives.md) gives the reasons.
+>
+> | Sections | Status |
+> | --- | --- |
+> | 1, 2, 6, 7, 10.2-10.4, 12.2-12.3, 12.5-12.9 | Still useful for goals, the scenario, type guides, agent conduct, and the author's experience. Ignore the rules about whose turn it is. |
+> | 4, 5.2-5.3, 8, 10.1, 11, 12.1, 12.4, 13, and the Dolt parts of 15 | Superseded |
+> | 3, 5.1, 5.4-5.5, 9, 14 | Superseded in part. In particular, several people can now edit a draft at the same time, which section 14 rules out. |
+>
+> The word "timeline" has been replaced by "draft" throughout. This document will be revised after the `live-draft` spike.
+
 ---
 
 ## 1. Motivation
@@ -15,15 +25,15 @@ Workshop gives authors that loop in a form that targets creative work:
 
 - **Everything about a project lives in one structured graph**: the manuscript, research, ideas, reader notes, annotations, the type guides that describe the project's structure, and the conversation between author and agent. <mark>We use 'typeguides' before defining the the term.</mark>
 - **Author and agent take turns.** Whoever's turn it is reads the whole project, edits it, and commits their changes. Then the other partner continues.
-- **Every turn is permanently recorded.** The author can carry on and ask the agent to fix something, or go back to any earlier turn and branch off a new timeline. Nothing is ever lost.
+- **Every turn is permanently recorded.** The author can carry on and ask the agent to fix something, or go back to any earlier turn and branch off a new draft. Nothing is ever lost.
 - **There is no review gate.** Commits land immediately when a turn completes. Safety comes from history and branching, not from approving each change.
 - **The structure belongs to the author** and is free-form. It is shaped in conversation ("organize these beats into scenes") and recorded in type guides that the agent follows.
-- **The author never sees git concepts.** They see turns, timelines, notes and "bring in from…".
+- **The author never sees git concepts.** They see turns, drafts, notes and "bring in from…".
 
 ### 1.1 Design principles
 
 1. **Commit, don't review.** Turns land immediately. History and branching provide the undo.
-2. **The project is the context.** The conversation lives in the graph alongside the work, so a timeline's state includes what was said.
+2. **The project is the context.** The conversation lives in the graph alongside the work, so a draft's state includes what was said.
 3. **Structure is data.** Authors never cause database schema changes. Author-defined structure is rows.
 4. **Code for mechanics, the model for judgment.** Diffing, scoping, clean merges and validation are deterministic code. Prose conflicts, continuity and organization are the agent's work.
 5. **Agents explore; they aren't handed everything.** The agent works like a coding agent, using outline, search and read tools on demand.
@@ -36,12 +46,12 @@ Workshop gives authors that loop in a form that targets creative work:
 
 Maya is writing a literary mystery, *The Salt House*. Rick is her editor. ColdOpen's agent is her writing partner.
 
-1. **Setup.** Maya creates a project and pastes in a mess of material: 40 pages of research on 1920s coastal Maine, a list of 60 story beats, character sketches, and three chapters of draft. She ends her turn with the instruction: *"Organize this. Group the beats into scenes, and label each scene with a two-sentence logline."*
+1. **Setup.** Maya creates a project and pastes in a mess of material: 40 pages of research on 1920s coastal Maine, a list of 60 story beats, character sketches, and three chapters of manuscript. She ends her turn with the instruction: *"Organize this. Group the beats into scenes, and label each scene with a two-sentence logline."*
 2. **Agent turn 2.** The agent reads the project overview, searches the beats, and defines a new **Scene** type guide (fields: `title`, `logline` described as "two sentences, present tense: who wants what, what stands in the way"; children: list of beats, in order). It creates 18 scene nodes, moves the beats under them, writes the loglines, and files the research under a "Research" group with sub-groups by topic. It posts a turn summary: what it did, two beats it couldn't place, and a question about whether the lighthouse keeper's backstory is research or story.
 3. **Turn 3.** Maya browses the new outline and is pleased. She renames two scenes, drags a beat to a different scene, and adds a `notes` field to the "Act II" group. She selects a sentence in chapter 2 and annotates it: *"Too on the nose. Hide this clue better."* She ends her turn: *"Draft scene 7 from the beats, in the voice of chapters 1–3."*
 4. **Turns 4–16** continue this way. Beta-reader notes arrive and Maya pastes them in as a "Reader notes" group. The agent links each note to the passages it concerns with annotations.
-5. **A wrong direction.** Over turns 14–16, Maya and the agent move the murder to Act I. By turn 16 she hates it. She opens the **Timeline**, selects turn 13, and chooses **"Branch from here"**, giving the reason *"Murder stays in Act II; Act I was too rushed."* A new timeline starts from turn 13's state. The abandoned timeline is still there, read-only, and the agent's next turn is told why Maya branched.
-6. **Bringing in Rick's work.** Over the weekend, Rick worked on his own timeline and tightened chapter 7's dialogue. Maya chooses **"Bring in from…"**, picks Rick's timeline, chapter 7 and "changes since Friday", and hands it to the agent with *"Keep Rick's dialogue but my pacing."* An algorithm merges most of it automatically. The agent resolves the three passages where both edited the same lines, notices that Rick renamed a minor character who is still mentioned under the old name in chapter 9, fixes that, and reports all of it in its turn summary.
+5. **A wrong direction.** Over turns 14–16, Maya and the agent move the murder to Act I. By turn 16 she hates it. She opens the **History**, selects turn 13, and chooses **"Branch from here"**, giving the reason *"Murder stays in Act II; Act I was too rushed."* A new draft starts from turn 13's state. The abandoned draft is still there, read-only, and the agent's next turn is told why Maya branched.
+6. **Bringing in Rick's work.** Over the weekend, Rick worked on his own draft and tightened chapter 7's dialogue. Maya chooses **"Bring in from…"**, picks Rick's draft, chapter 7 and "changes since Friday", and hands it to the agent with *"Keep Rick's dialogue but my pacing."* An algorithm merges most of it automatically. The agent resolves the three passages where both edited the same lines, notices that Rick renamed a minor character who is still mentioned under the old name in chapter 9, fixes that, and reports all of it in its turn summary.
 7. **Throughout,** Maya can watch the agent's turn as it happens, stop it, and see what any turn changed.
 
 Any implementation of `ColdOpen` must support this scenario end to end.
@@ -52,7 +62,7 @@ Any implementation of `ColdOpen` must support this scenario end to end.
 
 | Term | Meaning |
 |---|---|
-| **Project** | One body of work (a book or a script). Made up of the draft, supporting materials, and a transcript of the conversation and creative process. One Dolt database. |
+| **Project** | One body of work (a book or a script). Made up of the manuscript, supporting materials, and a transcript of the conversation and creative process. One Dolt database. |
 | **Node** | A unit in the project graph: a dict of fields with a stable id, a node kind, and an optional link to a type guide. |
 | **Node kind** | A system-level category stored in `node.kind`: either `content` or one of the system kinds listed below and detailed in §7 (e.g. $message or $turn). Distinct from a type guide and a field's type. |
 | **Field** | A key on a node whose value is a scalar, a text reference, a node reference, or a list of those. |
@@ -63,12 +73,12 @@ Any implementation of `ColdOpen` must support this scenario end to end.
 | **Content kind** | The node kind `content`, used for author material such as scenes, beats, passages, characters, and research items. Nodes of this kind are called **content nodes** and may link to an advisory type guide. |
 | **Partner** | A participant who takes turns: a human member or the agent. <mark>Consider other terms. Team member? </mark> |
 | **Turn** | One partner's unit of work. It starts from a snapshot and ends with one commit. |
-| **Timeline** | A chain of turns (a Dolt branch). Users can branch off a new timeline from any earlier turn. |
-| **Holder** | The partner whose turn it is on a timeline. <mark>Can we come up with a better name?</mark> |
+| **Draft** | A complete, separately editable copy of the whole project, made of a chain of turns (a Dolt branch). Users can branch off a new draft from any earlier turn. |
+| **Holder** | The partner whose turn it is on a draft. <mark>Can we come up with a better name?</mark> |
 | **Snapshot** | The commit a turn started from. |
-| **Bring in** | Copying or merging changes to a scoped part of the graph from another timeline into the current one, as a turn. <mark>Can we come up with a better name? Maybe incorporate? Maybe merge?</mark>  |
+| **Bring in** | Copying or merging changes to a scoped part of the graph from another draft into the current one, as a turn. <mark>Can we come up with a better name? Maybe incorporate? Maybe merge?</mark>  |
 
-User-facing language uses only: project, turn, timeline, note (annotation), message, type, bring in, branch from here, restore. <mark>consider also 'undo'.</mark> 
+User-facing language uses only: project, turn, draft, note (annotation), message, type, bring in, branch from here, restore. <mark>consider also 'undo'.</mark> 
 
 In the UI, "type" is shorthand for "type guide", not "node kind".
 
@@ -78,7 +88,7 @@ In the UI, "type" is shorthand for "type guide", not "node kind".
 
 <mark>Check whether there are alignment/spacing issues in the following diagram.</mark> 
 
-<mark>Add an overview paragraph here that explains the key concept of creating a branch/draft, editing, and merging changes back.</mark> 
+<mark>Add an overview paragraph here that explains the key concept of creating a draft, editing, and merging changes back.</mark> 
 
 <mark>I think with Dolt, we may still have the 'immer' concept, where we hydrate the branch into a javascript object, perform edits through immer, then get list of changes to commit to Dolt. If this is still the case, we might want to describe it briefly here. Also, we will need to decide whether we hydrate the entire branch or bring pieces in on demand. If we don't hydrate the entire branch, how do we do search and replace? If we do hydrate the entire branch, do we need to re-index the text? Or is the immuatable blob service the only index? For the IDE analogy, we'd hydrate the tip of the branch and re-index it. Compare with Anthropic Scion approach that doesn't hydrate the entire tree.</mark> 
 ```
@@ -106,7 +116,7 @@ In the UI, "type" is shorthand for "type guide", not "node kind".
 |---|---|---|
 | **Dolt** | Graph structure: nodes and fields | Yes: commits, branches |
 | **Blob store** | Text content, by SHA-256 | Immutable, never deleted |
-| **Control plane** (ordinary Postgres) | Projects, members, timelines, turns, holder state, agent jobs, agent transcripts | No: operational state |
+| **Control plane** (ordinary Postgres) | Projects, members, drafts, turns, holder state, agent jobs, agent transcripts | No: operational state |
 | **Search index** | Full-text and embedding index over text blobs | Keyed by SHA, so version-independent |
 | **Graph API** | All reads and writes, validation, turn lifecycle | n/a |
 | **Agent runtime** | Runs agent turns as durable jobs, calling the Graph API through tools <mark>What are the durability requirements? Are they reduced somewhat if we use Azure Foundry where the agent loops are run by Azure? </mark> | n/a |
@@ -136,9 +146,9 @@ The project is a **directed graph of nodes**. A node is a dict of fields. Field 
 
 **The hierarchy is just `ref` fields.** By convention, a node's ordered children are in a list field named `children`. Other ref fields express other relationships (`target`, `see_also`, `in_reply_to`). <mark>Are these specific fields expected? Are they useful? Do they add complexity?</mark> A node may be referenced from several places, so the graph is a DAG, not a tree. The API rejects any write that would create a cycle through `children` lists. Cycles through other ref fields are allowed (for example, two research notes that cite each other). <mark>Consider what the hydrated graph looks like as a Javascript object. Can we implement a glom-like path search? How will we present subtrees to agents - will it be JSON? If so, can we represent concepts like null and references in the serialized form?</mark> 
 
-**Node ids** are UUIDv7 strings, generated by whoever creates the node (client or agent service). They are stable for the node's lifetime and **shared across timelines**: the same node on two timelines has the same id. <mark>Explain UUIDv4 vs UUIDv7 characteristics.</mark> 
+**Node ids** are UUIDv7 strings, generated by whoever creates the node (client or agent service). They are stable for the node's lifetime and **shared across drafts**: the same node on two drafts has the same id. <mark>Explain UUIDv4 vs UUIDv7 characteristics.</mark> 
 
-**List order** uses fractional index keys: strings that sort lexicographically, generated between two neighbors with the `fractional-indexing` algorithm (Greenspan's). Inserting between two items never renumbers the others, so concurrent inserts on different timelines merge cleanly. <mark>How often does Greenspan's need renumbering?</mark> 
+**List order** uses fractional index keys: strings that sort lexicographically, generated between two neighbors with the `fractional-indexing` algorithm (Greenspan's). Inserting between two items never renumbers the others, so concurrent inserts on different drafts merge cleanly. <mark>How often does Greenspan's need renumbering?</mark> 
 
 ### 5.2 Dolt schema
 
@@ -187,7 +197,7 @@ CREATE TABLE entry (
 - References are **soft** (no foreign keys). A reference whose target doesn't exist is *dangling*. The API prevents dangling references on write, except where this document allows detached annotations (§7.3), and the linter reports any that appear.
 - Field keys beginning with `$` are **reserved for the system**. Authors and agents cannot create `$`-prefixed keys on content nodes, so author fields never collide with system fields.
 
-**Why fields are rows:** adding a field is an `INSERT`, and every field diffs and merges independently, so one timeline renaming a group and another adding `notes` to it merge cleanly. A JSON column per node would turn that into a conflict on the whole cell.
+**Why fields are rows:** adding a field is an `INSERT`, and every field diffs and merges independently, so one draft renaming a group and another adding `notes` to it merge cleanly. A JSON column per node would turn that into a conflict on the whole cell.
 
 ### 5.3 Text blob store
 
@@ -212,7 +222,7 @@ Each project has exactly one `$project` node. Its id is recorded in the control 
 | `children` | list of ref | Author's top-level content (manuscript, research, ideas…); author-defined |
 | `types` | list of ref | All `$type` nodes |
 | `conversation` | list of ref | All `$message` nodes, in order |
-| `turns` | list of ref | All `$turn` records on this timeline, in order |
+| `turns` | list of ref | All `$turn` records on this draft, in order |
 
 <mark>Should the conversation be represented by 'turns'? Why a separate 'conversation' field? What is inside a turn record anyway?</mark>
 
@@ -354,7 +364,7 @@ The API validates these on every write from either partner and rejects invalid w
 | `in_reply_to` | ref → `$message` | Optional <mark>Do we need this field? Why?</mark> |
 | `about` | list of ref | Nodes discussed, shown as links in the client <mark>How will we reconcile these with inline references (embedded in markdown text)? How do inline references work anyway? reference tag? What is the identifier? Can we reference from an older version? Or are all references updated during each turn?</mark>|
 
-Messages are appended to `$project.conversation`. Every agent turn must end with exactly one `summary` message. <mark>Are other messages status updates from the agent while it works?</mark> A human's handoff with instructions creates an `instruction` message. `system` messages are written by the service, for example when a timeline is branched (§8.5). <mark>Do we really want system messages, or should the agent make a tool call to get the summary of the last turn (branch from id, diffs, etc.)?</mark>
+Messages are appended to `$project.conversation`. Every agent turn must end with exactly one `summary` message. <mark>Are other messages status updates from the agent while it works?</mark> A human's handoff with instructions creates an `instruction` message. `system` messages are written by the service, for example when a draft is branched (§8.5). <mark>Do we really want system messages, or should the agent make a tool call to get the summary of the last turn (branch from id, diffs, etc.)?</mark>
 
 ### 7.2 `$turn` (turn record)
 
@@ -382,57 +392,57 @@ An annotation is **not special structurally**: it is a root of the graph that po
 - **Range anchoring:** the client re-finds `quote` in the current text using `prefix` and `suffix`, exactly first, then fuzzily. If it can't be found, the note attaches to the whole node and is marked "passage changed". <mark>Can we do this more deterministically during edits? CodeMirror should be able to update impacted annotations. API functions like replace should be able to do the same.</mark>
 - **Target deleted:** the note is kept and becomes **detached**. It appears in a "Detached notes" list, can be re-targeted or deleted, and the linter reports it. (This is the one permitted dangling reference.)
 - **What the annotator saw**, if `seen_text` wasn't recorded, can be recovered from history: the commit that added the annotation row (`dolt_diff`), read `AS OF` that commit.
-- **Annotations made on two timelines** both survive a bring-in as separate rows, never conflicting.
+- **Annotations made on two drafts** both survive a bring-in as separate rows, never conflicting.
 
 ---
 
 <mark>Have not reviewed in detail beyond this point.</mark>
 
-## 8. Turns and timelines
+## 8. Turns and drafts
 
 ### 8.1 Concepts
 
-- A **timeline** is a Dolt branch named `tl/<timeline_uuid>`. Each project starts with one timeline, "Main".
-- Within a timeline, history is **linear**: one commit per turn, with no merge commits. <mark>But note that history is a DAG because of branches.</mark> 
-- A **turn** is one partner's unit of work. It starts from the timeline's head commit (its **snapshot**), happens on its own **turn branch** `turn/<turn_uuid>` created at that snapshot, and ends with exactly one Dolt commit.
-- Each timeline has exactly one **holder** at a time: the partner allowed to open a turn. Holder state lives in the control plane.
+- A **draft** is a Dolt branch named `draft/<draft_uuid>`. Each project starts with one draft, "Main".
+- Within a draft, history is **linear**: one commit per turn, with no merge commits. <mark>But note that history is a DAG because of branches.</mark> 
+- A **turn** is one partner's unit of work. It starts from the draft's head commit (its **snapshot**), happens on its own **turn branch** `turn/<turn_uuid>` created at that snapshot, and ends with exactly one Dolt commit.
+- Each draft has exactly one **holder** at a time: the partner allowed to open a turn. Holder state lives in the control plane.
 
 ### 8.2 Control plane tables (Postgres)
 
 ```sql
 project(id, name, dolt_database, root_node_id, created_at)
 member(id, project_id, user_id, display_name, role)          -- role: owner | collaborator | viewer
-timeline(id, project_id, name, dolt_branch, head_commit, head_turn_number,
-         parent_timeline_id, fork_commit, fork_turn_number, fork_reason,
-         holder_kind, holder_id, status)                       -- status: active | archived
-turn(id, timeline_id, number, partner_kind, partner_id, base_commit,
+draft(id, project_id, name, dolt_branch, head_commit, head_turn_number,
+      parent_draft_id, fork_commit, fork_turn_number, fork_reason,
+      holder_kind, holder_id, status)                       -- status: active | archived
+turn(id, draft_id, number, partner_kind, partner_id, base_commit,
      dolt_branch, status, result_commit, started_at, ended_at)
      -- status: open | committed | diverged | abandoned
 agent_job(id, turn_id, status, instruction_message_id, transcript_ref,
           step_count, token_usage, last_heartbeat, error)
-member_view(member_id, project_id, current_timeline_id)
+member_view(member_id, project_id, current_draft_id)
 ```
 
 ### 8.3 Turn lifecycle
 
 <mark>Let's discuss concurrency here. Possibly every session (browser tab, agent) will be in its own branch. On commit, we will detect whether there have been commits since our branch. User can ask agent to merge branches when necessary.</mark>
 
-**Open a turn** (only the timeline's holder may):
-1. Read `timeline.head_commit` → `X`.
+**Open a turn** (only the draft's holder may):
+1. Read `draft.head_commit` → `X`.
 2. Create Dolt branch `turn/<uuid>` at `X`.
 3. Insert `turn(status='open', base_commit=X, number=head_turn_number+1)`.
 4. Return the snapshot (`X`) and the turn id.
 
 **During the turn:** every write the partner makes runs as a SQL transaction against the turn branch (§11.2). SQL `COMMIT` saves it durably in the turn branch's working set, which is not yet part of the history. Reads use the turn branch, so a partner sees their own edits.
 
-**End the turn** (all of the following happen under a row lock on the `timeline` row: `SELECT … FOR UPDATE`):
+**End the turn** (all of the following happen under a row lock on the `draft` row: `SELECT … FOR UPDATE`):
 1. The service writes the `$turn` record node (and, for agent turns, checks that a `summary` message exists).
 2. `CALL dolt_add('-A')`, then `CALL dolt_commit('-m', <metadata JSON>, '--author', '<Name> <id@ColdOpen>')` on the turn branch → commit `C`.
-3. **Compare-and-swap:** if `timeline.head_commit == X`, fast-forward the timeline branch to `C` (`dolt_merge` of the turn branch into the timeline branch, which must be a fast-forward), set `head_commit = C`, increment `head_turn_number`, set `turn.status='committed'`, and delete the turn branch.
-4. If `head_commit != X` (the timeline moved; normally impossible thanks to the holder rule, but possible after an admin action or a race), **don't merge**. Create a new timeline at `C` named "<partner>'s turn N (diverged)", set `turn.status='diverged'`, and notify the partner. Collisions are harmless and visible, and never interleave two turns.
+3. **Compare-and-swap:** if `draft.head_commit == X`, fast-forward the draft branch to `C` (`dolt_merge` of the turn branch into the draft branch, which must be a fast-forward), set `head_commit = C`, increment `head_turn_number`, set `turn.status='committed'`, and delete the turn branch.
+4. If `head_commit != X` (the draft moved; normally impossible thanks to the holder rule, but possible after an admin action or a race), **don't merge**. Create a new draft at `C` named "<partner>'s turn N (diverged)", set `turn.status='diverged'`, and notify the partner. Collisions are harmless and visible, and never interleave two turns.
 5. Pass the holder to the next partner (§8.4).
 
-**Commit metadata JSON** (the Dolt commit message): `{"turn_id", "turn_number", "timeline_id", "partner_kind", "partner_id", "summary_message_id", "brought_in"}`, plus a human-readable first line, e.g. `Turn 14 (agent): Drafted scene 7`.
+**Commit metadata JSON** (the Dolt commit message): `{"turn_id", "turn_number", "draft_id", "partner_kind", "partner_id", "summary_message_id", "brought_in"}`, plus a human-readable first line, e.g. `Turn 14 (agent): Drafted scene 7`.
 
 **Abandon a turn:** delete the turn branch, set `turn.status='abandoned'`, and keep the holder.
 
@@ -441,36 +451,36 @@ member_view(member_id, project_id, current_timeline_id)
 - **Human ends turn with an instruction** ("Hand to agent"): the client posts an `instruction` message during the turn, the turn commits, the holder becomes `agent`, and an agent job starts. <mark>We need to separate committed (author takes last turn or is making changes available to co-authors without asking agent to do work) from hand off to agent. It seems we hand off by pressing 'enter' in the conversation textarea.</mark>
 - **Human ends turn without an instruction** ("Save"): the turn commits and the same human immediately holds a new turn. This acts as a save point.
 - **Agent ends turn:** the turn commits and the holder returns to the human who gave the instruction.
-- **Several humans on one timeline:** they take turns too. The owner can pass the holder to any member. A member who wants to work independently branches their own timeline (that's what Rick does in the scenario).
+- **Several humans on one draft:** they take turns too. The owner can pass the holder to any member. A member who wants to work independently branches their own draft (that's what Rick does in the scenario).
 - **Stop:** while the agent holds the turn, the author can press **Stop**. The agent job is cancelled at its next step, and the author chooses **Keep what it did** (the service commits the working set with a service-written summary, "Stopped by author after N steps: …") or **Discard** (the turn is abandoned). The default is Keep. The holder returns to the author.
 
 ### 8.5 Going back: branch from here
 
-From the Timeline view the author picks any committed turn N on any timeline and chooses **Branch from here**:
-1. Create a new timeline branch at turn N's commit. Record `parent_timeline_id`, `fork_commit`, `fork_turn_number = N`, and `fork_reason` (an optional prompt: "Why are you going back?").
-2. Open a turn for the author on the new timeline and write a `system` message: "Branched from turn N of *<timeline>*. Reason: <reason>." It becomes part of this timeline's conversation, so the agent's next turn sees it.
-3. Switch the author's `member_view.current_timeline_id` to it.
+From the History view the author picks any committed turn N on any draft and chooses **Branch from here**:
+1. Create a new draft branch at turn N's commit. Record `parent_draft_id`, `fork_commit`, `fork_turn_number = N`, and `fork_reason` (an optional prompt: "Why are you going back?").
+2. Open a turn for the author on the new draft and write a `system` message: "Branched from turn N of *<draft>*. Reason: <reason>." It becomes part of this draft's conversation, so the agent's next turn sees it.
+3. Switch the author's `member_view.current_draft_id` to it.
 
-The old timeline is untouched and stays fully browsable. **Turn numbers continue from the fork point**: the first new turn is N+1, and the UI distinguishes timelines by name ("Turn 14 · Murder-in-Act-II").
+The old draft is untouched and stays fully browsable. **Turn numbers continue from the fork point**: the first new turn is N+1, and the UI distinguishes drafts by name ("Turn 14 · Murder-in-Act-II").
 
-Timelines are named automatically ("Branch from turn 13, Dec 2") and can be renamed or archived. **Archived timelines keep their branches.** Timeline branches are never deleted in v1, so their history is never garbage-collected.
+Drafts are named automatically ("Branch from turn 13, Dec 2") and can be renamed or archived. **Archived drafts keep their branches.** Draft branches are never deleted in v1, so their history is never garbage-collected.
 
 **"Fix it going forward"** needs no feature: it's just the next turn with an instruction.
 
-### 8.6 Carrying lessons across timelines
+### 8.6 Carrying lessons across drafts
 
-Because the conversation lives in the graph, a new timeline starting at turn 13 doesn't contain the conversation from turns 14–16. The client offers **"Bring note over…"** on any message or annotation from another timeline: it copies that node (new id, `system` message noting where it came from) into the current timeline. The agent's start-of-turn context also includes the branch reason (§10.2).
+Because the conversation lives in the graph, a new draft starting at turn 13 doesn't contain the conversation from turns 14–16. The client offers **"Bring note over…"** on any message or annotation from another draft: it copies that node (new id, `system` message noting where it came from) into the current draft. The agent's start-of-turn context also includes the branch reason (§10.2).
 
 ---
 
-## 9. Bring in from another timeline
+## 9. Bring in from another draft
 
-Bringing in copies or merges changes to **a scoped part of the graph** from another timeline into the current one. It is **not** a git merge or cherry-pick. It always runs **as part of a turn**, by either partner.
+Bringing in copies or merges changes to **a scoped part of the graph** from another draft into the current one. It is **not** a git merge or cherry-pick. It always runs **as part of a turn**, by either partner.
 
 **Inputs**
-- `source_timeline`
+- `source_draft`
 - `scope`: one or more node ids; the scope is each node's subtree through `children` lists, plus annotations targeting nodes in it
-- `range`: `from_commit` and `to_commit` on the source timeline. The client's picker offers presets ("everything", "changes since <date>", "turns 31–38", "<member>'s changes since <date>"), which resolve to commits through the control plane and `dolt_log` metadata. Without a `from_commit`, the default base is the common ancestor of the two timelines (`dolt_merge_base`).
+- `range`: `from_commit` and `to_commit` on the source draft. The client's picker offers presets ("everything", "changes since <date>", "turns 31–38", "<member>'s changes since <date>"), which resolve to commits through the control plane and `dolt_log` metadata. Without a `from_commit`, the default base is the common ancestor of the two drafts (`dolt_merge_base`).
 - `mode`: `replace` | `merge`
 
 **Mode `replace`: "Use their version"**
@@ -485,14 +495,14 @@ A three-way merge per entry, with base = scope as of `from_commit`, theirs = as 
    - changed in both, identical → take it;
    - changed in both, different → **conflict**.
 3. A conflict on a `text` field first tries **diff3 on the text** (fetch the three blobs). If the edits don't overlap, the merged text becomes a new blob and the field is resolved. Otherwise it stays a conflict holding base, ours and theirs.
-4. Conflicts on structure (both timelines regrouped the same children differently) and on non-text scalars stay as conflicts.
+4. Conflicts on structure (both drafts regrouped the same children differently) and on non-text scalars stay as conflicts.
 5. Nodes created in theirs come in with their ids. Nodes deleted in theirs are removed from ours only if ours didn't change them; otherwise that's a conflict.
 
 **Output:** the change set applied to the turn branch, plus a list of unresolved conflicts, each with `node_id`, `key`, `pos`, `base`, `ours`, `theirs` and the node's path. Until a conflict is resolved, its field keeps "ours".
 
 **Resolving:** in the client, a side-by-side view per conflict (Ours / Theirs / Edit). For the agent, the `resolve_conflict` tool (§10.3).
 
-**Recorded in** the `$turn` record's `brought_in` field and in the turn summary: source timeline, scope, range, mode, counts merged automatically vs. resolved manually.
+**Recorded in** the `$turn` record's `brought_in` field and in the turn summary: source draft, scope, range, mode, counts merged automatically vs. resolved manually.
 
 ---
 
@@ -512,7 +522,7 @@ The runtime assembles this deterministically and gives it to the model before it
 2. **Project overview:** title; top-level outline to depth 2 (titles and type-guide names only); counts by type guide.
 3. **Type-guide index:** each guide's name, summary and field names. Full guides are loaded on demand with `get_types`.
 4. **Recent conversation:** the instruction message for this turn, plus the last 20 messages (longer ones truncated to 500 words, with ids so the agent can read them in full).
-5. **Timeline context:** timeline name, turn number, and, if this is the first agent turn after a branch, the branch reason and fork point.
+5. **Draft context:** draft name, turn number, and, if this is the first agent turn after a branch, the branch reason and fork point.
 6. **Linter report** (§6.5), summarized.
 7. **Last turn's changes:** a structural summary of what the previous turn changed (nodes added, removed, moved, fields changed), from `diff`.
 
@@ -531,8 +541,8 @@ All tools act on the agent's open turn branch. Reads see the agent's own uncommi
 | `get_types(ids_or_names)` | Full type guides. |
 | `lint(scope_node_id?)` | The linter report. |
 | `history(node_id, limit=10)` | Turns that changed this node, with partner and summary line. |
-| `diff(from_turn, to_turn, scope_node_id?)` | Structural and text changes between two turns on this timeline. |
-| `list_timelines()` | Timelines with names, heads, fork points. |
+| `diff(from_turn, to_turn, scope_node_id?)` | Structural and text changes between two turns on this draft. |
+| `list_drafts()` | Drafts with names, heads, fork points. |
 
 **Writing**
 | Tool | Description |
@@ -542,7 +552,7 @@ All tools act on the agent's open turn branch. Reads see the agent's own uncommi
 | `annotate(target_id, body, quote?, tags?)` | Creates an annotation, filling in `seen_text`, `prefix` and `suffix` automatically. |
 | `post_message(body, about?, in_reply_to?)` | Adds a `reply` message during the turn (questions, interim notes). |
 | `define_type(spec)` / `update_type(id, spec)` | Creates or updates a `$type` and its `$field` nodes from a single JSON spec. |
-| `bring_in(source_timeline, scope, range, mode)` | §9. Returns counts and unresolved conflicts. |
+| `bring_in(source_draft, scope, range, mode)` | §9. Returns counts and unresolved conflicts. |
 | `resolve_conflict(conflict_id, value)` | Resolves one conflict; for text, `value` is the merged prose. |
 | `end_turn(summary, questions?)` | Writes the summary message and ends the turn. Required. |
 
@@ -567,7 +577,7 @@ delete_node {node_id, cascade: "orphans"|"none"}
 3. Keep turns focused on the instruction. Don't make unrequested sweeping changes. Offer them in the summary.
 4. Never rewrite prose that wasn't part of the task. Edit only the passages that need it.
 5. Use deterministic tools for mechanical work (`bring_in`, `write_prose`). Use judgment only for conflicts, continuity and content.
-6. After a bring-in, read the affected nodes and check continuity (names, facts, timeline). Fix or annotate inconsistencies.
+6. After a bring-in, read the affected nodes and check continuity (names, facts, chronology). Fix or annotate inconsistencies.
 7. Record uncertainties as questions in the summary or as `todo` annotations. Don't silently pick an interpretation that would be hard to reverse.
 8. End every turn with `end_turn`, giving: what changed (with node links), decisions made, type-guide changes, open questions.
 
@@ -578,7 +588,7 @@ delete_node {node_id, cascade: "orphans"|"none"}
 ### 11.1 Layout
 
 - One Dolt `sql-server` cluster. One database per project, named `p_<project_uuid>`.
-- Branches: `tl/<timeline_uuid>` (kept forever in v1) and `turn/<turn_uuid>` (deleted when the turn commits or is abandoned). The number of live branches is roughly the number of timelines plus open turns.
+- Branches: `draft/<draft_uuid>` (kept forever in v1) and `turn/<turn_uuid>` (deleted when the turn commits or is abandoned). The number of live branches is roughly the number of drafts plus open turns.
 
 ### 11.2 Session discipline
 
@@ -616,19 +626,19 @@ Plus, if requested, annotations in scope: `SELECT … FROM node JOIN entry … W
 
 ### 11.4 History and diff queries
 
-- Turn history: `dolt_log` on the timeline branch, metadata parsed from the commit messages; the `$turn` nodes mirror it.
+- Turn history: `dolt_log` on the draft branch, metadata parsed from the commit messages; the `$turn` nodes mirror it.
 - A node's history: `dolt_history_entry` filtered by `node_id`, grouped by commit.
 - Diff between turns: `dolt_diff('<commitA>', '<commitB>', 'entry')` and the same for `node`, filtered to the scope's ids, then shown as structural changes plus text diffs (from the blob pairs).
 
 ### 11.5 Search
 
 - The search index is keyed by **text SHA** and holds full-text (BM25) and embedding vectors. Each blob is indexed once, when it's stored. Index `string` values too, keyed by `sha256(string)`.
-- To search a snapshot: query the index for candidate SHAs, then keep those referenced in that revision (`SELECT node_id, key FROM <rev>.entry WHERE text_sha IN (…)`, and the equivalent for strings). Search over any past turn or timeline works the same way.
+- To search a snapshot: query the index for candidate SHAs, then keep those referenced in that revision (`SELECT node_id, key FROM <rev>.entry WHERE text_sha IN (…)`, and the equivalent for strings). Search over any past turn or draft works the same way.
 - Results return node id, path (ancestry titles) and snippet.
 
 ### 11.6 Garbage collection
 
-- Turn branches are deleted after commit. Timeline branches are kept, so all committed turns stay reachable.
+- Turn branches are deleted after commit. Draft branches are kept, so all committed turns stay reachable.
 - Abandoned turn branches are deleted; their commits (if any) may be collected by Dolt's GC.
 - Blobs are never deleted in v1. A future mark-and-sweep would scan `text_sha` across all retained branches' histories.
 
@@ -640,9 +650,9 @@ A web app. All operations go through the Graph API. Terminology follows §3.
 
 ### 12.1 Local model and sync
 
-- On opening a project or timeline, the client hydrates the structure into memory (§11.3) and fetches text blobs lazily, caching them by SHA in IndexedDB.
+- On opening a project or draft, the client hydrates the structure into memory (§11.3) and fetches text blobs lazily, caching them by SHA in IndexedDB.
 - Edits use **immutable updates with structural sharing** (Immer). `produceWithPatches` creates patches, which the client converts into `apply_ops` batches.
-- **Draft sync:** during the author's turn, pending operations are sent to the turn branch at most every 3 seconds, on blur, and before ending the turn. The local state survives reloads (IndexedDB) and replays unsent operations. The author's in-progress work is therefore durable on the server, available on other devices, and visible to watchers, just like the agent's.
+- **Edit sync:** during the author's turn, pending operations are sent to the turn branch at most every 3 seconds, on blur, and before ending the turn. The local state survives reloads (IndexedDB) and replays unsent operations. The author's in-progress work is therefore durable on the server, available on other devices, and visible to watchers, just like the agent's.
 - An Immer copy of an ancestor in memory doesn't produce a database write. Only nodes whose own entries changed are written, because references are by id.
 
 ### 12.2 Browse
@@ -652,7 +662,7 @@ A web app. All operations go through the Graph API. Terminology follows §3.
 - **Type-guide index** (shown as "Type index" in the UI): each guide's name, summary and prose (read-only), plus "Ask the agent to change this type…", which prefills an instruction.
 
 ### 12.3 Search
-A single search box (hybrid full-text and semantic) with filters by type guide, subtree and node kind (`content`, `$annotation`, `$message`, shown as content, notes, messages). Results show the path and a snippet. "Search in another timeline" is available.
+A single search box (hybrid full-text and semantic) with filters by type guide, subtree and node kind (`content`, `$annotation`, `$message`, shown as content, notes, messages). Results show the path and a snippet. "Search in another draft" is available.
 
 ### 12.4 Edit
 - Edit any field. Add a field (pick key and type). Remove a field.
@@ -666,19 +676,19 @@ A single search box (hybrid full-text and semantic) with filters by type guide, 
 - Notes can be added only during the author's turn, like any edit.
 
 ### 12.6 Conversation
-- A conversation panel showing `$project.conversation` for the current timeline, with messages linked to the nodes they're `about` (clicking jumps to them).
+- A conversation panel showing `$project.conversation` for the current draft, with messages linked to the nodes they're `about` (clicking jumps to them).
 - The turn bar: **Hand to agent** (instruction box) | **Save** | **Abandon changes**.
 
 ### 12.7 Watching the agent
 While the agent holds the turn, the client shows a live activity feed (from the job's step log: "Reading Chapter 3…", "Created 18 Scenes", "Defining Scene type") and refreshes the outline from the turn branch working set every few seconds, highlighting changed nodes. **Stop** is always visible (§8.4).
 
-### 12.8 Timeline and history
-- **Timeline view:** a tree of turns across all timelines (forks drawn as branches). Each turn shows partner, time and summary first line. Selecting a turn offers **View project at this turn** (read-only browse of that snapshot), **What changed** (diff from the previous turn), **Branch from here**, and **Compare with current**.
+### 12.8 Drafts and history
+- **History view:** a tree of turns across all drafts (forks drawn as branches). Each turn shows partner, time and summary first line. Selecting a turn offers **View project at this turn** (read-only browse of that snapshot), **What changed** (diff from the previous turn), **Branch from here**, and **Compare with current**.
 - **What changed** for the last turn appears automatically when the author's turn starts after an agent turn: a dismissible overview of structural changes and changed passages with inline text diffs. It's informational, not a gate.
 - **Node history:** in any node view, "History" lists the turns that changed it, with diffs.
 
 ### 12.9 Bring in from…
-A dialog: source timeline → scope (pick nodes in that timeline's outline) → range preset → mode (**Use their version** / **Bring in their changes**) → then either **Do it myself** (runs in the author's turn and shows the conflict resolver) or **Ask the agent** (hands off with a prefilled instruction such as "Bring in Rick's chapter 7 changes since Friday; keep my pacing").
+A dialog: source draft → scope (pick nodes in that draft's outline) → range preset → mode (**Use their version** / **Bring in their changes**) → then either **Do it myself** (runs in the author's turn and shows the conflict resolver) or **Ask the agent** (hands off with a prefilled instruction such as "Bring in Rick's chapter 7 changes since Friday; keep my pacing").
 
 ---
 
@@ -687,7 +697,7 @@ A dialog: source timeline → scope (pick nodes in that timeline's outline) → 
 Both front ends call the same service operations. The agent tools in §10.3 are thin wrappers. Representative HTTP/JSON surface:
 
 ```
-POST /projects/{p}/timelines/{t}/turns                 → open turn {turn_id, base_commit}
+POST /projects/{p}/drafts/{d}/turns                    → open turn {turn_id, base_commit}
 POST /turns/{turn}/ops            {ops:[...]}          → apply_ops (atomic)
 POST /turns/{turn}/prose          {parent_id,text,mode}
 POST /turns/{turn}/annotations    {...}
@@ -703,12 +713,12 @@ GET  /revisions/{rev}/search?q=&scope=&types=
 GET  /revisions/{rev}/references/{node}
 GET  /revisions/{rev}/lint?scope=
 GET  /blobs/{sha}   POST /blobs                         (put → sha)
-GET  /projects/{p}/timelines                           (tree with fork points)
-POST /projects/{p}/timelines      {from_turn_id, reason}   → branch from here
-GET  /timelines/{t}/turns   GET /diff?from=&to=&scope=
-GET  /nodes/{id}/history?timeline=
+GET  /projects/{p}/drafts                              (tree with fork points)
+POST /projects/{p}/drafts         {from_turn_id, reason}   → branch from here
+GET  /drafts/{d}/turns   GET /diff?from=&to=&scope=
+GET  /nodes/{id}/history?draft=
 ```
-`{rev}` is a turn id (its working state), a timeline id (its head), or a commit hash.
+`{rev}` is a turn id (its working state), a draft id (its head), or a commit hash.
 
 **Validation applied to every write:** reserved `$` keys; system kinds against their schemas; `string` length; no `children` cycles; reference targets exist (except detached annotations); the partner holds the turn; the turn is open.
 
@@ -718,9 +728,9 @@ GET  /nodes/{id}/history?timeline=
 
 - Real-time co-editing by several people inside one turn (CRDTs). Turn-taking is the collaboration model.
 - A review or approval step before commits.
-- Git-style merges of whole timelines. Bring-in is scoped and per node.
+- Git-style merges of whole drafts. Bring-in is scoped and per node.
 - Enforced schemas for author content.
-- Deleting blobs or garbage-collecting timelines.
+- Deleting blobs or garbage-collecting drafts.
 - Importing or exporting manuscripts beyond plain Markdown export of a subtree (that should come soon after v1).
 
 ---
@@ -730,7 +740,7 @@ GET  /nodes/{id}/history?timeline=
 **Verify before building (Dolt behaviors this design relies on):**
 1. Revision-database qualified table names with branch names containing `/`, and commit-hash revisions, inside recursive CTEs.
 2. Working-set durability on a branch across SQL `COMMIT`s under `sql-server`, and behavior when two connections write the same branch.
-3. Fast-forward merge of a turn branch into a timeline branch via `dolt_merge`, and branch deletion afterwards.
+3. Fast-forward merge of a turn branch into a draft branch via `dolt_merge`, and branch deletion afterwards.
 4. Performance and filtering of `dolt_diff` and `dolt_history_*` for a scoped set of ids.
 5. GC behavior for commits reachable only from deleted branches.
 
@@ -738,7 +748,7 @@ GET  /nodes/{id}/history?timeline=
 
 **Product questions to test with writers:**
 - Is paragraph-level granularity right, or are passages too fine for some styles (poetry, screenplay)?
-- Do writers understand timelines, branching from a turn, and bringing in?
+- Do writers understand drafts, branching from a turn, and bringing in?
 - How big should agent turns be before reviewing "What changed" becomes a burden? Tune the default step limits and agent conduct accordingly.
 - When should the agent propose type guides versus wait to be asked?
 
@@ -766,7 +776,7 @@ sections together:
   versus field/list-occurrence identity, including repeated references and
   equal scalar values. Set id generation and immutability rules for scalar
   rows, list headers, and items; specify move, copy, delete/recreate, undo,
-  and cross-timeline behavior. Reconcile the primary key, unique location,
+  and cross-draft behavior. Reconcile the primary key, unique location,
   column names, indexes, and value constraints with the complete field-type
   model, not just the spike's subset.
 - **Lossless in-memory representation (sections 4-5 and 13).** Nail down typed

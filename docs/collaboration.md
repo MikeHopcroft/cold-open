@@ -1,0 +1,383 @@
+# Collaboration and storage
+
+**Status: working design, not yet built.** This describes how authors and
+agents edit a project together, and how their work is saved. The
+[next spikes](#next-spikes) test its riskiest parts, and may change it.
+[alternatives.md](alternatives.md) records the options we considered and why we
+chose these. Where this document and [design.md](design.md) differ, this one is
+current.
+
+## Summary
+
+- The service keeps the live project in Postgres. Nothing depends on one
+  browser or one server's disk.
+- Several authors can edit the same draft at once, including the same passage.
+- Text is shared through a CRDT. The tree is plain JSON that only the service
+  changes.
+- An agent works in its own workspace. Its changes are merged into the draft
+  when it finishes, as one unit that can be undone.
+- Projects can be exported to a folder or zip file, and imported from one.
+
+## What we protect
+
+In priority order:
+
+1. **The biggest and newest text.** Authors write alone for long stretches,
+   sometimes over days, and may feel they could never write the same thing
+   again. These sessions have no turns, so saving cannot wait for one to end.
+2. **History.** Authors want to look back at what was said and what each turn
+   changed.
+
+The measure to minimize is how much writing exists only in one browser. The
+newest text is not always the best, for example after an accidental select-all
+and delete, so old text is always kept somewhere.
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| **Project** | One body of work, such as a play or a book. |
+| **Manuscript** | The writing itself: the acts, scenes, and text. |
+| **Draft** | A complete, separately editable copy of the whole project, with its own tree, text, annotations, versions, and conversation. It has a name and a link. In Git terms, it is a branch plus its uncommitted changes. |
+| **Main draft** | The draft that every project starts with. |
+| **Version** | A fixed point in a draft's history. |
+| **Turn** | One request to an agent and the work that follows. |
+| **Agent workspace** | An agent's temporary copy of a draft. It has no name, does not appear in the list of drafts, and has one writer. It is not a draft. |
+| **Session** | One browser's connection to a draft. Losing it loses nothing except edits not yet sent. |
+| **Tree** | The project's structure: its nodes, their order, slugs, and values that are not text. |
+| **Text** | One editable text, such as a scene's title or a beat. |
+
+Opening a project opens its main draft, along with anyone else who is there. A
+new draft can be started from any version. A project should need only a few.
+
+## The tree and the text
+
+Each draft has two parts:
+
+| Part | Holds | Format | Who can write |
+| --- | --- | --- | --- |
+| **Tree** | What `project.json` holds today, without its text | JSON with a revision number | Only the service |
+| **Text** | Every editable text, however short | One [Yjs](https://github.com/yjs/yjs) document per draft | Anyone editing the draft |
+
+Together they replace `project.json` and the `files/` folder. An adapter builds
+the core's in-memory model from them, so search, validation, and change reports
+can work much as they do now.
+
+### Text IDs
+
+Each text has its own permanent UUID. The tree says which text belongs to which
+field:
+
+```json
+{
+  "$id": "25c96788-3df6-4aa7-a532-ccc5064303e8",
+  "$slug": "i-1-cucumber-sandwiches",
+  "title": { "$text": "9f1c2ab4-6a0e-4f0e-9a55-0d5c0f6f7a11" },
+  "text": { "$text": "c07e51d8-1b7e-4c39-8f43-5b0a7f1f2e90" }
+}
+```
+
+The Yjs document is a flat map from text ID to text. Keys in a Yjs map cannot be
+renamed, so a key that included the field name would force us to copy text
+whenever a type guide renamed a field. With text IDs, renaming a field or moving
+a node changes only the tree.
+
+- Each text ID appears exactly once in a draft's tree.
+- Copying a node gives its texts new IDs.
+- Drafts that branch from the same version keep the same text IDs, so a merge
+  can match them.
+- Only the service creates texts. If two browsers created the same entry, one
+  would replace the other.
+- Agents use addresses such as `script/acts/act-i/title` and never see text IDs.
+
+An annotation's saved copy of the words it was attached to is a fixed record,
+not an editable text, so it has no text ID.
+
+## Editing text
+
+- Each browser holds the draft's whole Yjs document, so every text is live
+  whether or not an editor is open on it. A text without focus is shown as plain
+  text that redraws when it changes. Clicking it opens a CodeMirror editor on
+  the same text.
+- When two people type in the same text, both sets of changes are kept. A CRDT
+  guarantees that everyone sees the same text, not that it reads well.
+- The service cannot cleanly reject part of a text edit. Rules such as "a title
+  is one line" belong in the editor, and the service corrects what slips
+  through.
+- Ctrl+Z is local to the editor and reverses only the author's own typing.
+
+There is no command to split or join scenes. Authors create a scene, then cut
+and paste, as they would in any editor.
+
+## Structural edits
+
+Structural edits change the tree: adding, moving, renaming, or deleting a node.
+The browser sends a request, and the service applies them one at a time. Each
+request says what the author wants and what they saw, using node `$id`s, because
+a rename can change an address. For example: move this scene after that one; it
+was in Act One.
+
+The service rejects a request only when it conflicts with a change to the same
+part of the tree:
+
+| Meanwhile, someone else | Result |
+| --- | --- |
+| Changed something unrelated | Apply both |
+| Edited text inside a node being moved or renamed | Apply both |
+| Renamed or moved the same node | Reject, and show the current name or place |
+| Moved or deleted the neighbor it was to be placed after | Reject, and show the current order |
+| Deleted the destination | Reject, and offer to restore it |
+| Is typing in a node being deleted | Ask before deleting |
+
+- The browser waits for the service before showing a structural edit, so the
+  tree never changes and then changes back.
+- Structural edits are disabled while disconnected. Text edits can wait, but a
+  move planned against an old tree may no longer make sense.
+- Each request has an ID, so a retry is not applied twice.
+- Open tabs follow a node's `$id`, so moving or renaming a scene does not disturb
+  anyone's editor, cursor, or scroll position.
+
+**Type guides** are advisory. Content that does not match its guide is still
+valid, so changing a guide cannot invalidate content.
+
+### How browsers learn that the tree changed
+
+After saving a new tree, the service sends it to everyone in the draft over the
+same WebSocket that carries the text. The message holds the whole tree, its
+revision number, who changed it, and a short summary. The browser replaces its
+tree if the revision is newer than its own, and otherwise ignores the message.
+
+A browser that missed messages needs only the latest one. When it reconnects, it
+sends its revision, and the service replies with the current tree if it is newer.
+When opening a draft, the browser starts listening before it asks for the tree,
+so that no change falls in between.
+
+### Keeping the tree and text in step
+
+- The service saves a new node and its texts in one Postgres transaction.
+- It sends the text first and then the tree. A browser shows a node whose text
+  has not arrived as loading, and ignores text that is not in the tree.
+- Deleting a node changes only the tree. Its text stays, so it can be restored.
+
+## Deleting and restoring
+
+If someone deletes a scene that another author is editing, that author's tab
+stays open and keeps saving what they type:
+
+> **Ana deleted this scene.** Your writing is still being saved, but it is no
+> longer in the script. **Restore** · **Close**
+
+- The service keeps the deleted part of the tree, with its IDs and its place.
+  Restoring it is an ordinary structural edit.
+- It returns to the same place if its neighbors are still there, and otherwise
+  to the end of its collection. If its parent is gone, the author chooses.
+- Deleted items appear in a "Recently deleted" list. At first they are kept
+  without a time limit.
+
+**Permanent removal** is different. It is for cases such as a pasted password or
+a legal request to erase personal data. The text would also be in versions,
+exports, and backups. At first, authors can permanently delete only a whole
+project, and anything narrower is done by hand.
+
+## Saving
+
+- The browser sends small text edits every second or two, and shows "Saved" only
+  after Postgres has stored them. Unsent edits wait in a small local queue.
+- Loading a draft reads its latest text snapshot and then applies newer edits.
+  From time to time the service folds edits into a new snapshot, in one
+  transaction.
+- We write this storage code ourselves. It protects people's writing, so it needs
+  tests that inject a crash at each step, as the [journal](../core/journal.ts)
+  has now.
+
+Postgres holds:
+
+| Data | One row per | Kept |
+| --- | --- | --- |
+| Tree | Draft: JSON and its revision | Replaced by each structural edit |
+| Text edits | Save: the Yjs update, its author, and its time | At least until a version covers them |
+| Text snapshot | Draft: the Yjs state | Replaced when edits are folded |
+| Content | Distinct text, keyed by its hash | Permanently |
+| Version | Version: the tree, the hash of each text, its parents, author, and time | Permanently |
+
+## Versions
+
+The service creates a version:
+
+- when an author sends a request to an agent, and when the agent's changes land;
+- when editing pauses;
+- before a risky change: deleting a node, restoring an old version, or shrinking
+  a text well below its recent peak size (for example, by 30%).
+
+Comparing with the peak also catches slow deletion. An author never has to
+remember to save, or to end a turn.
+
+Versions hold plain text, not CRDT data, because a CRDT does not keep deleted
+text by default. The tree and text must be captured at the same moment, together
+with the annotations. Each turn records the versions before and after it, so we
+can always show what it changed.
+
+Restoring a version makes a new edit that changes the live text back. Replacing
+the live CRDT data with an old copy would confuse anyone still connected.
+
+CRDT data never leaves its draft. New drafts and agent workspaces start from the
+plain text of a version, and merging compares plain text.
+
+## Agent work
+
+The main scenario is authors on a call making small edits while one agent works
+on a larger task.
+
+1. An author sends a request. The service saves a version and creates an agent
+   workspace from it.
+2. The agent works there. Authors keep editing, and can see "Agent is working on
+   Act 2". Nothing is locked.
+3. When the agent finishes, the service merges the authors' changes since step 1
+   into the **workspace**, so any problems stay out of the draft.
+4. If the merge leaves conflicts, or authors changed something the agent read or
+   edited, a short **reconcile run** follows.
+5. The result must pass the project's structural checks. It then lands in the
+   draft as ordinary edits, in one unit.
+
+For each text, the merge compares the starting version, the agent's text, and the
+authors' text:
+
+| Since the agent started, authors changed | Result |
+| --- | --- |
+| Nothing in this text | Use the agent's text |
+| A different part of it | Combine both |
+| The same words | Keep the authors' text, and start a reconcile run |
+
+If the agent deleted a scene that authors have since changed, the scene is kept
+and the deletion is shown as a suggestion.
+
+**The reconcile run** is a new, small agent task. It gets the original request
+and both sets of changes. It resolves conflicts and looks for problems of
+meaning, such as a character who has been renamed. It treats the authors' edits
+as deliberate. After one or two attempts, everything that is clean lands, and the
+rest is shown as suggestions. A text that someone is typing in at that moment is
+also shown as a suggestion.
+
+**Several agents** land one at a time, each merged with the result of the one
+before.
+
+**Stop.** Each run has a status in Postgres. After an author presses Stop, the
+service refuses further tool calls from that run and never lands its work, even
+if the agent itself cannot be cancelled.
+
+**Any agent loop** can be used. An agent needs only tools that read and edit its
+workspace, and nothing is added to its conversation while it works.
+
+### Seeing and undoing agent changes
+
+Agent changes are accepted by default.
+
+- After landing, authors see a short summary, such as "Agent updated 14 passages.
+  1 needs a look. View · Undo".
+- The inline diff shows one turn at a time, compared with its own starting point,
+  so other people's edits do not appear in it.
+- Undo works on one text or a whole turn, and reverses only that turn's changes.
+  If a text has been edited since, undo shows both and lets the author choose.
+
+## Merging
+
+Landing agent work, undoing it, and merging one draft into another share the same
+three-way merge. It matches nodes by `$id` and texts by text ID. It is planned as
+`core/merge.ts`: a function from three versions to a merged project and a list of
+conflicts, with no storage of its own.
+
+Authors meet a merge as something they already know: going through marked-up
+copies and deciding what to keep. Where two versions overlap, they can keep one,
+use the other, or ask an agent to blend them. The merge can take as many turns as
+it needs before the author accepts it.
+
+## Conversations
+
+- Each draft has its own conversation, and shares the history from before it
+  branched. Each message points to the one before it, so nothing is copied.
+- When one draft is merged into another, the destination's conversation
+  continues. The other is squashed into one message that summarizes what was
+  decided and why, and links to the full conversation, which is kept.
+
+## Import, export, and backup
+
+- **Export** writes one version in today's layout: `project.json` and `files/`,
+  with short text inline. Anyone who wants Git can commit that folder. Text IDs
+  are left out.
+- **Import** always creates a new project or draft, and never overwrites one.
+  Texts are matched by node `$id` and field name, so a field renamed outside the
+  app looks like one text removed and another added. Uploaded files are not
+  trusted: limit their size, reject unsafe paths, and validate the project.
+- **Backup** uses the hosted database's point-in-time restore, plus scheduled
+  exports to storage under a separate account. Backups must include versions and
+  conversations, not only the latest version.
+
+Versions keep their parents, authors, and dates, so they could be turned into Git
+commits later if that becomes useful.
+
+## Deployment
+
+- One Node server provides the web app, the API, and WebSockets. State is in
+  Postgres, so the server needs no persistent disk.
+- Development runs on the local machine without building containers. PGlite, an
+  embedded Postgres, may remove the need to install a database.
+- One server is enough at first. With several, a change saved by one must reach
+  browsers connected to another, for example through Postgres `LISTEN/NOTIFY`.
+
+## What changes in the core
+
+| Now | Change |
+| --- | --- |
+| Texts are identified by node `$id` and field | Add text IDs, and match fields by them in [changes.ts](../core/changes.ts) |
+| [session.ts](../core/session.ts) rejects an edit after any other change | Reject only real conflicts |
+| [history.ts](../core/history.ts) reads and writes Git commits | Read and write versions |
+| [journal.ts](../core/journal.ts) makes file writes atomic | Database transactions do this |
+| No merge | Add `core/merge.ts` |
+
+## Open questions
+
+- **Typing in the same passage.** Do authors need it? If one person at a time per
+  passage is enough, we could save whole texts with a revision number and have no
+  CRDT.
+- **Where annotations live.** Today they are a list in `project.json`, and each
+  stores where it starts and ends as character offsets. Typing before an
+  annotation would then change the tree, which only the service may write. This
+  must be settled before live editing includes annotations.
+  - *Positions.* Yjs has relative positions, which stay with a particular
+    character. They stop working if a text is rebuilt from plain text, for
+    example in a new draft. We could then search for the annotation's saved
+    words, and detach it if they are not found.
+  - *Records.* Each annotation could be its own row. Adding or resolving a note
+    would then not change the tree.
+  - *Cut and paste.* Should annotations follow text that is cut and pasted? The
+    clipboard could carry them, so that we reattach only when we know where the
+    text went. Today a detached annotation never reattaches.
+- **Offline work.** This design assumes authors are usually connected. Working
+  for days without a connection, or reorganizing scenes offline, would need more
+  in the browser.
+- **Large tasks land all at once.** This avoids a half-finished Act 2, but
+  authors wait longer. Would a view of the agent's workspace help?
+- **One conflict does not block the rest.** The draft may be briefly
+  inconsistent, for example with a character renamed everywhere but one line. Is
+  that acceptable?
+- **How long to keep individual text edits** after a version covers them.
+- **New scene slugs.** A new scene needs a slug before it has a title. When
+  should a placeholder such as `new-scene` be replaced?
+- **Permanent removal.** What do the law and our authors require before we open
+  this to the public?
+
+## Next spikes
+
+| Spike | Question | Succeeds if |
+| --- | --- | --- |
+| `live-draft` | Can we trust "Saved", and do the tree and text work well together while several people edit? | No confirmed edit is lost when a crash is injected at each step, and two browsers stay in step |
+| `agent-landing` | Can agent work be merged into a draft, and undone, while people type? | Changes land without losing text, and undo removes only the agent's changes |
+| `agent-interface` | Do agents work better with our tools, or with files and Git? | The 40 [regression cards](../eval/regression.md) run both ways, compared on accuracy and cost |
+
+`live-draft` starts with scripted clients and no user interface, then adds a
+small web page. It should first check whether
+[Hocuspocus](https://tiptap.dev/docs/hocuspocus/server/hooks), an open source Yjs
+server, can confirm an edit only after Postgres has stored it.
+
+`agent-landing` needs `core/merge.ts`. The merge, import, and export are needed
+whatever the spikes find, so they belong in the core rather than in a spike.
