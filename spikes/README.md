@@ -41,6 +41,27 @@
     on Dolt 2.8.0. It matches upstream dolthub/dolt#12139; validation against the
     merged fix remains pending.
 
+## Rules for new spikes
+
+These apply from `live-draft` onward. Earlier spikes are left as they are.
+
+- Each spike has its own folder, `package.json`, and README. The README starts
+  with the question it answers and how we will know it succeeded.
+- A spike never imports from another spike. Copy what you need.
+- A spike may import from `core/`. The app never imports from a spike.
+- Spikes stay out of the root type check, tests, and build, so a change to the
+  core never requires fixing one.
+
+**Freezing.** When a spike has answered its question:
+
+1. Record its findings in its README.
+2. Change its status line to `**Status: frozen at tag spike/<name>.**`, and mark
+   it as frozen in the list above.
+3. Commit, then tag that commit `spike/<name>` and push the tag.
+
+A frozen spike is not maintained, and may stop working as the core changes. To
+run it again, check out its tag, which has the core it was written against.
+
 ## Storage and editing journal
 
 Keep this brief: motivation, observed learning, and intended next step for each

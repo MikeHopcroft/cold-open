@@ -149,6 +149,15 @@ A CRDT accepts every edit, so it cannot keep slugs unique, enforce types, or tel
 
 We send the tree as plain JSON rather than as a second, read-only Yjs document. The tree has one writer, so there is nothing for a CRDT to merge.
 
+### How annotations are stored
+
+| Option | For | Against |
+| --- | --- | --- |
+| In the tree, with character offsets | As the core does now | Typing before an annotation changes the tree, which only the service may write |
+| **One record each, with Yjs relative positions (chosen)** | Nothing to save as people type; notes do not change the tree | Positions work only within one draft, so versions must store offsets |
+
+We tried ten edits around an annotation in Yjs: typing before, after, inside, and at each edge, deleting part or all of it, and replacing it. Every range matched the rules in [annotations.ts](../core/annotations.ts).
+
 ### How drafts are merged
 
 Git merges lines of text, which suits prose but not `project.json`. We tried seven pairs of concurrent edits to it with `git merge-file`:

@@ -52,14 +52,14 @@ new draft can be started from any version. A project should need only a few.
 
 ## The tree and the text
 
-Each draft has two parts:
+Each draft has two main parts, plus its [annotations](#annotations):
 
 | Part | Holds | Format | Who can write |
 | --- | --- | --- | --- |
-| **Tree** | What `project.json` holds today, without its text | JSON with a revision number | Only the service |
+| **Tree** | What `project.json` holds today, without its text or annotations | JSON with a revision number | Only the service |
 | **Text** | Every editable text, however short | One [Yjs](https://github.com/yjs/yjs) document per draft | Anyone editing the draft |
 
-Together they replace `project.json` and the `files/` folder. An adapter builds
+Together these replace `project.json` and the `files/` folder. An adapter builds
 the core's in-memory model from them, so search, validation, and change reports
 can work much as they do now.
 
@@ -82,7 +82,8 @@ renamed, so a key that included the field name would force us to copy text
 whenever a type guide renamed a field. With text IDs, renaming a field or moving
 a node changes only the tree.
 
-- Each text ID appears exactly once in a draft's tree.
+- Each text ID appears exactly once in a draft, in its tree or as the body of an
+  annotation.
 - Copying a node gives its texts new IDs.
 - Drafts that branch from the same version keep the same text IDs, so a merge
   can match them.
@@ -108,6 +109,32 @@ not an editable text, so it has no text ID.
 
 There is no command to split or join scenes. Authors create a scene, then cut
 and paste, as they would in any editor.
+
+## Annotations
+
+Each annotation is its own record, outside the tree, so adding or resolving a
+note does not change the tree. A record holds:
+
+- its `$id` and slug, and the text ID of the text it is attached to;
+- where it starts and ends, as two Yjs relative positions;
+- the words it was attached to, as they were at the time;
+- the text ID of its body, and whether it is resolved.
+
+A relative position stays with a character rather than an offset, so nothing has
+to be saved as people type. The range follows the current rules in
+[annotations.ts](../core/annotations.ts): text typed at either edge stays
+outside, text typed inside joins, and deleting part of the range shortens it. If
+none of the original characters are left, the annotation is detached.
+
+Whether an annotation has been **touched** is worked out by comparing its current
+words with the original ones. Unlike today, changing a word and then changing it
+back does not count.
+
+Relative positions work only within one draft's Yjs document. Versions therefore
+store plain offsets, captured together with the text. A new draft, or a restored
+version, turns them back into relative positions exactly. Only text edited
+outside the app needs a search for the original words, and the annotation is
+detached if they are not found.
 
 ## Structural edits
 
@@ -195,10 +222,26 @@ Postgres holds:
 | Data | One row per | Kept |
 | --- | --- | --- |
 | Tree | Draft: JSON and its revision | Replaced by each structural edit |
+| Annotation | Annotation in a draft | Until deleted |
 | Text edits | Save: the Yjs update, its author, and its time | At least until a version covers them |
 | Text snapshot | Draft: the Yjs state | Replaced when edits are folded |
-| Content | Distinct text, keyed by its hash | Permanently |
-| Version | Version: the tree, the hash of each text, its parents, author, and time | Permanently |
+| Content | Distinct text or tree, keyed by its hash | Permanently |
+| Version | Version: the hash of its tree and of each text, its annotations, parents, author, and time | Permanently |
+
+### What drafts and versions cost
+
+Versions work as they do in Git. Each distinct text or tree is stored once, and a
+version lists the hashes it uses. All drafts of a project share this history.
+
+| Creating | Adds |
+| --- | --- |
+| A version, after editing one scene | That scene's text, a list of hashes, and its annotations |
+| A draft | One small row. Its live tree and Yjs document are created when someone first edits it. |
+
+For the *Earnest* fixture, the list of hashes is about 10 KB, the tree about 31 KB,
+and the Yjs document about 140 KB. A draft that has been edited therefore adds
+about 170 KB. The Yjs document cannot be shared, because each draft's copy changes
+independently.
 
 ## Versions
 
@@ -213,8 +256,8 @@ Comparing with the peak also catches slow deletion. An author never has to
 remember to save, or to end a turn.
 
 Versions hold plain text, not CRDT data, because a CRDT does not keep deleted
-text by default. The tree and text must be captured at the same moment, together
-with the annotations. Each turn records the versions before and after it, so we
+text by default. The tree, text, and annotations must be captured at the same
+moment. Each turn records the versions before and after it, so we
 can always show what it changed.
 
 Restoring a version makes a new edit that changes the live text back. Replacing
@@ -282,7 +325,7 @@ Agent changes are accepted by default.
 ## Merging
 
 Landing agent work, undoing it, and merging one draft into another share the same
-three-way merge. It matches nodes by `$id` and texts by text ID. It is planned as
+three-way merge. It matches nodes and annotations by `$id`, and texts by text ID. It is planned as
 `core/merge.ts`: a function from three versions to a merged project and a list of
 conflicts, with no storage of its own.
 
@@ -302,8 +345,8 @@ it needs before the author accepts it.
 ## Import, export, and backup
 
 - **Export** writes one version in today's layout: `project.json` and `files/`,
-  with short text inline. Anyone who wants Git can commit that folder. Text IDs
-  are left out.
+  with short text and annotations inside `project.json`. Anyone who wants Git can
+  commit that folder. Text IDs are left out.
 - **Import** always creates a new project or draft, and never overwrites one.
   Texts are matched by node `$id` and field name, so a field renamed outside the
   app looks like one text removed and another added. Uploaded files are not
@@ -332,6 +375,7 @@ commits later if that becomes useful.
 | [session.ts](../core/session.ts) rejects an edit after any other change | Reject only real conflicts |
 | [history.ts](../core/history.ts) reads and writes Git commits | Read and write versions |
 | [journal.ts](../core/journal.ts) makes file writes atomic | Database transactions do this |
+| [annotations.ts](../core/annotations.ts) maps offsets through every edit | Still used in agent workspaces. Live drafts use relative positions. |
 | No merge | Add `core/merge.ts` |
 
 ## Open questions
@@ -339,19 +383,9 @@ commits later if that becomes useful.
 - **Typing in the same passage.** Do authors need it? If one person at a time per
   passage is enough, we could save whole texts with a revision number and have no
   CRDT.
-- **Where annotations live.** Today they are a list in `project.json`, and each
-  stores where it starts and ends as character offsets. Typing before an
-  annotation would then change the tree, which only the service may write. This
-  must be settled before live editing includes annotations.
-  - *Positions.* Yjs has relative positions, which stay with a particular
-    character. They stop working if a text is rebuilt from plain text, for
-    example in a new draft. We could then search for the annotation's saved
-    words, and detach it if they are not found.
-  - *Records.* Each annotation could be its own row. Adding or resolving a note
-    would then not change the tree.
-  - *Cut and paste.* Should annotations follow text that is cut and pasted? The
-    clipboard could carry them, so that we reattach only when we know where the
-    text went. Today a detached annotation never reattaches.
+- **Annotations and cut and paste.** Should annotations follow text that is cut
+  and pasted? The clipboard could carry them, so that we reattach only when we
+  know where the text went. Until then they detach, and keep their original words.
 - **Offline work.** This design assumes authors are usually connected. Working
   for days without a connection, or reorganizing scenes offline, would need more
   in the browser.
