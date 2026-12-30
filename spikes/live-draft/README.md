@@ -92,7 +92,8 @@ Postgres: tree, text edits, text snapshot, annotations, content, versions
 - **Storage:** our own module, using ordinary SQL.
 - **Database:** real Postgres in its own process, from the npm package
   `embedded-postgres`, so nothing has to be installed on the system. The plan was
-  to use PGlite, but [stage 2](#stage-2-survive-crashes) ruled it out.
+  to use PGlite, but its wrapper for several connections has a bug; see
+  [stage 2](#stage-2-survive-crashes).
 
 ## Stages
 
@@ -250,11 +251,19 @@ showed that a precaution was not needed, so we removed it.
 These tests stop the server and the database suddenly. They do not show what
 happens when the machine loses power.
 
-**PGlite is ruled out.** With a transaction open on one connection,
-`pglite-server` 0.3.4 gave other connections the wrong answers about half the time.
-Real Postgres gave none in 141,753 queries. The npm package takes about 340 MB, and
-its programs come from a third party. To use another copy of Postgres, set
-`POSTGRES_BIN` to the folder that holds `initdb` and `postgres`.
+**We use real Postgres, not PGlite.** PGlite itself works correctly: used directly,
+with four callers and transactions, it gave no wrong answers. But it has only one
+connection, and the crash tests need several, from two processes. Sharing it
+through its wrapper, `pglite-server`, is what fails. With a transaction open on one
+connection, others got the wrong answers about half the time (`pglite-socket`
+0.3.4 and 0.3.5). This is a known bug,
+[electric-sql/pglite#1046](https://github.com/electric-sql/pglite/issues/1046),
+still open in December 2026: the wrapper can mix up messages from different
+connections. Real Postgres gave no wrong answers in 141,753 queries.
+
+The npm package takes about 340 MB, and its programs come from a third party. To
+use another copy of Postgres, set `POSTGRES_BIN` to the folder that holds `initdb`
+and `postgres`.
 
 **Rules that the storage code depends on:**
 

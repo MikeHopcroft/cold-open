@@ -367,8 +367,10 @@ commits later if that becomes useful.
   Postgres, so the server needs no persistent disk.
 - Development runs on the local machine without building containers. The npm
   package `embedded-postgres` provides real Postgres without installing it on the
-  system. PGlite is not suitable: the `live-draft` spike found that it gives wrong
-  answers when several connections share it.
+  system. PGlite works, but has only one connection. Its wrapper for sharing it
+  among several has a bug that gives wrong answers, as the
+  [`live-draft` spike](../spikes/live-draft/README.md#stage-2-survive-crashes)
+  found.
 - One server is enough at first. With several, a change saved by one must reach
   browsers connected to another, for example through Postgres `LISTEN/NOTIFY`.
 
