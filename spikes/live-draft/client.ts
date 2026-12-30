@@ -1,5 +1,4 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket, WebSocketStatus } from '@hocuspocus/provider';
-import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { anchorAt, locate } from './anchors.ts';
 import type { Anchor, Range } from './anchors.ts';
@@ -8,7 +7,7 @@ import type { Annotation, AnnotationChange, AnnotationView } from './annotations
 import { decode, encode } from './messages.ts';
 import type { Message } from './messages.ts';
 import type { Tree } from './store.ts';
-import type { Change, Outcome, Request } from './structure.ts';
+import type { Change, DeletedItem, Outcome, Request } from './structure.ts';
 
 export interface ClientOptions {
   readonly url: string;
@@ -43,6 +42,10 @@ export class DraftClient {
   readonly #waiting = new Map<string, { readonly message: Message; readonly resolve: (outcome: Outcome) => void }>();
   #changing = false;
   readonly #undo = new Map<string, Y.UndoManager>();
+  #deleted: readonly DeletedItem[] = [];
+  /** When each edit that is not stored yet was made, oldest first. */
+  #unsaved: { readonly edit: number; readonly at: number }[] = [];
+  readonly #listeners = new Set<() => void>();
 
   constructor(options: ClientOptions) {
     this.#options = options;
@@ -53,7 +56,7 @@ export class DraftClient {
       delay: firstRetry,
       minDelay: firstRetry,
       maxDelay: longestRetry,
-      WebSocketPolyfill: class extends WebSocket {
+      WebSocketPolyfill: class extends globalThis.WebSocket {
         constructor(url: string) {
           super(url);
           keep(this);
@@ -73,14 +76,16 @@ export class DraftClient {
         this.#send({ type: 'hello', revision: this.#revision, annotationRevision: this.#annotationRevision });
         // The first attempts may have been lost, or done without our hearing of it.
         for (const { message } of this.#waiting.values()) this.#send(message);
+        this.#notify();
       },
       onOpen: () => clearTimeout(this.#retryTimer),
-      onClose: () => this.#retry(),
+      onClose: () => { this.#retry(); this.#notify(); },
       onAuthenticationFailed: () => this.#retry(),
     });
     this.document.on('update', (_update: Uint8Array, origin: unknown) => {
       if (origin === this.provider) return;
-      this.#lastEdit++;
+      this.#unsaved.push({ edit: ++this.#lastEdit, at: Date.now() });
+      this.#notify();
       this.#saveTimer ??= setTimeout(() => {
         this.#saveTimer = undefined;
         this.#checkpoint();
@@ -129,6 +134,10 @@ export class DraftClient {
     return this.#annotations.map((annotation) => view(this.document, annotation));
   }
 
+  get annotationRevision(): number {
+    return this.#annotationRevision;
+  }
+
   /** Adds a note to part of a text. Resolves with the note's ID in `node`. */
   annotate(text: string, range: Range, note: string): Promise<Outcome> {
     return this.changeAnnotation({ op: 'annotate', id: crypto.randomUUID(), anchor: anchorAt(this.document, text, range), note });
@@ -140,14 +149,16 @@ export class DraftClient {
     return this.#ask(request, { type: 'annotation', request, change });
   }
 
-  /**
-   * Undoes this author's last edits to a text. Undoing a deletion makes new
-   * characters, which nobody else can connect to the old ones, so this also attaches
-   * the annotations that the deletion had cut short or detached.
-   */
+  /** Undoes this author's last edits to a text. */
   undo(text: string): void {
-    const manager = this.#undo.get(text);
-    if (!manager?.undo()) return;
+    this.undoManager(text).undo();
+  }
+
+  /**
+   * Undoing a deletion makes new characters, which nobody else can connect to the
+   * old ones, so this attaches the annotations that it had cut short or detached.
+   */
+  #attachAgain(text: string): void {
     const anchors: Record<string, Anchor> = {};
     for (const annotation of this.#annotations) {
       if (annotation.text !== text) continue;
@@ -169,14 +180,44 @@ export class DraftClient {
   }
 
   text(id: string): Y.Text {
-    const text = this.document.getText(id);
-    if (!this.#undo.has(id)) this.#undo.set(id, new Y.UndoManager(text));
-    return text;
+    this.undoManager(id);
+    return this.document.getText(id);
+  }
+
+  /** Editors share this, so that any way of undoing also attaches notes again. */
+  undoManager(id: string): Y.UndoManager {
+    let manager = this.#undo.get(id);
+    if (!manager) {
+      manager = new Y.UndoManager(this.document.getText(id));
+      manager.on('stack-item-popped', () => this.#attachAgain(id));
+      this.#undo.set(id, manager);
+    }
+    return manager;
+  }
+
+  /** When the oldest edit that is not stored yet was made. */
+  get unsavedSince(): number | undefined {
+    return this.#unsaved[0]?.at;
+  }
+
+  /** What can be restored. */
+  get deleted(): readonly DeletedItem[] {
+    return this.#deleted;
+  }
+
+  /** Calls back after any change except to text, which can be observed itself. Returns a function that stops it. */
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #notify(): void {
+    for (const listener of this.#listeners) listener();
   }
 
   /** Drops the connection without a goodbye, as a lost network would. It then reconnects by itself. */
   dropConnection(): void {
-    this.#raw?.terminate();
+    (this.#raw as { terminate?: () => void } | undefined)?.terminate?.();
   }
 
   disconnect(): void {
@@ -211,11 +252,14 @@ export class DraftClient {
     if (message?.type === 'tree' && message.revision > this.#revision) {
       this.#tree = message.tree;
       this.#revision = message.revision;
+      this.#deleted = message.deleted;
+      this.#notify();
       this.#options.onTree?.(message.tree, message.revision);
     }
     if (message?.type === 'annotations' && message.revision > this.#annotationRevision) {
       this.#annotations = message.annotations;
       this.#annotationRevision = message.revision;
+      this.#notify();
     }
     if (message?.type === 'reply') {
       this.#waiting.get(message.request)?.resolve(message.outcome);
@@ -225,6 +269,8 @@ export class DraftClient {
     this.#retryDelay = firstRetry;
     if (message.edit <= this.#storedEdit) return;
     this.#storedEdit = message.edit;
+    this.#unsaved = this.#unsaved.filter(({ edit }) => edit > message.edit);
+    this.#notify();
     if (this.saved) this.#options.onSaved?.();
   }
 

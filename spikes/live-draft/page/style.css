@@ -1,0 +1,46 @@
+:root { font: 15px/1.5 -apple-system, system-ui, sans-serif; color: #222; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, select { font: inherit; font-size: 13px; padding: 1px 8px; border: 1px solid #ccc; border-radius: 5px; background: #fff; cursor: pointer; }
+button:hover { background: #f2f2f2; }
+/* Each pane scrolls by itself. If the page scrolled, a change to the outline would move what someone is writing. */
+.app { display: grid; grid: auto minmax(0, 1fr) / 280px minmax(0, 1fr) 260px; height: 100vh; overflow: hidden; }
+header { grid-column: 1 / -1; display: flex; gap: 14px; align-items: center; padding: 6px 14px; border-bottom: 1px solid #ddd; font-size: 13px; }
+header h1 { font-size: 15px; margin: 0; }
+.spacer { flex: 1; }
+.saved { min-width: 90px; color: #777; }
+.saved.late { color: #b04000; font-weight: 600; }
+.person { padding: 1px 8px; border-radius: 9px; color: #fff; }
+.outline, .side { min-height: 0; overflow-y: auto; padding: 10px; font-size: 13px; }
+.outline { border-right: 1px solid #ddd; }
+.side { border-left: 1px solid #ddd; }
+.outline h2, .side h2 { font-size: 13px; margin: 12px 0 4px; display: flex; justify-content: space-between; }
+.scene-link { display: flex; gap: 4px; width: 100%; text-align: left; border: 0; padding: 2px 6px; }
+.scene-link.open { background: #e6eefb; }
+.scene-link .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 4px; align-self: center; }
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 24px; gap: 8px; }
+.tools { display: flex; gap: 6px; }
+.banner { background: #fff3e0; border: 1px solid #f0c080; border-radius: 6px; padding: 8px 12px; }
+.title { font-size: 21px; font-weight: 600; }
+.beats { max-height: 32vh; overflow-y: auto; flex: none; }
+.beat { display: flex; gap: 6px; align-items: start; }
+.beat > :first-child { flex: 1; min-width: 0; }
+.beat .small { visibility: hidden; }
+.beat:hover .small, .beat:focus-within .small { visibility: visible; }
+.beat.gone { opacity: 0.55; }
+.scene-text { flex: 1; min-height: 0; border-top: 1px solid #eee; font-family: Georgia, serif; font-size: 16px; }
+.scene-text > div, .scene-text .cm-editor { height: 100%; }
+/* Plain text and its editor must look the same, so that nothing moves when one replaces the other. */
+.inline { cursor: text; white-space: break-spaces; overflow-wrap: anywhere; word-break: break-word; min-height: 1.5em; }
+.inline.empty { color: #aaa; }
+.cm-editor.cm-focused { outline: none !important; }
+.cm-editor .cm-scroller { font-family: inherit; line-height: inherit; }
+.cm-editor .cm-content { padding: 0; }
+.cm-editor .cm-line { padding: 0; }
+.note-mark { background: #fff1a8; }
+.note { border: 1px solid #e5d98a; background: #fffdf0; border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+.note.resolved { opacity: 0.5; }
+.note q { color: #777; font-size: 12px; }
+.message { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #333; color: #fff; border-radius: 8px; padding: 10px 14px; display: flex; gap: 10px; align-items: center; }
+.message button { color: #222; }

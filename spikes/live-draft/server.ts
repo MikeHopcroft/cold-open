@@ -6,7 +6,7 @@ import { locate } from './anchors.ts';
 import type { Annotation, AnnotationChange } from './annotations.ts';
 import type { DraftStore, Tree } from './store.ts';
 import { decide } from './structure.ts';
-import type { Outcome, Request } from './structure.ts';
+import type { DeletedItem, Outcome, Request } from './structure.ts';
 
 /** The y-protocols message types that beforeSync reports. */
 const syncStep1 = 0;
@@ -29,6 +29,7 @@ interface Live {
   revision: number;
   annotations: readonly Annotation[];
   annotationRevision: number;
+  deleted: readonly DeletedItem[];
   /** Who last typed in each text, and when. */
   readonly recent: Map<string, { readonly by: string; readonly at: number }>;
   queue: Promise<unknown>;
@@ -93,8 +94,8 @@ export async function startServer(
       }
     }
   };
-  const treeMessage = ({ tree, revision }: Live, by?: string, op?: string) =>
-    encode({ type: 'tree', revision, tree, ...(by ? { by } : {}), ...(op ? { op } : {}) });
+  const treeMessage = ({ tree, revision, deleted }: Live, by?: string, op?: string) =>
+    encode({ type: 'tree', revision, tree, deleted, ...(by ? { by } : {}), ...(op ? { op } : {}) });
 
   const annotationsMessage = ({ annotations, annotationRevision: revision }: Live) => encode({ type: 'annotations', revision, annotations });
 
@@ -127,7 +128,7 @@ export async function startServer(
     const before = state.revision;
     if (changed) {
       if (changed.text) Y.applyUpdate(document, changed.text, { source: 'local' });
-      Object.assign(state, { tree: changed.tree, revision: changed.revision });
+      Object.assign(state, { tree: changed.tree, revision: changed.revision, deleted: changed.deleted });
     } else if (attempts > 1) {
       await insist(() => catchUp(document, draft));
     }
@@ -168,6 +169,7 @@ export async function startServer(
     port,
     address: '127.0.0.1',
     quiet: true,
+    stopOnSignals: false, // It would end the process before the caller could tidy up.
 
     async onAuthenticate({ token }) {
       if (!token) throw new Error('An author is required.');

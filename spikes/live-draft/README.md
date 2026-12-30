@@ -1,7 +1,7 @@
 # Live draft
 
-**Status: in progress.** Stages 1 to 4 are done, and stage 5 has not been started.
-See the [findings](#findings).
+**Status: in progress.** Stages 1 to 4 are done. The page for stage 5 is ready to
+try. See the [findings](#findings).
 
 ## Question
 
@@ -47,6 +47,10 @@ then here, and then:
 npm test
 ```
 
+To try the page, run `npm run page`. To test it in two browsers, run
+`npm run test:page`, which needs the browser from
+`npx playwright install chromium`.
+
 The tests start Postgres in its own process, with its data in a temporary folder,
 and remove both afterwards.
 
@@ -67,6 +71,7 @@ and remove both afterwards.
 | [anchors.ts](anchors.ts) | Where an annotation is attached |
 | [annotations.ts](annotations.ts) | Annotations, and what can be done to them |
 | [annotations.test.ts](annotations.test.ts) | Stage 4 |
+| [page/](page) | Stage 5: the page, its server, and its tests |
 | [measure.ts](measure.ts) | How the number of edits affects loading and folding |
 
 ## Scope
@@ -166,14 +171,23 @@ Structural requests go to the service, which sends the new tree to everyone.
 ### 5. Try it by hand
 
 A small page with an outline, titles and beats that become editors when clicked,
-and one scene editor. Open it in two browsers.
+and one scene editor. Run `npm run page`, and open the two addresses that it prints
+in two windows, side by side.
 
-- [ ] Your cursor, selection, and scroll position stay put while someone else
+Checked by tests in Chromium:
+
+- [x] Your cursor, selection, and scroll position stay put while someone else
       moves, renames, or edits nearby.
-- [ ] Clicking into a text does not make it jump.
-- [ ] The saved indicator is accurate and not distracting.
-- [ ] The message for a deleted scene is clear, and Restore works.
-- [ ] Closing a tab with unsaved edits warns the author.
+- [x] Clicking into a text does not make it jump.
+- [x] The saved indicator is accurate.
+- [x] Someone in a deleted scene is told, keeps writing, and can restore it.
+- [x] Closing a tab with unsaved edits warns the author.
+
+To judge by hand, also in Safari, which the tests do not cover:
+
+- [ ] Is the saved indicator calm enough? "Show every save" gives the other kind.
+- [ ] Is it clear what happened when someone deletes your scene?
+- [ ] What is it like when the database is slow or down? The page can pretend.
 
 **Decide:** whether it feels calm enough, and whether typing in the same passage
 is useful or confusing.
@@ -415,3 +429,25 @@ so when its work lands, the service can attach them where the core put them.
   restored.
 - Cutting and pasting still detaches notes. Attaching them again could work as it
   does after an undo.
+
+### Stage 5: try it by hand (waiting for people to try it)
+
+Twelve tests drive two browsers with real typing and clicks, and measure where things
+are on the screen. They pass, and passed in five repeated runs. They found problems
+that the real client should avoid:
+
+| Problem | What to do |
+| --- | --- |
+| When someone added lines above, the text that others were reading or writing jumped down. | Make CodeMirror measure at once after each edit from someone else. By itself it corrects the scroll position later, and can forget to, because the other author's cursor moves with their text. See [editor.tsx](page/editor.tsx). |
+| When a scene moved to another act, the outline changed height and the whole page moved. | Let each pane scroll by itself, never the page. |
+| Clicking a beat could change where its lines wrapped. | Plain text needs the same font, spacing, and `white-space: break-spaces` as the editor. |
+| A new beat did not open for typing. | The new tree arrives before the reply to the request that added it, so expect either order. |
+| The browser's own Undo command would not have brought notes back. | Attach notes again whenever Yjs undoes something, not only for our own key. |
+
+**The saved indicator** says "Saved" unless an edit has waited for more than 3
+seconds. So it does not change while someone types, and it is right about everything
+typed before then. If saving fails, it says for how long, or that the latest writing
+is only on this computer.
+
+Between clicking "Add beat" and the server's reply, anything typed is lost. That is
+a few milliseconds here, but would be noticeable with a slow connection.

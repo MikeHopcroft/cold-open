@@ -1,6 +1,6 @@
 import type { Annotation, AnnotationChange } from './annotations.ts';
 import type { Tree } from './store.ts';
-import type { Outcome, Request } from './structure.ts';
+import type { DeletedItem, Outcome, Request } from './structure.ts';
 
 /**
  * Our own messages, sent beside the Yjs ones.
@@ -17,7 +17,8 @@ export type Message =
   | { readonly type: 'checkpoint'; readonly edit: number }
   | { readonly type: 'stored'; readonly edit: number }
   | { readonly type: 'hello'; readonly revision: number; readonly annotationRevision: number }
-  | { readonly type: 'tree'; readonly revision: number; readonly tree: Tree; readonly by?: string; readonly op?: string }
+  | { readonly type: 'tree'; readonly revision: number; readonly tree: Tree; readonly deleted: readonly DeletedItem[];
+    readonly by?: string; readonly op?: string }
   | { readonly type: 'annotations'; readonly revision: number; readonly annotations: readonly Annotation[] }
   | { readonly type: 'request'; readonly request: Request }
   | { readonly type: 'annotation'; readonly request: string; readonly change: AnnotationChange }

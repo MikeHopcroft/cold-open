@@ -63,6 +63,19 @@ export interface Deleted {
   readonly author: string;
 }
 
+/** What a browser needs to offer to restore something. */
+export interface DeletedItem {
+  readonly node: string;
+  readonly author: string;
+  /** The ID of the text that names it best, if it has one. */
+  readonly label: string | undefined;
+}
+
+export function describeDeleted({ node, author, subtree }: Omit<Deleted, 'place'>): DeletedItem {
+  const text = (subtree.title ?? subtree.name ?? subtree.text) as { $text: string } | undefined;
+  return { node, author, label: text?.$text };
+}
+
 export interface Situation {
   readonly tree: Tree;
   /** Structural edits made after the revision that the author saw. */

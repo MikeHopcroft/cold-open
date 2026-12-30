@@ -4,7 +4,8 @@ import pg from 'pg';
 import * as Y from 'yjs';
 import { anchorAt, locate } from './anchors.ts';
 import type { Annotation, AnnotationChange, PlacedAnnotation } from './annotations.ts';
-import type { Decision, Deleted, LogEntry, Outcome, Place, Request, Situation } from './structure.ts';
+import { describeDeleted } from './structure.ts';
+import type { Decision, Deleted, DeletedItem, LogEntry, Outcome, Place, Request, Situation } from './structure.ts';
 
 /**
  * A draft in Postgres: its tree, its annotations, and its text as a Yjs
@@ -30,6 +31,7 @@ export interface LiveDraft {
   readonly revision: number;
   readonly annotations: readonly Annotation[];
   readonly annotationRevision: number;
+  readonly deleted: readonly DeletedItem[];
   /** The snapshot, if any, and then the newer edits. */
   readonly updates: readonly Uint8Array[];
 }
@@ -162,7 +164,7 @@ function newTexts(texts: ReadonlyMap<string, string>): Uint8Array {
 export interface TreeChange {
   readonly outcome: Outcome;
   /** The new state, if this call changed anything. */
-  readonly changed?: { readonly tree: Tree; readonly revision: number; readonly text?: Uint8Array };
+  readonly changed?: { readonly tree: Tree; readonly revision: number; readonly deleted: readonly DeletedItem[]; readonly text?: Uint8Array };
 }
 
 export class DraftStore {
@@ -226,7 +228,7 @@ export class DraftStore {
       const { rows: since } = await client.query<LogEntry>(
         'select revision, author, op, node from structural_edit where draft = $1 and revision > $2 order by revision', [draft, request.seen]);
       const { rows: deleted } = await client.query<{ node: string; subtree: string; place: string; author: string }>(
-        'select node, subtree, place, author from deleted_node where draft = $1', [draft]);
+        'select node, subtree, place, author from deleted_node where draft = $1 order by deleted_at', [draft]);
       const decision = decide({
         tree: JSON.parse(row.tree) as Tree, since,
         deleted: deleted.map((item) => ({
@@ -250,11 +252,14 @@ export class DraftStore {
       if (text) await client.query('insert into text_edit (draft, author, data) values ($1, $2, $3)', [draft, author, Buffer.from(text)]);
       await this.#afterStep('change:text');
       const revision = row.revision + 1;
+      const left = deleted.filter((item) => item.node !== node).map((item) => describeDeleted({ ...item, subtree: JSON.parse(item.subtree) as Deleted['subtree'] }));
       await client.query('update draft set tree = $2, revision = $3 where id = $1', [draft, JSON.stringify(tree), revision]);
       await this.#afterStep('change:tree');
       await this.#log(client, draft, { revision, author, op: request.change.op, node }, request.id);
       await this.#afterStep('change:logged');
-      return { outcome: { done: true, revision, node }, changed: { tree, revision, ...(text ? { text } : {}) } };
+      return { outcome: { done: true, revision, node }, changed: {
+        tree, revision, deleted: removed ? [...left, describeDeleted({ ...removed, author })] : left, ...(text ? { text } : {}),
+      } };
     });
     await this.#afterStep('change:committed');
     return result;
@@ -308,17 +313,21 @@ export class DraftStore {
   /** One statement, so that a fold cannot move edits into the snapshot between two reads. */
   async load(draft: string): Promise<LiveDraft> {
     const { rows } = await this.#pool.query<{
-      tree: string; revision: number; annotation_revision: number; annotations: Annotation[]; snapshot: Buffer | null; edits: Buffer[];
+      tree: string; revision: number; annotation_revision: number; annotations: Annotation[];
+      deleted: { node: string; author: string; subtree: string }[]; snapshot: Buffer | null; edits: Buffer[];
     }>(`
       select tree, revision, annotation_revision, snapshot,
         array(select data from text_edit where draft = $1 order by id) as edits,
-        (select coalesce(json_agg(to_jsonb(a) - 'draft' order by id), '[]') from annotation a where draft = $1) as annotations
+        (select coalesce(json_agg(to_jsonb(a) - 'draft' order by id), '[]') from annotation a where draft = $1) as annotations,
+        (select coalesce(json_agg(json_build_object('node', node, 'author', author, 'subtree', subtree) order by deleted_at), '[]')
+          from deleted_node where draft = $1) as deleted
       from draft where id = $1`, [draft]);
     const row = rows[0];
     if (!row) throw new Error(`No draft ${draft}.`);
     return {
       tree: JSON.parse(row.tree) as Tree, revision: row.revision,
       annotations: row.annotations, annotationRevision: row.annotation_revision,
+      deleted: row.deleted.map((item) => describeDeleted({ ...item, subtree: JSON.parse(item.subtree) as Deleted['subtree'] })),
       updates: [...(row.snapshot ? [row.snapshot] : []), ...row.edits].map((data) => new Uint8Array(data)),
     };
   }

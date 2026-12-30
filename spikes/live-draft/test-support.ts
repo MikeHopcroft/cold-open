@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { loadProject } from '../../core/project.ts';
 import type { DraftClient } from './client.ts';
 import type { DraftStore } from './store.ts';
 import { toTree } from './tree.ts';
+
+// Unlike the one in Node, this can drop a connection without a goodbye.
+globalThis.WebSocket = WebSocket as unknown as typeof globalThis.WebSocket;
 
 /** The ID of the one text most tests edit, and a tree that holds it. */
 export const scene = 'scene';

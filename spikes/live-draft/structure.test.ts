@@ -310,7 +310,7 @@ test('a client ignores a tree that is older than its own', async (t) => {
   done(await ana.change({ op: 'move', node: scenes(ana, 0)[0]!.$id, to: sceneTo(ana, 1, null) }));
   const current = ana.tree;
   // One server always sends trees in order, but several would not.
-  ana.provider.receiveStateless(encode({ type: 'tree', revision: 1, tree: old }));
+  ana.provider.receiveStateless(encode({ type: 'tree', revision: 1, tree: old, deleted: [] }));
   assert.deepEqual([ana.revision, ana.tree], [2, current]);
 });
 
