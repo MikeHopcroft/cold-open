@@ -9,7 +9,9 @@ import { DraftClient } from './client.ts';
 import { Database, freePort } from './database.ts';
 import type { Command, Reply } from './main.ts';
 import { DraftStore } from './store.ts';
-import { pause, read, scene, sceneTree, storedText, until, wordsOf } from './test-support.ts';
+import { earnest, pause, read, scene, sceneTree, storedText, until, wordsOf } from './test-support.ts';
+import { indexTree } from './tree.ts';
+import type { Node } from './tree.ts';
 
 /** Stage 2: no confirmed edit is lost, whenever the server is killed. */
 
@@ -138,7 +140,12 @@ async function setUp(t: TestContext) {
     await until(() => [...authors.map((author) => author.client), newcomer].every((client) => read(client) === text), 'everyone sees the stored text');
     return wordsOf(text).sort();
   };
-  return { draft, store, server, write, check, finish };
+  const open = (author: string, name: string) => {
+    const client = new DraftClient({ url: server.url, draft: name, author });
+    t.after(() => client.destroy());
+    return client;
+  };
+  return { draft, store, server, write, open, check, finish };
 }
 
 const saveSteps = ['save:received', 'save:committed', 'confirm:ready', 'confirm:sent'];
@@ -146,6 +153,10 @@ const versionSteps = ['state:locked', 'version:content', 'version:written', 'ver
 const foldSteps = ['fold:locked', 'fold:snapshot', 'fold:deleted', 'fold:committed'];
 const restoreSteps = [
   'state:locked', 'version:written', 'version:covered', 'restore:edited', 'restore:tree', 'restore:committed', 'restore:applied',
+];
+
+const changeSteps = [
+  'change:locked', 'change:text', 'change:tree', 'change:logged', 'change:committed', 'change:applied', 'change:sent',
 ];
 
 for (const [operation, steps] of [['save', saveSteps], ['version', versionSteps], ['fold', foldSteps]] as const) {
@@ -196,6 +207,37 @@ for (const step of restoreSteps) {
     const old = new Set(history.flatMap(({ texts }) => wordsOf(texts.get(scene)!)));
     assert.deepEqual(author.typed.filter((word) => !live.has(word) && !old.has(word)), []);
     if (!restored) assert.equal(live.size, author.typed.length);
+  });
+}
+
+for (const step of changeSteps) {
+  test(`killed while changing the tree, at ${step}`, async (t) => {
+    const { draft, store, server, open } = await setUp(t);
+    const { tree, texts } = await earnest();
+    const project = `${draft}-earnest`;
+    await store.createDraft(project, tree, texts);
+    await server.start();
+    const client = open('Ana', project);
+    await until(() => client.online, 'Ana has the draft');
+    const act = (((client.tree!.script as Node).acts as Node[])[0]!);
+    const scenes = (act.scenes as Node[]).length;
+    server.send({ run: 'crash', at: step });
+    const answer = client.change({ op: 'insert', to: { parent: act.$id, field: 'scenes', after: null }, texts: { title: 'The Garden' } });
+    await until(() => !server.running, 'the server has killed itself');
+
+    // Either all of it is stored or none of it.
+    const during = await store.load(project);
+    assert.equal(during.revision, ['change:committed', 'change:applied', 'change:sent'].includes(step) ? 2 : 1);
+    await server.start();
+    const outcome = await answer;
+    assert.ok(outcome.done);
+    // Ana did nothing more, and her scene was added exactly once.
+    const after = await store.load(project);
+    assert.equal(after.revision, 2);
+    assert.equal((((after.tree.script as Node).acts as Node[])[0]!.scenes as Node[]).length, scenes + 1);
+    await until(() => client.revision === 2, 'Ana has the new tree');
+    const { $text } = indexTree(client.tree!).get(outcome.node)!.node.title as { $text: string };
+    await until(() => client.text($text).toString() === 'The Garden', 'Ana has the title');
   });
 }
 

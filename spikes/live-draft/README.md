@@ -1,7 +1,8 @@
 # Live draft
 
-**Status: in progress.** Stages 1 and 2 are done, and stages 3 to 5 have not been
-started. See the [findings](#findings).
+**Status: in progress.** Stages 1 and 2 are done. Stage 3 is written but not
+finished; see [where it stands](#stage-3-in-progress). Stages 4 and 5 have not been
+started.
 
 ## Question
 
@@ -312,3 +313,32 @@ slow. One author typed for 8 seconds with a delay added to each save:
 - Making versions and folding use the same thread as live editing. When a test did
   both constantly, saving fell behind three clients making about 750 edits a
   second. If this matters in practice, move that work to another thread.
+
+### Stage 3: in progress
+
+The code and tests exist ([tree.ts](tree.ts), [structure.ts](structure.ts),
+[structure.test.ts](structure.test.ts), and tree changes in
+[crash.test.ts](crash.test.ts)), and all 68 tests passed.
+
+**Left to do:**
+
+- Find a rare failure. Twice, in about 360 kills, a test named "killed while running
+  fold" failed while another test file ran at the same time. It has not happened
+  since. One guess, not checked: another process takes the server's port while it
+  is down, so it cannot start again. To look for it, repeat
+  `ROUNDS=2 node --test structure.test.ts crash.test.ts` and keep the output.
+- Test that a client ignores a tree older than its own, or show that it need not.
+  Of 14 deliberate faults in the code, this is the one that no test caught.
+- Write up the findings, tick the stage 3 checks, and update
+  [collaboration.md](../../docs/collaboration.md).
+
+**Learned so far:**
+
+- Texts can stay as named texts at the top of the Yjs document. These always merge,
+  so browsers may create them, and no map is needed.
+- A request needs only the tree revision that the author saw. The service logs which
+  node each structural edit changed, and works out conflicts from that.
+- Moving and renaming the same node do not conflict, so both are done.
+- Deleting an act that just gained a scene needs a question first. The conflict
+  table does not have this case.
+- The core cannot put a removed node back, so the spike does that itself.

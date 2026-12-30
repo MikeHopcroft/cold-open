@@ -1,8 +1,10 @@
 import { Server } from '@hocuspocus/server';
-import type { Connection } from '@hocuspocus/server';
+import type { Connection, Document } from '@hocuspocus/server';
 import * as Y from 'yjs';
 import { decode, encode } from './messages.ts';
-import type { DraftStore } from './store.ts';
+import type { DraftStore, Tree } from './store.ts';
+import { decide } from './structure.ts';
+import type { Outcome, Request } from './structure.ts';
 
 /** The y-protocols message types that beforeSync reports. */
 const syncStep1 = 0;
@@ -15,6 +17,18 @@ interface Progress {
   /** A checkpoint that arrived before then. */
   waiting: number | undefined;
 }
+
+/** A draft that is open on this server. */
+interface Live {
+  tree: Tree;
+  revision: number;
+  /** Who last typed in each text, and when. */
+  readonly recent: Map<string, { readonly by: string; readonly at: number }>;
+  queue: Promise<unknown>;
+}
+
+/** Someone who typed this recently, in milliseconds, is asked about before their scene is deleted. */
+const typingTime = 10_000;
 
 export interface DraftServer {
   readonly url: string;
@@ -31,7 +45,7 @@ export interface ServerOptions {
 
 /** Serves drafts over WebSockets. The token is the author's name; there is no sign-in in this spike. */
 export async function startServer(
-  store: Pick<DraftStore, 'save' | 'load' | 'restore'>, { port = 0, afterStep }: ServerOptions = {},
+  store: Pick<DraftStore, 'save' | 'load' | 'restore' | 'changeTree'>, { port = 0, afterStep }: ServerOptions = {},
 ): Promise<DraftServer> {
   let stopping = false;
   const progress = new WeakMap<Connection, Progress>();
@@ -45,11 +59,74 @@ export async function startServer(
     connection.sendStateless(encode({ type: 'stored', edit }));
     await afterStep?.('confirm:sent');
   };
+
+  const live = new Map<string, Live>();
   /** Brings a document in memory up to date with the store. Applying an edit twice is harmless. */
   const catchUp = async (document: Y.Doc, draft: string) => {
-    const { updates } = await store.load(draft);
+    const { tree, revision, updates } = await store.load(draft);
     document.transact(() => updates.forEach((update) => Y.applyUpdate(document, update)));
+    const state = live.get(draft);
+    if (state) Object.assign(state, { tree, revision });
+    else live.set(draft, { tree, revision, recent: new Map(), queue: Promise.resolve() });
   };
+  /**
+   * Until memory matches the store, authors would see something else than is saved.
+   * So after a failure that may have been stored even so, this keeps trying.
+   */
+  const insist = async <T>(work: () => Promise<T>): Promise<T> => {
+    for (;;) {
+      try {
+        return await work();
+      } catch (error) {
+        if (stopping) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
+  };
+  const treeMessage = ({ tree, revision }: Live, by?: string, op?: string) =>
+    encode({ type: 'tree', revision, tree, ...(by ? { by } : {}), ...(op ? { op } : {}) });
+
+  /**
+   * Runs one piece of work on a draft at a time, in the order asked, so that trees
+   * are sent in the order they were made. Holds the document open, so that it cannot
+   * be loaded again halfway through.
+   */
+  const inOrder = async <T>(draft: string, work: (document: Document, state: Live) => Promise<T>): Promise<T> => {
+    const direct = await server.hocuspocus.openDirectConnection(draft);
+    const state = live.get(draft)!;
+    const result = state.queue.then(() => work(direct.document!, state));
+    state.queue = result.catch(() => undefined);
+    try {
+      return await result;
+    } finally {
+      await direct.disconnect();
+    }
+  };
+
+  const changeTree = (draft: string, author: string, request: Request) => inOrder(draft, async (document, state): Promise<Outcome> => {
+    const typing = (texts: ReadonlySet<string>) => [...state.recent].find(([text, { by, at }]) =>
+      texts.has(text) && by !== author && Date.now() - at < typingTime)?.[1].by;
+    let attempts = 0;
+    // Trying again is safe, because a request that was stored is not done twice.
+    const { outcome, changed } = await insist(() => {
+      attempts++;
+      return store.changeTree(draft, author, request, (situation) => decide(request.change, { ...situation, typing }));
+    });
+    const before = state.revision;
+    if (changed) {
+      if (changed.text) Y.applyUpdate(document, changed.text, { source: 'local' });
+      Object.assign(state, { tree: changed.tree, revision: changed.revision });
+    } else if (attempts > 1) {
+      await insist(() => catchUp(document, draft));
+    }
+    await afterStep?.('change:applied');
+    if (state.revision > before) {
+      document.flush(); // Sends new texts before the tree that uses them.
+      document.broadcastStateless(treeMessage(state, author, request.change.op));
+    }
+    await afterStep?.('change:sent');
+    return outcome;
+  });
 
   const server = new Server<{ author: string }>({
     port,
@@ -63,7 +140,18 @@ export async function startServer(
 
     async onLoadDocument({ document, documentName }) {
       await catchUp(document, documentName);
+      document.on('afterTransaction', ({ origin, changed }: Y.Transaction) => {
+        const by = (origin as { connection?: Connection<{ author: string }> } | null)?.connection?.context.author;
+        if (!by) return;
+        for (const [text, value] of document.share) {
+          if (changed.has(value)) live.get(documentName)!.recent.set(text, { by, at: Date.now() });
+        }
+      });
       return document;
+    },
+
+    async afterUnloadDocument({ documentName }) {
+      live.delete(documentName);
     },
 
     // Hocuspocus handles one connection's messages in order, and waits for this hook
@@ -86,8 +174,23 @@ export async function startServer(
 
     // A checkpoint follows the edits it covers. Before the connection has caught up,
     // an earlier edit may have been lost with the previous connection, so it waits.
-    async onStateless({ connection, payload }) {
+    async onStateless({ connection, payload, documentName }) {
       const message = decode(payload);
+      if (message?.type === 'hello') {
+        // The connection already gets new trees, so none can be missed in between.
+        await inOrder(documentName, async (_document, tree) => {
+          if (tree.revision > message.revision) connection.sendStateless(treeMessage(tree));
+        });
+      }
+      if (message?.type === 'request') {
+        try {
+          const outcome = await changeTree(documentName, connection.context.author, message.request);
+          connection.sendStateless(encode({ type: 'reply', request: message.request.id, outcome }));
+        } catch (error) {
+          // Only while stopping. The client asks again when it reconnects.
+          if (!stopping) throw error;
+        }
+      }
       if (message?.type !== 'checkpoint') return;
       const state = progressOf(connection);
       if (state.caughtUp) await confirm(connection, message.edit);
@@ -97,31 +200,17 @@ export async function startServer(
   await server.listen();
   return {
     url: `ws://127.0.0.1:${server.address.port}`,
-    async restore(draft, version, author) {
-      // Hold the document open first, so that it cannot be loaded halfway through.
-      const direct = await server.hocuspocus.openDirectConnection(draft, { author });
+    restore: (draft, version, author) => inOrder(draft, async (document, state) => {
       try {
-        const document = direct.document!;
-        try {
-          Y.applyUpdate(document, await store.restore(draft, version, author), { source: 'local' });
-        } catch (error) {
-          // It may have been stored even so, and no client will send this edit again.
-          // Until memory matches the store, authors would see something else than is saved.
-          while (!stopping) {
-            try {
-              await catchUp(document, draft);
-              break;
-            } catch {
-              await new Promise((resolve) => setTimeout(resolve, 200));
-            }
-          }
-          throw error;
-        }
-        await afterStep?.('restore:applied');
+        Y.applyUpdate(document, await store.restore(draft, version, author), { source: 'local' });
       } finally {
-        await direct.disconnect();
+        // Also after a failure, because it may have been stored even so.
+        await insist(() => catchUp(document, draft));
+        document.flush();
+        document.broadcastStateless(treeMessage(state, author, 'version'));
       }
-    },
+      await afterStep?.('restore:applied');
+    }),
     stop: async () => {
       stopping = true;
       await server.destroy();

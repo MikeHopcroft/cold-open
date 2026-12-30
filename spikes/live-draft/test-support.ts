@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import * as Y from 'yjs';
+import { loadProject } from '../../core/project.ts';
 import type { DraftClient } from './client.ts';
 import type { DraftStore } from './store.ts';
+import { toTree } from './tree.ts';
 
 /** The ID of the one text most tests edit, and a tree that holds it. */
 export const scene = 'scene';
@@ -26,4 +30,9 @@ export async function storedText(store: DraftStore, draft: string, id = scene): 
   const document = new Y.Doc();
   for (const update of (await store.load(draft)).updates) Y.applyUpdate(document, update);
   return document.getText(id).toString();
+}
+
+/** The Earnest fixture as a new draft's tree and texts. */
+export async function earnest() {
+  return toTree(await loadProject(fs, fileURLToPath(new URL('../../fixtures/earnest', import.meta.url))));
 }

@@ -1,22 +1,35 @@
+import type { Tree } from './store.ts';
+import type { Outcome, Request } from './structure.ts';
+
 /**
- * Our own messages, sent beside the Yjs ones to confirm that edits are stored.
+ * Our own messages, sent beside the Yjs ones.
+ *
+ * To confirm edits: a client numbers its own edits. A checkpoint asks whether
+ * everything up to an edit is stored, and the server answers only once it is.
  * Hocuspocus's "synced" signal cannot do this; see the findings in README.md.
  *
- * A client numbers its own edits. A checkpoint asks whether everything up to an
- * edit is stored, and the server answers only once it is.
+ * To share the tree: a client says which revision it has, and the server sends
+ * the whole tree if it has a newer one, and again after every change.
  */
 export type Message =
   | { readonly type: 'checkpoint'; readonly edit: number }
-  | { readonly type: 'stored'; readonly edit: number };
+  | { readonly type: 'stored'; readonly edit: number }
+  | { readonly type: 'hello'; readonly revision: number }
+  | { readonly type: 'tree'; readonly revision: number; readonly tree: Tree; readonly by?: string; readonly op?: string }
+  | { readonly type: 'request'; readonly request: Request }
+  | { readonly type: 'reply'; readonly request: string; readonly outcome: Outcome };
+
+const types = new Set<unknown>(['checkpoint', 'stored', 'hello', 'tree', 'request', 'reply'] satisfies Message['type'][]);
 
 export function encode(message: Message): string {
   return JSON.stringify(message);
 }
 
+/** Checks only the type. A real server must also check the contents, which come from a browser. */
 export function decode(text: string): Message | undefined {
   try {
     const value = JSON.parse(text) as Partial<Message> | null;
-    if ((value?.type === 'checkpoint' || value?.type === 'stored') && Number.isSafeInteger(value.edit)) return value as Message;
+    if (types.has(value?.type)) return value as Message;
   } catch {
     // Not one of ours.
   }

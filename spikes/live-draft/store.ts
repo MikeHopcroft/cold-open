@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { diff } from '@codemirror/merge';
 import pg from 'pg';
 import * as Y from 'yjs';
+import type { Decision, Deleted, LogEntry, Outcome, Place, Request, Situation } from './structure.ts';
 
 /**
  * A draft in Postgres: its tree, its annotations, and its text as a Yjs
@@ -85,6 +86,26 @@ const schema = `
     tree text not null references content (hash),
     texts text not null,
     annotations text not null
+  );
+  create table if not exists structural_edit (
+    draft text not null references draft (id),
+    revision integer not null,
+    request text not null,
+    author text not null,
+    made_at timestamptz not null default now(),
+    op text not null,
+    node text,
+    primary key (draft, revision),
+    unique (draft, request)
+  );
+  create table if not exists deleted_node (
+    draft text not null references draft (id),
+    node text not null,
+    subtree text not null,
+    place text not null,
+    author text not null,
+    deleted_at timestamptz not null default now(),
+    primary key (draft, node)
   );`;
 
 function textIds(value: unknown, found = new Set<string>()): Set<string> {
@@ -116,6 +137,19 @@ function rewrite(text: Y.Text, wanted: string): void {
   }
 }
 
+/** An edit that fills texts nobody has used yet. */
+function newTexts(texts: ReadonlyMap<string, string>): Uint8Array {
+  const document = new Y.Doc();
+  document.transact(() => texts.forEach((text, id) => document.getText(id).insert(0, text)));
+  return Y.encodeStateAsUpdate(document);
+}
+
+export interface TreeChange {
+  readonly outcome: Outcome;
+  /** The new state, if this call changed anything. */
+  readonly changed?: { readonly tree: Tree; readonly revision: number; readonly text?: Uint8Array };
+}
+
 export class DraftStore {
   readonly #pool: pg.Pool;
   readonly #afterStep: (step: string) => void | Promise<void>;
@@ -131,8 +165,9 @@ export class DraftStore {
     await this.#pool.query(schema);
   }
 
-  async createDraft(draft: string, tree: Tree): Promise<void> {
-    await this.#pool.query('insert into draft (id, tree) values ($1, $2)', [draft, JSON.stringify(tree)]);
+  async createDraft(draft: string, tree: Tree, texts: ReadonlyMap<string, string> = new Map()): Promise<void> {
+    await this.#pool.query('insert into draft (id, tree, snapshot) values ($1, $2, $3)',
+      [draft, JSON.stringify(tree), texts.size ? Buffer.from(newTexts(texts)) : null]);
   }
 
   /** Saves a text edit. Resolves only after it is committed. */
@@ -154,6 +189,65 @@ export class DraftStore {
       await client.query('update draft set tree = $2, annotations = $3, revision = revision + 1 where id = $1',
         [draft, JSON.stringify(change.tree), JSON.stringify(change.annotations)]);
     });
+  }
+
+  /**
+   * Makes one structural edit, if `decide` allows it. Repeating a request that was
+   * done returns the first outcome and changes nothing.
+   */
+  async changeTree(
+    draft: string, author: string, request: Request,
+    decide: (situation: Omit<Situation, 'typing'>) => Decision,
+  ): Promise<TreeChange> {
+    const result = await this.#transaction(async (client): Promise<TreeChange> => {
+      const { rows: [row] } = await client.query<{ tree: string; revision: number }>(
+        'select tree, revision from draft where id = $1 for no key update', [draft]);
+      if (!row) throw new Error(`No draft ${draft}.`);
+      await this.#afterStep('change:locked');
+      const { rows: [earlier] } = await client.query<{ revision: number; node: string }>(
+        'select revision, node from structural_edit where draft = $1 and request = $2', [draft, request.id]);
+      if (earlier) return { outcome: { done: true, ...earlier } };
+
+      const { rows: since } = await client.query<LogEntry>(
+        'select revision, author, op, node from structural_edit where draft = $1 and revision > $2 order by revision', [draft, request.seen]);
+      const { rows: deleted } = await client.query<{ node: string; subtree: string; place: string; author: string }>(
+        'select node, subtree, place, author from deleted_node where draft = $1', [draft]);
+      const decision = decide({
+        tree: JSON.parse(row.tree) as Tree, since,
+        deleted: deleted.map((item) => ({
+          ...item, subtree: JSON.parse(item.subtree) as Deleted['subtree'], place: JSON.parse(item.place) as Place,
+        })),
+      });
+      if ('refusal' in decision) return { outcome: { done: false, refusal: decision.refusal } };
+      const { node, tree, texts, removed } = decision;
+      if (!tree) return { outcome: { done: true, revision: row.revision, node } };
+
+      if (removed) {
+        // Deleting is a risky change, so the state before it becomes a version.
+        await this.#writeVersion(client, draft, author, await this.#lock(client, draft));
+        await client.query(`
+          insert into deleted_node (draft, node, subtree, place, author) values ($1, $2, $3, $4, $5)
+          on conflict (draft, node) do update set subtree = $3, place = $4, author = $5, deleted_at = now()`,
+          [draft, node, JSON.stringify(removed.subtree), JSON.stringify(removed.place), author]);
+      }
+      if (request.change.op === 'restore') await client.query('delete from deleted_node where draft = $1 and node = $2', [draft, node]);
+      const text = texts?.size ? newTexts(texts) : undefined;
+      if (text) await client.query('insert into text_edit (draft, author, data) values ($1, $2, $3)', [draft, author, Buffer.from(text)]);
+      await this.#afterStep('change:text');
+      const revision = row.revision + 1;
+      await client.query('update draft set tree = $2, revision = $3 where id = $1', [draft, JSON.stringify(tree), revision]);
+      await this.#afterStep('change:tree');
+      await this.#log(client, draft, { revision, author, op: request.change.op, node }, request.id);
+      await this.#afterStep('change:logged');
+      return { outcome: { done: true, revision, node }, changed: { tree, revision, ...(text ? { text } : {}) } };
+    });
+    await this.#afterStep('change:committed');
+    return result;
+  }
+
+  async deleted(draft: string): Promise<string[]> {
+    const { rows } = await this.#pool.query<{ node: string }>('select node from deleted_node where draft = $1 order by deleted_at', [draft]);
+    return rows.map((row) => row.node);
   }
 
   /** One statement, so that a fold cannot move edits into the snapshot between two reads. */
@@ -215,6 +309,7 @@ export class DraftStore {
       await this.#afterStep('restore:edited');
       await client.query('update draft set tree = $2, annotations = $3, revision = revision + 1 where id = $1',
         [draft, JSON.stringify(target.tree), JSON.stringify(target.annotations)]);
+      await this.#log(client, draft, { revision: state.revision + 1, author, op: 'version', node: null }, randomUUID());
       await this.#afterStep('restore:tree');
       return edit;
     });
@@ -266,6 +361,11 @@ export class DraftStore {
       ...row, edits: edits.map((edit) => edit.id),
       document: toDocument([...(row.snapshot ? [row.snapshot] : []), ...edits.map((edit) => edit.data)]),
     };
+  }
+
+  async #log(client: pg.PoolClient, draft: string, entry: LogEntry, request: string): Promise<void> {
+    await client.query('insert into structural_edit (draft, revision, request, author, op, node) values ($1, $2, $3, $4, $5, $6)',
+      [draft, entry.revision, request, entry.author, entry.op, entry.node]);
   }
 
   async #writeVersion(client: pg.PoolClient, draft: string, author: string, state: State): Promise<string> {
