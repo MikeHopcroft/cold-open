@@ -208,11 +208,14 @@ project, and anything narrower is done by hand.
 
 ## Saving
 
-- The browser sends small text edits every second or two, and shows "Saved" only
-  after Postgres has stored them. Unsent edits wait in a small local queue.
+- The browser sends small text edits about three times a second, and shows "Saved"
+  only after Postgres has stored them. Others see an edit only once it is stored,
+  so a longer delay would make live editing feel slow. Unsent edits wait in a small
+  local queue.
 - Loading a draft reads its latest text snapshot and then applies newer edits.
-  From time to time the service folds edits into a new snapshot, in one
-  transaction.
+  Once a version covers about 10,000 edits, the service folds them into a new
+  snapshot, in one transaction. This discards who typed what, so it is not done
+  sooner.
 - We write this storage code ourselves. It protects people's writing, so it needs
   tests that inject a crash at each step, as the [journal](../core/journal.ts)
   has now.
@@ -362,8 +365,10 @@ commits later if that becomes useful.
 
 - One Node server provides the web app, the API, and WebSockets. State is in
   Postgres, so the server needs no persistent disk.
-- Development runs on the local machine without building containers. PGlite, an
-  embedded Postgres, may remove the need to install a database.
+- Development runs on the local machine without building containers. The npm
+  package `embedded-postgres` provides real Postgres without installing it on the
+  system. PGlite is not suitable: the `live-draft` spike found that it gives wrong
+  answers when several connections share it.
 - One server is enough at first. With several, a change saved by one must reach
   browsers connected to another, for example through Postgres `LISTEN/NOTIFY`.
 
@@ -394,7 +399,6 @@ commits later if that becomes useful.
 - **One conflict does not block the rest.** The draft may be briefly
   inconsistent, for example with a character renamed everywhere but one line. Is
   that acceptable?
-- **How long to keep individual text edits** after a version covers them.
 - **New scene slugs.** A new scene needs a slug before it has a title. When
   should a placeholder such as `new-scene` be replaced?
 - **Permanent removal.** What do the law and our authors require before we open

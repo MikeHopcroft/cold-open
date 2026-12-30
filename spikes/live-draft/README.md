@@ -1,7 +1,7 @@
 # Live draft
 
-**Status: in progress.** Stage 1 is done. Stage 2 is written but not finished; see
-[where stage 2 stands](#stage-2-in-progress). Stages 3 to 5 have not been started.
+**Status: in progress.** Stages 1 and 2 are done, and stages 3 to 5 have not been
+started. See the [findings](#findings).
 
 ## Question
 
@@ -47,7 +47,7 @@ then here, and then:
 npm test
 ```
 
-The tests start PGlite in its own process, with its data in a temporary folder,
+The tests start Postgres in its own process, with its data in a temporary folder,
 and remove both afterwards.
 
 | File | Purpose |
@@ -55,9 +55,13 @@ and remove both afterwards.
 | [server.ts](server.ts) | Hocuspocus, storing each edit before applying it |
 | [client.ts](client.ts) | One author's copy of a draft, and its "saved" state |
 | [messages.ts](messages.ts) | The messages that confirm edits |
-| [store.ts](store.ts) | Text edits in Postgres |
-| [database.ts](database.ts) | Starts and kills PGlite |
+| [store.ts](store.ts) | Drafts, edits, and versions in Postgres |
+| [main.ts](main.ts) | The server as its own process, which can kill itself at a given step |
+| [database.ts](database.ts) | Starts and stops Postgres |
 | [confirm.test.ts](confirm.test.ts) | Stage 1 |
+| [versions.test.ts](versions.test.ts) | Stage 2: versions, folding, and restoring |
+| [crash.test.ts](crash.test.ts) | Stage 2: killing the server. `ROUNDS=200` makes the random test longer. |
+| [measure.ts](measure.ts) | How the number of edits affects loading and folding |
 
 ## Scope
 
@@ -86,16 +90,9 @@ Postgres: tree, text edits, text snapshot, annotations, content, versions
 - **Text:** `yjs`, with `y-codemirror.next` in the web page.
 - **Server:** Hocuspocus, chosen in [stage 1](#stage-1-confirm-only-what-is-stored).
 - **Storage:** our own module, using ordinary SQL.
-- **Database:** PGlite, run as its own process with
-  [`pglite-server`](https://pglite.dev/docs/pglite-socket), so that our server
-  can be killed separately. We connect with an ordinary Postgres client, so
-  changing to real Postgres is only a change of address.
-  - In a short test, killing the PGlite process itself 12 times during continuous
-    inserts lost no confirmed rows.
-  - It shares one connection among its clients. A second client waited while the
-    first had a transaction open, so it cannot test locking between transactions.
-  - It runs with `fsync` off, so it cannot show that data survives a power
-    failure.
+- **Database:** real Postgres in its own process, from the npm package
+  `embedded-postgres`, so nothing has to be installed on the system. The plan was
+  to use PGlite, but [stage 2](#stage-2-survive-crashes) ruled it out.
 
 ## Stages
 
@@ -120,16 +117,17 @@ The server runs as a separate process that the test can kill. Each scripted
 author types words that are unique, and the test keeps its own record of which
 were confirmed.
 
-- [ ] Kill the server at every step of saving, folding, and creating a version.
+- [x] Kill the server at every step of saving, folding, and creating a version.
       After a restart, every confirmed word is there, and no word appears twice.
-- [ ] Kill it at random moments during continuous typing, many times over, with
+- [x] Kill it at random moments during continuous typing, many times over, with
       the same result.
-- [ ] A version holds the text, tree, and annotations from one moment, even while
+- [x] A version holds the text, tree, and annotations from one moment, even while
       people type.
-- [ ] Restoring a version works while clients are connected.
-- [ ] Once these pass on PGlite, run them again on real Postgres.
+- [x] Restoring a version works while clients are connected.
+- [x] All of these pass on real Postgres.
 
-**Decide:** whether the storage design holds, and how often to fold edits.
+**Decided:** the storage design holds. Fold a draft once it has 10,000 edits that a
+version covers.
 
 ### 3. Change the tree while people type
 
@@ -194,7 +192,7 @@ database calls to see how the design behaves with a slower one.
 ### Stage 1: confirm only what is stored
 
 **"Saved" can be trusted in every case we tried, but not with Hocuspocus's own
-signal.** Nine tests pass, and passed on every one of 18 repeated runs. They
+signal.** Nine tests pass, first on PGlite and now on real Postgres. They
 include killing the database process, and three clients making 600 random edits
 through 27 to 42 dropped connections and failed saves. No edit was lost or
 repeated, and no client said "saved" while an edit it could see was not stored.
@@ -229,8 +227,8 @@ Reconsider if stage 3 needs more workarounds of this kind.
   clients saw an edit after about 1 ms and "Saved" took about 2 ms (medians). A
   hosted database will be slower.
 - Each batch of edits is one row and one message, so the batching delay sets both
-  the number of rows and how live the editing feels. The tests use 5 to 20 ms. A
-  real value still has to be chosen.
+  the number of rows and how live the editing feels. [Stage 2](#stage-2-survive-crashes)
+  suggests a value.
 - An edit can be stored more than once, if its confirmation was lost. This is
   harmless, because applying a Yjs edit twice changes nothing.
 - A row's author is whoever sent it.
@@ -239,29 +237,69 @@ Reconsider if stage 3 needs more workarounds of this kind.
 - Each text is a named text at the top of the Yjs document for now, not an entry
   in a map that only the service adds to. Stage 3 changes this.
 
-### Stage 2: in progress
+### Stage 2: survive crashes
 
-The code and tests exist ([versions.test.ts](versions.test.ts),
-[crash.test.ts](crash.test.ts), [main.ts](main.ts), [measure.ts](measure.ts)), and
-all 39 tests pass. A longer run of 200 random kills also passed: 12,318 words
-typed, 883 versions made, and nothing lost or repeated.
+**No confirmed edit was lost, whenever we killed the server.** The tests kill it at
+20 points in saving, making a version, folding, and restoring, and at random
+moments while three people type. After each kill they look in the database itself,
+because clients would send a restarted server whatever it had lost. A long run of
+200 random kills covered 12,318 words and 883 versions, and nothing was lost or
+repeated. We broke the code in ten ways. The tests caught nine, and the tenth
+showed that a precaution was not needed, so we removed it.
 
-**Left to do:**
+These tests stop the server and the database suddenly. They do not show what
+happens when the machine loses power.
 
-- Update the rest of this README, which still describes PGlite, and tick the
-  stage 2 checks.
-- Decide how often to fold.
+**PGlite is ruled out.** With a transaction open on one connection,
+`pglite-server` 0.3.4 gave other connections the wrong answers about half the time.
+Real Postgres gave none in 141,753 queries. The npm package takes about 340 MB, and
+its programs come from a third party. To use another copy of Postgres, set
+`POSTGRES_BIN` to the folder that holds `initdb` and `postgres`.
 
-**Learned so far:**
+**Rules that the storage code depends on:**
 
-- **PGlite is out.** With a transaction open on one connection, `pglite-server`
-  gave other connections the wrong answers about half the time. The spike now runs
-  real Postgres from the npm package `embedded-postgres`, or from `POSTGRES_BIN`.
-- After a crash, an edit can be stored before one it depends on. Folding must
-  carry it along, not refuse it.
-- Folding must delete exactly the rows it read, because rows can commit out of
-  order.
-- Restoring must save the current state in the same transaction.
-- Making a version blocks the server's one thread, for about 16 ms at 1,800 edits
-  and 73 ms at 10,000. With versions and folding running constantly, saving fell
-  behind about 750 edits a second.
+| Rule | Otherwise |
+| --- | --- |
+| Folding deletes exactly the rows it read, not a range of IDs. | Rows can commit out of order, so it could delete an edit that it never saw. |
+| Folding carries along an edit whose predecessor is missing. | A crash can lose one edit on its way to the server, and the next is then stored first. Our first version refused to fold these, which the random test found. |
+| Restoring saves the current state in the same transaction. | Words stored between the two steps would be in neither the draft nor its history. |
+| After a failed restore, the server reads the draft again until it succeeds. | The restore may have been stored after all, and no client would send it again. |
+| Loading a draft is one SQL statement. | A fold between two statements could hide edits. |
+| Making a version locks the draft with `for no key update`. | A plain `for update` would stop people from saving until the version is done. |
+
+**How often to fold.** Folding makes loading faster, but it discards who typed what
+and when. Loading stays quick for a long time, so there is no hurry:
+
+| Edits not folded | Load | Make a version | Fold | Load afterwards |
+| --- | --- | --- | --- | --- |
+| 1,800 | 14 ms | 16 ms | 10 ms | 4 ms |
+| 10,000 | 57 ms | 73 ms | 39 ms | 13 ms |
+| 50,000 | 356 ms | 470 ms | 281 ms | 127 ms |
+
+Folding at 10,000 edits keeps loading and versions under 100 ms here. At 120 saves
+a minute, that is more than an hour of steady typing by one author. Run
+`npm run measure` to repeat this.
+
+**How long to batch edits.** We suggest 300 ms. Everyone else waits for the batch
+and then for the database, so batching for a second would make live editing feel
+slow. One author typed for 8 seconds with a delay added to each save:
+
+| Batch | Added delay | Others see it (median / 95%) | Saves a minute |
+| --- | --- | --- | --- |
+| 100 ms | 20 ms | 127 / 130 ms | 285 |
+| 300 ms | 20 ms | 208 / 329 ms | 113 |
+| 300 ms | 100 ms | 305 / 408 ms | 98 |
+| 1,000 ms | 20 ms | 692 / 1,028 ms | 45 |
+
+**Worth knowing for later stages:**
+
+- "Saved" is true only when *every* edit is stored, so during steady typing it
+  appears only in pauses. The page in stage 5 needs something calmer than a label
+  that keeps changing, such as a warning only when edits have waited too long.
+- The server stores one connection's edits one at a time. If the database takes
+  longer than the batch, edits queue up. They are safe, but not yet saved.
+- Nothing decides *when* to make a version or to fold yet. The tests ask for each
+  one.
+- Making versions and folding use the same thread as live editing. When a test did
+  both constantly, saving fell behind three clients making about 750 edits a
+  second. If this matters in practice, move that work to another thread.
