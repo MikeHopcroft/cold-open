@@ -1,7 +1,7 @@
 # Live draft
 
-**Status: in progress.** Stages 1 to 3 are done, and stages 4 and 5 have not been
-started. See the [findings](#findings).
+**Status: in progress.** Stages 1 to 4 are done, and stage 5 has not been started.
+See the [findings](#findings).
 
 ## Question
 
@@ -54,7 +54,7 @@ and remove both afterwards.
 | --- | --- |
 | [server.ts](server.ts) | Hocuspocus, storing each edit before applying it |
 | [client.ts](client.ts) | One author's copy of a draft, and its "saved" state |
-| [messages.ts](messages.ts) | The messages that confirm edits and share the tree |
+| [messages.ts](messages.ts) | The messages that confirm edits and share the tree and annotations |
 | [store.ts](store.ts) | Drafts, edits, and versions in Postgres |
 | [main.ts](main.ts) | The server as its own process, which can kill itself at a given step |
 | [database.ts](database.ts) | Starts and stops Postgres |
@@ -64,6 +64,9 @@ and remove both afterwards.
 | [tree.ts](tree.ts) | Converts between a draft and the core's project model |
 | [structure.ts](structure.ts) | Structural edits, and what conflicts |
 | [structure.test.ts](structure.test.ts) | Stage 3 |
+| [anchors.ts](anchors.ts) | Where an annotation is attached |
+| [annotations.ts](annotations.ts) | Annotations, and what can be done to them |
+| [annotations.test.ts](annotations.test.ts) | Stage 4 |
 | [measure.ts](measure.ts) | How the number of edits affects loading and folding |
 
 ## Scope
@@ -151,12 +154,14 @@ Structural requests go to the service, which sends the new tree to everyone.
 
 ### 4. Annotations
 
-- [ ] Ranges follow typing by other people, without any annotation being saved.
-- [ ] Ranges match the core's rules in
-      [annotations.ts](../../core/annotations.ts) for the same random edits.
-- [ ] Ranges are exact after a version is restored.
-- [ ] Undoing a deletion: does the annotation come back? The core keeps it
-      detached, so record what Yjs does and choose.
+- [x] Ranges follow typing by other people, without any annotation being saved.
+- [x] Ranges match the core's rules in
+      [annotations.ts](../../core/annotations.ts) for the same random edits, until
+      an edit deletes the first or last character. After that they can differ.
+- [x] Ranges are exact after a version is restored.
+- [x] Undoing a deletion brings the annotation back, for everyone.
+
+**Decided:** keep annotations as separate records with Yjs positions.
 
 ### 5. Try it by hand
 
@@ -364,3 +369,49 @@ sleep prevented, about 1,300 kills passed. On a Mac, run long tests with
 
 **Not covered:** the server trusts the contents of the messages it receives. A real
 one must check them, and must also check who may change what.
+
+### Stage 4: annotations
+
+**Notes stay on their words while people type, and nothing is saved to keep them
+there.** They also survive folding, a restart, and moving, deleting, or restoring
+their scene. Restoring a version puts them back exactly. In a random test, three
+clients made about 1,400 edits, undos, and notes through about 30 dropped
+connections, and all ended with the same notes in the same places. A version built
+from the database alone agreed with them. We broke the code in 11 ways, and the
+tests caught each one.
+
+**Undo needs care.** When someone undoes a deletion, Yjs makes new characters, and
+only that person's browser knows that they replace the old ones. By default, that
+browser would show the note in place while everyone else saw it detached. So:
+
+- browsers turn that default off, and all see the same; and
+- after an undo, the browser that did it asks the server to attach the notes again.
+
+This is better than the core's rule, by which a detached note never comes back.
+
+**Ranges differ from the core's in two everyday cases.** Until an edit deletes the
+first or last character of the words, the two always agree. Yjs ranges also always
+cover every original character that is left. For a note on "set the letter":
+
+| Edit | Yjs | Core |
+| --- | --- | --- |
+| Replace "letter" with "note", at once | set the | set the note |
+| Replace "letter" by typing "note" | set the | set the n |
+| Replace "She set" with "Mara put" | Mara put the letter | the letter |
+
+We accept these. Neither method is always better, and following the core's rules
+would mean saving notes as people type. The first case matters for agents, which
+replace whole words at once. An agent workspace maps notes with the core's rules,
+so when its work lands, the service can attach them where the core put them.
+
+**Worth knowing for later:**
+
+- After a reconnection, the server must have the client's missed edits before it
+  handles a note, because the note may be on words that have not arrived.
+- Every change to a note sends all of the draft's notes to everyone, and an undo
+  sends one request for all the notes that it affects. An earlier version sent one
+  for each note and reloaded the draft each time, and fell seconds behind.
+- Notes on a deleted scene are not in versions, but are kept for when the scene is
+  restored.
+- Cutting and pasting still detaches notes. Attaching them again could work as it
+  does after an undo.

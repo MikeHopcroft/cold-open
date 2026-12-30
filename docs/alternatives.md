@@ -156,7 +156,7 @@ We send the tree as plain JSON rather than as a second, read-only Yjs document. 
 | In the tree, with character offsets | As the core does now | Typing before an annotation changes the tree, which only the service may write |
 | **One record each, with Yjs relative positions (chosen)** | Nothing to save as people type; notes do not change the tree | Positions work only within one draft, so versions must store offsets |
 
-We tried ten edits around an annotation in Yjs: typing before, after, inside, and at each edge, deleting part or all of it, and replacing it. Every range matched the rules in [annotations.ts](../core/annotations.ts).
+The [`live-draft` spike](../spikes/live-draft/README.md#stage-4-annotations) compared 30,000 random edits with the rules in [annotations.ts](../core/annotations.ts). The ranges were the same until an edit deleted the first or last character, and could differ after that.
 
 ### How drafts are merged
 

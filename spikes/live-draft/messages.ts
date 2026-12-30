@@ -1,3 +1,4 @@
+import type { Annotation, AnnotationChange } from './annotations.ts';
 import type { Tree } from './store.ts';
 import type { Outcome, Request } from './structure.ts';
 
@@ -9,17 +10,20 @@ import type { Outcome, Request } from './structure.ts';
  * Hocuspocus's "synced" signal cannot do this; see the findings in README.md.
  *
  * To share the tree: a client says which revision it has, and the server sends
- * the whole tree if it has a newer one, and again after every change.
+ * the whole tree if it has a newer one, and again after every change. Annotations
+ * are shared in the same way, with a revision of their own.
  */
 export type Message =
   | { readonly type: 'checkpoint'; readonly edit: number }
   | { readonly type: 'stored'; readonly edit: number }
-  | { readonly type: 'hello'; readonly revision: number }
+  | { readonly type: 'hello'; readonly revision: number; readonly annotationRevision: number }
   | { readonly type: 'tree'; readonly revision: number; readonly tree: Tree; readonly by?: string; readonly op?: string }
+  | { readonly type: 'annotations'; readonly revision: number; readonly annotations: readonly Annotation[] }
   | { readonly type: 'request'; readonly request: Request }
+  | { readonly type: 'annotation'; readonly request: string; readonly change: AnnotationChange }
   | { readonly type: 'reply'; readonly request: string; readonly outcome: Outcome };
 
-const types = new Set<unknown>(['checkpoint', 'stored', 'hello', 'tree', 'request', 'reply'] satisfies Message['type'][]);
+const types = new Set<unknown>(['checkpoint', 'stored', 'hello', 'tree', 'annotations', 'request', 'annotation', 'reply'] satisfies Message['type'][]);
 
 export function encode(message: Message): string {
   return JSON.stringify(message);

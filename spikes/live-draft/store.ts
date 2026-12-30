@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { diff } from '@codemirror/merge';
 import pg from 'pg';
 import * as Y from 'yjs';
+import { anchorAt, locate } from './anchors.ts';
+import type { Annotation, AnnotationChange, PlacedAnnotation } from './annotations.ts';
 import type { Decision, Deleted, LogEntry, Outcome, Place, Request, Situation } from './structure.ts';
 
 /**
@@ -16,7 +18,6 @@ import type { Decision, Deleted, LogEntry, Outcome, Place, Request, Situation } 
 
 /** Only what versions need: any object with a $text names a text. The rest is the core's. */
 export type Tree = Readonly<Record<string, unknown>>;
-export type Annotations = Readonly<Record<string, unknown>>;
 
 export interface StoredEdit {
   readonly author: string;
@@ -27,6 +28,8 @@ export interface StoredEdit {
 export interface LiveDraft {
   readonly tree: Tree;
   readonly revision: number;
+  readonly annotations: readonly Annotation[];
+  readonly annotationRevision: number;
   /** The snapshot, if any, and then the newer edits. */
   readonly updates: readonly Uint8Array[];
 }
@@ -38,7 +41,7 @@ export interface Version {
   readonly createdAt: Date;
   readonly tree: Tree;
   readonly texts: ReadonlyMap<string, string>;
-  readonly annotations: Annotations;
+  readonly annotations: readonly PlacedAnnotation[];
 }
 
 export interface StoreOptions {
@@ -50,7 +53,7 @@ interface State {
   readonly tree: string;
   readonly revision: number;
   readonly head: string | null;
-  readonly annotations: string;
+  readonly annotations: readonly Annotation[];
   readonly document: Y.Doc;
   readonly edits: readonly string[];
 }
@@ -60,7 +63,7 @@ const schema = `
     id text primary key,
     tree text not null,
     revision integer not null default 1,
-    annotations text not null default '{}',
+    annotation_revision integer not null default 1,
     head uuid,
     snapshot bytea
   );
@@ -97,6 +100,18 @@ const schema = `
     node text,
     primary key (draft, revision),
     unique (draft, request)
+  );
+  create table if not exists annotation (
+    draft text not null references draft (id),
+    id text not null,
+    author text not null,
+    text text not null,
+    "start" text,
+    "end" text,
+    quote text not null,
+    body text not null,
+    resolved boolean not null default false,
+    primary key (draft, id)
   );
   create table if not exists deleted_node (
     draft text not null references draft (id),
@@ -179,15 +194,15 @@ export class DraftStore {
 
   /** Saves a new tree with the text and annotations that belong with it. */
   async saveStructure(
-    draft: string, author: string, change: { tree: Tree; annotations: Annotations; text?: Uint8Array },
+    draft: string, author: string, change: { tree: Tree; annotations?: readonly Annotation[]; text?: Uint8Array },
   ): Promise<void> {
     await this.#transaction(async (client) => {
       await this.#lock(client, draft);
       if (change.text) {
         await client.query('insert into text_edit (draft, author, data) values ($1, $2, $3)', [draft, author, Buffer.from(change.text)]);
       }
-      await client.query('update draft set tree = $2, annotations = $3, revision = revision + 1 where id = $1',
-        [draft, JSON.stringify(change.tree), JSON.stringify(change.annotations)]);
+      await client.query('update draft set tree = $2, revision = revision + 1 where id = $1', [draft, JSON.stringify(change.tree)]);
+      if (change.annotations) await this.#replaceAnnotations(client, draft, change.annotations, () => true);
     });
   }
 
@@ -245,6 +260,46 @@ export class DraftStore {
     return result;
   }
 
+  /**
+   * Adds or changes an annotation. Doing the same change twice has the same result,
+   * so it can be repeated safely. Returns undefined if there is no such annotation.
+   */
+  async changeAnnotation(
+    draft: string, author: string, change: AnnotationChange, quote = '',
+  ): Promise<{ readonly annotations: readonly Annotation[]; readonly annotationRevision: number; readonly text?: Uint8Array } | undefined> {
+    const result = await this.#transaction(async (client) => {
+      await client.query('select from draft where id = $1 for no key update', [draft]);
+      let text: Uint8Array | undefined;
+      let count: number | null = 1;
+      if (change.op === 'annotate') {
+        const body = `note-${change.id}`;
+        const { text: target, start, end } = change.anchor;
+        const { rowCount } = await client.query(`
+          insert into annotation (draft, id, author, text, "start", "end", quote, body) values ($1, $2, $3, $4, $5, $6, $7, $8)
+          on conflict do nothing`, [draft, change.id, author, target, start, end, quote, body]);
+        if (rowCount) {
+          text = newTexts(new Map([[body, change.note]]));
+          await client.query('insert into text_edit (draft, author, data) values ($1, $2, $3)', [draft, author, Buffer.from(text)]);
+        }
+      } else if (change.op === 'attach') {
+        // Some may have been removed meanwhile, which is not a problem.
+        for (const [id, { text: target, start, end }] of Object.entries(change.anchors)) {
+          await client.query('update annotation set text = $3, "start" = $4, "end" = $5 where draft = $1 and id = $2', [draft, id, target, start, end]);
+        }
+      } else if (change.op === 'resolve') {
+        ({ rowCount: count } = await client.query('update annotation set resolved = $3 where draft = $1 and id = $2', [draft, change.id, change.resolved]));
+      } else {
+        await client.query('delete from annotation where draft = $1 and id = $2', [draft, change.id]);
+      }
+      if (!count) return undefined;
+      const { rows: [row] } = await client.query<{ annotation_revision: number }>(
+        'update draft set annotation_revision = annotation_revision + 1 where id = $1 returning annotation_revision', [draft]);
+      return { annotations: await this.#annotations(client, draft), annotationRevision: row!.annotation_revision, ...(text ? { text } : {}) };
+    });
+    await this.#afterStep('annotation:committed');
+    return result;
+  }
+
   async deleted(draft: string): Promise<string[]> {
     const { rows } = await this.#pool.query<{ node: string }>('select node from deleted_node where draft = $1 order by deleted_at', [draft]);
     return rows.map((row) => row.node);
@@ -252,14 +307,18 @@ export class DraftStore {
 
   /** One statement, so that a fold cannot move edits into the snapshot between two reads. */
   async load(draft: string): Promise<LiveDraft> {
-    const { rows } = await this.#pool.query<{ tree: string; revision: number; snapshot: Buffer | null; edits: Buffer[] }>(`
-      select tree, revision, snapshot,
-        array(select data from text_edit where draft = $1 order by id) as edits
+    const { rows } = await this.#pool.query<{
+      tree: string; revision: number; annotation_revision: number; annotations: Annotation[]; snapshot: Buffer | null; edits: Buffer[];
+    }>(`
+      select tree, revision, annotation_revision, snapshot,
+        array(select data from text_edit where draft = $1 order by id) as edits,
+        (select coalesce(json_agg(to_jsonb(a) - 'draft' order by id), '[]') from annotation a where draft = $1) as annotations
       from draft where id = $1`, [draft]);
     const row = rows[0];
     if (!row) throw new Error(`No draft ${draft}.`);
     return {
       tree: JSON.parse(row.tree) as Tree, revision: row.revision,
+      annotations: row.annotations, annotationRevision: row.annotation_revision,
       updates: [...(row.snapshot ? [row.snapshot] : []), ...row.edits].map((data) => new Uint8Array(data)),
     };
   }
@@ -307,8 +366,12 @@ export class DraftStore {
       const edit = Y.encodeStateAsUpdate(document, start);
       await client.query('insert into text_edit (draft, author, data) values ($1, $2, $3)', [draft, author, Buffer.from(edit)]);
       await this.#afterStep('restore:edited');
-      await client.query('update draft set tree = $2, annotations = $3, revision = revision + 1 where id = $1',
-        [draft, JSON.stringify(target.tree), JSON.stringify(target.annotations)]);
+      await client.query('update draft set tree = $2, revision = revision + 1 where id = $1', [draft, JSON.stringify(target.tree)]);
+      // The text is now the version's, so its offsets are exact. Annotations on deleted
+      // scenes are not in the version, and stay for when a scene is restored.
+      await this.#replaceAnnotations(client, draft, target.annotations.map(({ range, ...annotation }) => ({
+        ...annotation, ...(range ? anchorAt(document, annotation.text, range) : { start: null, end: null }),
+      })), (annotation) => target.texts.has(annotation.text), state.annotations);
       await this.#log(client, draft, { revision: state.revision + 1, author, op: 'version', node: null }, randomUUID());
       await this.#afterStep('restore:tree');
       return edit;
@@ -351,16 +414,38 @@ export class DraftStore {
 
   /** Locks the draft and reads all of it. Text edits may still arrive, but nothing else can change. */
   async #lock(client: pg.PoolClient, draft: string): Promise<State> {
-    const { rows: [row] } = await client.query<{ tree: string; revision: number; head: string | null; annotations: string; snapshot: Buffer | null }>(
-      'select tree, revision, head, annotations, snapshot from draft where id = $1 for no key update', [draft]);
+    const { rows: [row] } = await client.query<{ tree: string; revision: number; head: string | null; snapshot: Buffer | null }>(
+      'select tree, revision, head, snapshot from draft where id = $1 for no key update', [draft]);
     if (!row) throw new Error(`No draft ${draft}.`);
     await this.#afterStep('state:locked');
     const { rows: edits } = await client.query<{ id: string; data: Buffer }>(
       'select id, data from text_edit where draft = $1 order by id', [draft]);
     return {
-      ...row, edits: edits.map((edit) => edit.id),
+      ...row, annotations: await this.#annotations(client, draft), edits: edits.map((edit) => edit.id),
       document: toDocument([...(row.snapshot ? [row.snapshot] : []), ...edits.map((edit) => edit.data)]),
     };
+  }
+
+  async #annotations(client: pg.PoolClient, draft: string): Promise<Annotation[]> {
+    const { rows } = await client.query<Annotation>(
+      'select id, author, text, "start", "end", quote, body, resolved from annotation where draft = $1 order by id', [draft]);
+    return rows;
+  }
+
+  /** Replaces the annotations that `chosen` picks, and leaves the others. */
+  async #replaceAnnotations(
+    client: pg.PoolClient, draft: string, annotations: readonly Annotation[],
+    chosen: (annotation: Annotation) => boolean, current: readonly Annotation[] = [],
+  ): Promise<void> {
+    const kept = current.filter((annotation) => !chosen(annotation)).map((annotation) => annotation.id);
+    await client.query('delete from annotation where draft = $1 and id <> all($2)', [draft, kept]);
+    for (const { id, author, text, start, end, quote, body, resolved } of annotations) {
+      await client.query(`
+        insert into annotation (draft, id, author, text, "start", "end", quote, body, resolved) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        on conflict (draft, id) do update set text = $4, "start" = $5, "end" = $6, quote = $7, resolved = $9`,
+        [draft, id, author, text, start, end, quote, body, resolved]);
+    }
+    await client.query('update draft set annotation_revision = annotation_revision + 1 where id = $1', [draft]);
   }
 
   async #log(client: pg.PoolClient, draft: string, entry: LogEntry, request: string): Promise<void> {
@@ -377,12 +462,17 @@ export class DraftStore {
       return key;
     };
     const tree = keep(state.tree);
-    const texts = JSON.stringify([...textIds(JSON.parse(state.tree))].sort().map((id) => [id, keep(state.document.getText(id).toString())]));
+    const ids = textIds(JSON.parse(state.tree));
+    const placed = state.annotations.filter(({ text }) => ids.has(text)).map(({ start, end, ...annotation }): PlacedAnnotation =>
+      ({ ...annotation, range: locate(state.document, { text: annotation.text, start, end }) }));
+    placed.forEach(({ body }) => ids.add(body));
+    const annotations = JSON.stringify(placed);
+    const texts = JSON.stringify([...ids].sort().map((id) => [id, keep(state.document.getText(id).toString())]));
 
     const { rows: [head] } = await client.query<{ tree: string; texts: string; annotations: string }>(
       'select tree, texts, annotations from version where id = $1', [state.head]);
     let id = state.head;
-    if (!id || head?.tree !== tree || head.texts !== texts || head.annotations !== state.annotations) {
+    if (!id || head?.tree !== tree || head.texts !== texts || head.annotations !== annotations) {
       id = randomUUID();
       // Sorted, so that two drafts writing the same texts cannot deadlock.
       const sorted = [...bodies].sort(([a], [b]) => (a < b ? -1 : 1));
@@ -390,7 +480,7 @@ export class DraftStore {
         [sorted.map(([key]) => key), sorted.map(([, body]) => body)]);
       await this.#afterStep('version:content');
       await client.query('insert into version (id, draft, parents, author, tree, texts, annotations) values ($1, $2, $3, $4, $5, $6, $7)',
-        [id, draft, state.head ? [state.head] : [], author, tree, texts, state.annotations]);
+        [id, draft, state.head ? [state.head] : [], author, tree, texts, annotations]);
       await client.query('update draft set head = $2 where id = $1', [draft, id]);
       await this.#afterStep('version:written');
     }
@@ -416,7 +506,7 @@ export class DraftStore {
       id, parents: row.parents, author: row.author, createdAt: row.created_at,
       tree: JSON.parse(body(row.tree)) as Tree,
       texts: new Map(texts.map(([text, key]) => [text, body(key)])),
-      annotations: JSON.parse(row.annotations) as Annotations,
+      annotations: JSON.parse(row.annotations) as PlacedAnnotation[],
     };
   }
 

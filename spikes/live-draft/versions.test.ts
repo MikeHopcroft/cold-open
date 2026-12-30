@@ -3,6 +3,8 @@ import { after, before, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import pg from 'pg';
 import * as Y from 'yjs';
+import { anchorAt } from './anchors.ts';
+import type { Annotation } from './annotations.ts';
 import { DraftClient } from './client.ts';
 import { Database } from './database.ts';
 import { startServer } from './server.ts';
@@ -50,6 +52,12 @@ function edit(document: Y.Doc, change: () => void): Uint8Array {
   document.transact(change);
   return Y.encodeStateAsUpdate(document, start);
 }
+
+/** An annotation on the whole counter, which quotes it. */
+const noteOn = (document: Y.Doc, count: number): Annotation => ({
+  id: 'note', author: 'Ana', body: 'note-body', resolved: false, quote: String(count),
+  ...anchorAt(document, 'counter', { from: 0, to: String(count).length }),
+});
 
 test('versions keep each state, share unchanged content, and are not made when nothing changed', async (t) => {
   const { draft, store } = await openStore(t);
@@ -138,8 +146,8 @@ test('a version holds the tree, text, and annotations from one moment', async (t
   const typing = new Y.Doc();
   const structure = new Y.Doc();
   await store.saveStructure(draft, 'Ana', {
-    tree: { count: 0, text: { $text: scene }, counter: { $text: 'counter' } }, annotations: { count: 0 },
-    text: edit(structure, () => structure.getText('counter').insert(0, '0')),
+    tree: { count: 0, text: { $text: scene }, counter: { $text: 'counter' } },
+    text: edit(structure, () => structure.getText('counter').insert(0, '0')), annotations: [noteOn(structure, 0)],
   });
   let stop = false;
   const failures: unknown[] = [];
@@ -154,10 +162,12 @@ test('a version holds the tree, text, and annotations from one moment', async (t
       await store.save(draft, 'Ben', edit(typing, () => typing.getText(scene).insert(0, `w${step} `)));
       typed.push(`w${step}`);
     }),
-    repeat((count) => store.saveStructure(draft, 'Ana', {
-      tree: { count, text: { $text: scene }, counter: { $text: 'counter' } }, annotations: { count },
-      text: edit(structure, () => { const text = structure.getText('counter'); text.delete(0, text.length); text.insert(0, String(count)); }),
-    })),
+    repeat((count) => {
+      const text = edit(structure, () => { const counter = structure.getText('counter'); counter.delete(0, counter.length); counter.insert(0, String(count)); });
+      return store.saveStructure(draft, 'Ana', {
+        tree: { count, text: { $text: scene }, counter: { $text: 'counter' } }, text, annotations: [noteOn(structure, count)],
+      });
+    }),
     repeat(() => store.createVersion(draft, 'Cy')),
     repeat(() => store.createVersion(draft, 'Di')),
     repeat(() => store.fold(draft)),
@@ -172,7 +182,10 @@ test('a version holds the tree, text, and annotations from one moment', async (t
   const versions = await Promise.all((await store.versions(draft)).map((id) => store.loadVersion(id)));
   for (const { tree, texts, annotations } of versions) {
     assert.equal(texts.get('counter'), String(tree.count));
-    assert.equal(annotations.count, tree.count);
+    if (annotations.length) {
+      assert.equal(annotations[0]!.quote, String(tree.count));
+      assert.deepEqual(annotations[0]!.range, { from: 0, to: String(tree.count).length });
+    }
   }
   // One line of history: every version but the first follows exactly one other.
   assert.equal(new Set(versions.flatMap((version) => version.parents)).size, versions.length - 1);

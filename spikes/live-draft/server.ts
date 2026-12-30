@@ -2,6 +2,8 @@ import { Server } from '@hocuspocus/server';
 import type { Connection, Document } from '@hocuspocus/server';
 import * as Y from 'yjs';
 import { decode, encode } from './messages.ts';
+import { locate } from './anchors.ts';
+import type { Annotation, AnnotationChange } from './annotations.ts';
 import type { DraftStore, Tree } from './store.ts';
 import { decide } from './structure.ts';
 import type { Outcome, Request } from './structure.ts';
@@ -16,12 +18,17 @@ interface Progress {
   caughtUp: boolean;
   /** A checkpoint that arrived before then. */
   waiting: number | undefined;
+  /** Resolves once those edits are also in memory. */
+  readonly ready: Promise<void>;
+  readonly setReady: () => void;
 }
 
 /** A draft that is open on this server. */
 interface Live {
   tree: Tree;
   revision: number;
+  annotations: readonly Annotation[];
+  annotationRevision: number;
   /** Who last typed in each text, and when. */
   readonly recent: Map<string, { readonly by: string; readonly at: number }>;
   queue: Promise<unknown>;
@@ -45,13 +52,16 @@ export interface ServerOptions {
 
 /** Serves drafts over WebSockets. The token is the author's name; there is no sign-in in this spike. */
 export async function startServer(
-  store: Pick<DraftStore, 'save' | 'load' | 'restore' | 'changeTree'>, { port = 0, afterStep }: ServerOptions = {},
+  store: Pick<DraftStore, 'save' | 'load' | 'restore' | 'changeTree' | 'changeAnnotation'>, { port = 0, afterStep }: ServerOptions = {},
 ): Promise<DraftServer> {
   let stopping = false;
   const progress = new WeakMap<Connection, Progress>();
   const progressOf = (connection: Connection): Progress => {
     let value = progress.get(connection);
-    if (!value) progress.set(connection, value = { caughtUp: false, waiting: undefined });
+    if (!value) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      progress.set(connection, value = { caughtUp: false, waiting: undefined, ready: promise, setReady: resolve });
+    }
     return value;
   };
   const confirm = async (connection: Connection, edit: number) => {
@@ -63,11 +73,11 @@ export async function startServer(
   const live = new Map<string, Live>();
   /** Brings a document in memory up to date with the store. Applying an edit twice is harmless. */
   const catchUp = async (document: Y.Doc, draft: string) => {
-    const { tree, revision, updates } = await store.load(draft);
+    const { updates, ...stored } = await store.load(draft);
     document.transact(() => updates.forEach((update) => Y.applyUpdate(document, update)));
     const state = live.get(draft);
-    if (state) Object.assign(state, { tree, revision });
-    else live.set(draft, { tree, revision, recent: new Map(), queue: Promise.resolve() });
+    if (state) Object.assign(state, stored);
+    else live.set(draft, { ...stored, recent: new Map(), queue: Promise.resolve() });
   };
   /**
    * Until memory matches the store, authors would see something else than is saved.
@@ -85,6 +95,8 @@ export async function startServer(
   };
   const treeMessage = ({ tree, revision }: Live, by?: string, op?: string) =>
     encode({ type: 'tree', revision, tree, ...(by ? { by } : {}), ...(op ? { op } : {}) });
+
+  const annotationsMessage = ({ annotations, annotationRevision: revision }: Live) => encode({ type: 'annotations', revision, annotations });
 
   /**
    * Runs one piece of work on a draft at a time, in the order asked, so that trees
@@ -128,6 +140,30 @@ export async function startServer(
     return outcome;
   });
 
+  const changeAnnotation = (draft: string, author: string, change: AnnotationChange) => inOrder(draft, async (document, state): Promise<Outcome> => {
+    const refuse = (message: string): Outcome => ({ done: false, refusal: { reason: 'invalid', message } });
+    let quote = '';
+    if (change.op === 'annotate') {
+      const range = locate(document, change.anchor);
+      if (!range) return refuse('The words this was attached to are gone.');
+      quote = document.getText(change.anchor.text).toString().slice(range.from, range.to);
+    }
+    let attempts = 0;
+    const result = await insist(() => {
+      attempts++;
+      return store.changeAnnotation(draft, author, change, quote);
+    });
+    if (!result) return refuse('That note no longer exists.');
+    const { text, ...annotations } = result;
+    if (text) Y.applyUpdate(document, text, { source: 'local' });
+    // An earlier attempt may have stored the note's text without our hearing of it.
+    if (attempts > 1) await insist(() => catchUp(document, draft));
+    Object.assign(state, annotations);
+    document.flush();
+    document.broadcastStateless(annotationsMessage(state));
+    return { done: true, revision: state.annotationRevision, node: 'id' in change ? change.id : '' };
+  });
+
   const server = new Server<{ author: string }>({
     port,
     address: '127.0.0.1',
@@ -168,6 +204,7 @@ export async function startServer(
       if (type !== syncStep2) return;
       const state = progressOf(connection);
       state.caughtUp = true;
+      setImmediate(state.setReady); // Hocuspocus applies the edit as soon as this hook returns.
       if (state.waiting !== undefined) await confirm(connection, state.waiting);
       state.waiting = undefined;
     },
@@ -180,12 +217,18 @@ export async function startServer(
         // The connection already gets new trees, so none can be missed in between.
         await inOrder(documentName, async (_document, tree) => {
           if (tree.revision > message.revision) connection.sendStateless(treeMessage(tree));
+          if (tree.annotationRevision > message.annotationRevision) connection.sendStateless(annotationsMessage(tree));
         });
       }
-      if (message?.type === 'request') {
+      if (message?.type === 'request' || message?.type === 'annotation') {
+        const { author } = connection.context;
         try {
-          const outcome = await changeTree(documentName, connection.context.author, message.request);
-          connection.sendStateless(encode({ type: 'reply', request: message.request.id, outcome }));
+          // A note may be on words that the client is still sending again after a reconnection.
+          if (message.type === 'annotation') await progressOf(connection).ready;
+          const [request, outcome] = message.type === 'request'
+            ? [message.request.id, await changeTree(documentName, author, message.request)]
+            : [message.request, await changeAnnotation(documentName, author, message.change)];
+          connection.sendStateless(encode({ type: 'reply', request, outcome }));
         } catch (error) {
           // Only while stopping. The client asks again when it reconnects.
           if (!stopping) throw error;
@@ -208,6 +251,7 @@ export async function startServer(
         await insist(() => catchUp(document, draft));
         document.flush();
         document.broadcastStateless(treeMessage(state, author, 'version'));
+        document.broadcastStateless(annotationsMessage(state));
       }
       await afterStep?.('restore:applied');
     }),

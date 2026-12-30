@@ -119,10 +119,16 @@ note does not change the tree. A record holds:
 - the text ID of its body, and whether it is resolved.
 
 A relative position stays with a character rather than an offset, so nothing has
-to be saved as people type. The range follows the current rules in
-[annotations.ts](../core/annotations.ts): text typed at either edge stays
-outside, text typed inside joins, and deleting part of the range shortens it. If
-none of the original characters are left, the annotation is detached.
+to be saved as people type. Text typed at either edge stays outside, text typed
+inside joins, and deleting part of the range shortens it. If nothing is left, the
+annotation is detached. These are the rules in
+[annotations.ts](../core/annotations.ts), except that the results can differ once
+the first or last character has been deleted; the
+[`live-draft` spike](../spikes/live-draft/README.md#stage-4-annotations) shows how.
+
+Undoing a deletion brings the annotation back. Only the browser that undoes it can
+tell where the annotation was, so that browser asks the service to attach it again.
+Yjs would show it in place in that browser alone, so we turn that feature off.
 
 Whether an annotation has been **touched** is worked out by comparing its current
 words with the original ones. Unlike today, changing a word and then changing it
@@ -133,6 +139,10 @@ store plain offsets, captured together with the text. A new draft, or a restored
 version, turns them back into relative positions exactly. Only text edited
 outside the app needs a search for the original words, and the annotation is
 detached if they are not found.
+
+An annotation on a deleted scene is not in versions, but is kept for when the scene
+is restored. When an agent's work lands, its annotations are attached where the
+core's rules put them in its workspace.
 
 ## Structural edits
 
@@ -398,7 +408,8 @@ commits later if that becomes useful.
   CRDT.
 - **Annotations and cut and paste.** Should annotations follow text that is cut
   and pasted? The clipboard could carry them, so that we reattach only when we
-  know where the text went. Until then they detach, and keep their original words.
+  know where the text went, as after an undo. Until then they detach, and keep
+  their original words.
 - **Offline work.** This design assumes authors are usually connected. Working
   for days without a connection, or reorganizing scenes offline, would need more
   in the browser.
