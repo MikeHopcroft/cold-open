@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test';
 import * as Y from 'yjs';
 import { DraftClient } from './client.ts';
 import { Database } from './database.ts';
+import { encode } from './messages.ts';
 import { startServer } from './server.ts';
 import { DraftStore } from './store.ts';
 import type { StoreOptions } from './store.ts';
@@ -300,6 +301,17 @@ test('a client that missed changes gets the latest tree when it reconnects', asy
   ben.connect();
   await until(() => ben.revision === 4, 'Ben catches up');
   assert.deepEqual(ben.tree, ana.tree);
+});
+
+test('a client ignores a tree that is older than its own', async (t) => {
+  const { open } = await setUp(t);
+  const ana = await open('Ana');
+  const old = ana.tree!;
+  done(await ana.change({ op: 'move', node: scenes(ana, 0)[0]!.$id, to: sceneTo(ana, 1, null) }));
+  const current = ana.tree;
+  // One server always sends trees in order, but several would not.
+  ana.provider.receiveStateless(encode({ type: 'tree', revision: 1, tree: old }));
+  assert.deepEqual([ana.revision, ana.tree], [2, current]);
 });
 
 test('a request whose answer was lost is asked again and done once', async (t) => {

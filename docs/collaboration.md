@@ -77,9 +77,9 @@ field:
 }
 ```
 
-The Yjs document is a flat map from text ID to text. Keys in a Yjs map cannot be
-renamed, so a key that included the field name would force us to copy text
-whenever a type guide renamed a field. With text IDs, renaming a field or moving
+In the Yjs document, each text is a separate named text at the top level, and its
+name is the text ID. These names cannot be changed, so a name that included the
+field would force us to copy text whenever a type guide renamed a field. With text IDs, renaming a field or moving
 a node changes only the tree.
 
 - Each text ID appears exactly once in a draft, in its tree or as the body of an
@@ -87,8 +87,6 @@ a node changes only the tree.
 - Copying a node gives its texts new IDs.
 - Drafts that branch from the same version keep the same text IDs, so a merge
   can match them.
-- Only the service creates texts. If two browsers created the same entry, one
-  would replace the other.
 - Agents use addresses such as `script/acts/act-i/title` and never see text IDs.
 
 An annotation's saved copy of the words it was attached to is a fixed record,
@@ -140,9 +138,10 @@ detached if they are not found.
 
 Structural edits change the tree: adding, moving, renaming, or deleting a node.
 The browser sends a request, and the service applies them one at a time. Each
-request says what the author wants and what they saw, using node `$id`s, because
-a rename can change an address. For example: move this scene after that one; it
-was in Act One.
+request says what the author wants, using node `$id`s, because a rename can change
+an address. It also gives the tree revision that the author was looking at. For
+example: move this scene after that one, as of revision 41. The service logs which
+node each structural edit changed, so it can tell what has changed since.
 
 The service rejects a request only when it conflicts with a change to the same
 part of the tree:
@@ -151,10 +150,14 @@ part of the tree:
 | --- | --- |
 | Changed something unrelated | Apply both |
 | Edited text inside a node being moved or renamed | Apply both |
-| Renamed or moved the same node | Reject, and show the current name or place |
+| Renamed a node being moved, or moved a node being renamed | Apply both |
+| Moved the same node, or renamed the same node | Reject, and show the current place or name |
+| Used the same slug | Apply both, and change one slug |
 | Moved or deleted the neighbor it was to be placed after | Reject, and show the current order |
 | Deleted the destination | Reject, and offer to restore it |
 | Is typing in a node being deleted | Ask before deleting |
+| Added something inside a node being deleted | Ask before deleting |
+| Restored an earlier version | Reject |
 
 - The browser waits for the service before showing a structural edit, so the
   tree never changes and then changes back.
@@ -182,8 +185,8 @@ so that no change falls in between.
 ### Keeping the tree and text in step
 
 - The service saves a new node and its texts in one Postgres transaction.
-- It sends the text first and then the tree. A browser shows a node whose text
-  has not arrived as loading, and ignores text that is not in the tree.
+- It sends the text first and then the tree. A browser ignores text that is not in
+  the tree. If a text has not arrived yet, it looks empty, and typing in it is safe.
 - Deleting a node changes only the tree. Its text stays, so it can be restored.
 
 ## Deleting and restoring
@@ -197,7 +200,8 @@ stays open and keeps saving what they type:
 - The service keeps the deleted part of the tree, with its IDs and its place.
   Restoring it is an ordinary structural edit.
 - It returns to the same place if its neighbors are still there, and otherwise
-  to the end of its collection. If its parent is gone, the author chooses.
+  to the end of its collection. If its parent is gone, the author chooses. A scene
+  that was deleted together with its act comes back with the act.
 - Deleted items appear in a "Recently deleted" list. At first they are kept
   without a time limit.
 
@@ -383,6 +387,8 @@ commits later if that becomes useful.
 | [history.ts](../core/history.ts) reads and writes Git commits | Read and write versions |
 | [journal.ts](../core/journal.ts) makes file writes atomic | Database transactions do this |
 | [annotations.ts](../core/annotations.ts) maps offsets through every edit | Still used in agent workspaces. Live drafts use relative positions. |
+| Edits name nodes by address | Also accept `$id`s |
+| A removed node cannot be put back with its `$id`s | Add an operation to restore one |
 | No merge | Add `core/merge.ts` |
 
 ## Open questions

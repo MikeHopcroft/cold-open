@@ -26,6 +26,8 @@ class ServerProcess {
   readonly url: string;
   readonly #port: number;
   #child: ChildProcess | undefined;
+  /** What the latest process printed, for the message of a failed test. */
+  output = '';
 
   constructor(port: number) {
     this.#port = port;
@@ -34,13 +36,15 @@ class ServerProcess {
 
   async start(housekeeping = ''): Promise<void> {
     const child = spawn(process.execPath, [program], {
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       env: { ...process.env, DATABASE_URL: database.url, PORT: String(this.#port), HOUSEKEEPING: housekeeping },
     });
     this.#child = child;
+    this.output = '';
+    for (const stream of [child.stdout, child.stderr]) stream!.on('data', (text: Buffer) => { this.output = (this.output + text).slice(-4000); });
     const [reply] = await Promise.race([
       once(child, 'message') as Promise<[Reply]>,
-      once(child, 'exit').then(() => assert.fail('The server did not start.')),
+      once(child, 'close').then(([code, signal]) => assert.fail(`The server did not start (${code ?? signal}).\n${this.output}`)),
     ]);
     assert.ok('ready' in reply);
   }
@@ -52,7 +56,7 @@ class ServerProcess {
   async run(command: Command): Promise<void> {
     const reply = once(this.#child!, 'message') as Promise<[Reply]>;
     this.send(command);
-    assert.deepEqual((await reply)[0], { done: true });
+    assert.deepEqual((await reply)[0], { done: true }, `${command.run} failed.\n${this.output}`);
   }
 
   get running(): boolean {
@@ -109,6 +113,7 @@ async function setUp(t: TestContext) {
     for (const author of authors) { await author.stop(); author.client.destroy(); }
     await server.kill();
     await store.close();
+    if (!(t as { passed?: boolean }).passed) t.diagnostic(`The server printed: ${server.output || 'nothing'}`);
   });
   const write = (name: string, longestPause = 8) => {
     const author = new Author(server.url, draft, name, longestPause);
@@ -252,7 +257,7 @@ test('killed at random moments, over and over, while people type', async (t) => 
   for (let round = 0; round < rounds; round++) {
     const before = last.confirmed;
     await until(() => {
-      assert.ok(server.running, 'The server stopped by itself.');
+      assert.ok(server.running, `The server stopped by itself.\n${server.output}`);
       return authors.reduce((sum, author) => sum + author.confirmed.size, 0) > before;
     }, 'more is confirmed');
     await pause(Math.random() * 200);

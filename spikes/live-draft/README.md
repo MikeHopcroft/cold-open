@@ -1,8 +1,7 @@
 # Live draft
 
-**Status: in progress.** Stages 1 and 2 are done. Stage 3 is written but not
-finished; see [where it stands](#stage-3-in-progress). Stages 4 and 5 have not been
-started.
+**Status: in progress.** Stages 1 to 3 are done, and stages 4 and 5 have not been
+started. See the [findings](#findings).
 
 ## Question
 
@@ -55,13 +54,16 @@ and remove both afterwards.
 | --- | --- |
 | [server.ts](server.ts) | Hocuspocus, storing each edit before applying it |
 | [client.ts](client.ts) | One author's copy of a draft, and its "saved" state |
-| [messages.ts](messages.ts) | The messages that confirm edits |
+| [messages.ts](messages.ts) | The messages that confirm edits and share the tree |
 | [store.ts](store.ts) | Drafts, edits, and versions in Postgres |
 | [main.ts](main.ts) | The server as its own process, which can kill itself at a given step |
 | [database.ts](database.ts) | Starts and stops Postgres |
 | [confirm.test.ts](confirm.test.ts) | Stage 1 |
 | [versions.test.ts](versions.test.ts) | Stage 2: versions, folding, and restoring |
-| [crash.test.ts](crash.test.ts) | Stage 2: killing the server. `ROUNDS=200` makes the random test longer. |
+| [crash.test.ts](crash.test.ts) | Stages 2 and 3: killing the server. `ROUNDS=200` makes the random test longer. |
+| [tree.ts](tree.ts) | Converts between a draft and the core's project model |
+| [structure.ts](structure.ts) | Structural edits, and what conflicts |
+| [structure.test.ts](structure.test.ts) | Stage 3 |
 | [measure.ts](measure.ts) | How the number of edits affects loading and folding |
 
 ## Scope
@@ -135,17 +137,17 @@ version covers.
 
 Structural requests go to the service, which sends the new tree to everyone.
 
-- [ ] Every row of the [conflict table](../../docs/collaboration.md#structural-edits)
+- [x] Every row of the [conflict table](../../docs/collaboration.md#structural-edits)
       behaves as described.
-- [ ] A client that misses tree messages catches up when it reconnects.
-- [ ] Repeating a request with the same ID changes nothing.
-- [ ] A client typing in a deleted scene keeps its text, and restoring the scene
+- [x] A client that misses tree messages catches up when it reconnects.
+- [x] Repeating a request with the same ID changes nothing.
+- [x] A client typing in a deleted scene keeps its text, and restoring the scene
       brings back everything typed since.
-- [ ] Several clients make random text and structural edits. When they stop, all
+- [x] Several clients make random text and structural edits. When they stop, all
       have the same text and tree, the tree passes the core's validation, and
       every text in the tree exists.
 
-**Decide:** whether keeping the tree and text separate is worth the extra rules.
+**Decided:** keep the tree and text separate. It took fewer rules than we expected.
 
 ### 4. Annotations
 
@@ -236,8 +238,6 @@ Reconsider if stage 3 needs more workarounds of this kind.
 - A row's author is whoever sent it.
 - An edit that was never confirmed exists only in the browser's memory, so closing
   the tab loses it. Stage 5 covers the warning.
-- Each text is a named text at the top of the Yjs document for now, not an entry
-  in a map that only the service adds to. Stage 3 changes this.
 
 ### Stage 2: survive crashes
 
@@ -314,31 +314,53 @@ slow. One author typed for 8 seconds with a delay added to each save:
   both constantly, saving fell behind three clients making about 750 edits a
   second. If this matters in practice, move that work to another thread.
 
-### Stage 3: in progress
+### Stage 3: change the tree while people type
 
-The code and tests exist ([tree.ts](tree.ts), [structure.ts](structure.ts),
-[structure.test.ts](structure.test.ts), and tree changes in
-[crash.test.ts](crash.test.ts)), and all 68 tests passed.
+**The tree and text work well as two parts, on a real project.** *Earnest* splits
+into a 31 KB tree and 223 texts, and the core accepts it. One author typed in a scene
+while another moved and renamed it ten times each: no text was lost, and the cursor
+stayed in place. In a random test, three clients made about 650 tree changes and
+typed 2,460 words through 86 dropped connections and lost replies. All ended with
+the same draft, which passed the core's validation.
 
-**Left to do:**
+Killing the server at seven points in a tree change never left it half done, and
+the client's request was then done exactly once. We broke the code in 14 ways, and
+the tests now catch all of them.
 
-- Find a rare failure. Twice, in about 360 kills, a test named "killed while running
-  fold" failed while another test file ran at the same time. It has not happened
-  since. One guess, not checked: another process takes the server's port while it
-  is down, so it cannot start again. To look for it, repeat
-  `ROUNDS=2 node --test structure.test.ts crash.test.ts` and keep the output.
-- Test that a client ignores a tree older than its own, or show that it need not.
-  Of 14 deliberate faults in the code, this is the one that no test caught.
-- Write up the findings, tick the stage 3 checks, and update
-  [collaboration.md](../../docs/collaboration.md).
+**What turned out simpler than planned:**
 
-**Learned so far:**
+- **Browsers may create texts.** Named texts at the top of a Yjs document always
+  merge, so two people cannot replace each other's. Only entries in a Yjs map have
+  that problem, and we do not need one.
+- **A request needs one number, not a description of what the author saw.** The
+  service logs which node each structural edit changed. From the revision that the
+  author had, it can work out what has changed since, and who did it.
+- **Fewer conflicts.** Moving and renaming the same scene do not conflict, so both
+  are done. Two scenes with the same slug are not a conflict for authors, who never
+  see slugs, so the service changes one.
 
-- Texts can stay as named texts at the top of the Yjs document. These always merge,
-  so browsers may create them, and no map is needed.
-- A request needs only the tree revision that the author saw. The service logs which
-  node each structural edit changed, and works out conflicts from that.
-- Moving and renaming the same node do not conflict, so both are done.
-- Deleting an act that just gained a scene needs a question first. The conflict
-  table does not have this case.
-- The core cannot put a removed node back, so the spike does that itself.
+**What needed more care:**
+
+- Deleting an act that just gained a scene now asks first. The author has not seen
+  what they would delete.
+- Restoring something may need another choice: its act may be gone, or it may have
+  been deleted together with its act.
+- If the database fails, the service repeats a tree change until it knows the
+  result. This is safe, because each request has an ID.
+
+**What the core lacks:** edits by `$id` rather than by address, which the spike
+translates; and putting back a removed node with its old `$id`s, which the spike
+does itself and then validates.
+
+**Speed.** On this machine, with a local database, a move took 3 ms, and others had
+the new tree in the same time. Deleting took 5 ms, because it also makes a version.
+Each change sends everyone the whole tree, 31 KB or 13 KB compressed.
+
+**A false alarm.** Some crash tests failed now and then. When we kept the output, the
+failures matched the times when the Mac had gone to sleep, which used up the tests'
+time limit. The earlier failures also came from a run during which it slept. With
+sleep prevented, about 1,300 kills passed. On a Mac, run long tests with
+`caffeinate -i npm test`.
+
+**Not covered:** the server trusts the contents of the messages it receives. A real
+one must check them, and must also check who may change what.
