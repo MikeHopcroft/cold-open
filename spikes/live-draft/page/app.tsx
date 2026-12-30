@@ -1,10 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import type { EditorView } from '@codemirror/view';
 import type { DraftClient } from '../client.ts';
 import type { Change, Refusal } from '../structure.ts';
 import { indexTree } from '../tree.ts';
 import type { Node } from '../tree.ts';
-import { Editor, InlineText, useText } from './editor.tsx';
+import { Editor, InlineText, selectedWords, useText } from './editor.tsx';
 
 const textId = (node: Node, field: string) => (node[field] as { $text: string }).$text;
 const list = (node: Node | undefined, field: string) => (node?.[field] ?? []) as Node[];
@@ -161,7 +160,6 @@ function Scene({ client, id, acts, make, fresh, close }: SceneProps) {
   // A deleted scene stays on screen as it was, and its texts can still be edited.
   const latest = useRef(entry?.node);
   if (entry) latest.current = entry.node;
-  const [view, setView] = useState<EditorView>();
   const [newBeat, setNewBeat] = useState<string>();
   const scene = latest.current;
   if (!scene) return <main>This scene no longer exists.</main>;
@@ -198,9 +196,9 @@ function Scene({ client, id, acts, make, fresh, close }: SceneProps) {
         )}
         <InlineText client={client} id={textId(scene, 'title')} label="Scene title" className="title" start={fresh} />
         <Beats client={client} scene={scene} make={make} newBeat={newBeat} setNewBeat={setNewBeat} />
-        <div className="scene-text"><Editor client={client} id={text} label="Scene text" onReady={setView} /></div>
+        <div className="scene-text"><Editor client={client} id={text} label="Scene text" /></div>
       </main>
-      <Notes client={client} text={text} view={view} />
+      <Notes client={client} texts={[textId(scene, 'title'), ...list(scene, 'beats').map((beat) => textId(beat, 'text')), text]} />
     </>
   );
 }
@@ -236,14 +234,21 @@ function Beats({ client, scene, make, newBeat, setNewBeat }: {
   );
 }
 
-function Notes({ client, text, view }: { client: DraftClient; text: string; view: EditorView | undefined }) {
-  useText(client, text); // Notes are placed again whenever the text changes.
-  const notes = client.annotations.filter((annotation) => annotation.text === text);
+/** The notes on a scene's title, beats, and text, in that order. */
+function Notes({ client, texts }: { client: DraftClient; texts: readonly string[] }) {
+  // Notes are placed again whenever any text changes.
+  const [, update] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    client.document.on('update', update);
+    return () => client.document.off('update', update);
+  }, [client]);
+  const notes = client.annotations.filter((note) => texts.includes(note.text)).sort((a, b) =>
+    texts.indexOf(a.text) - texts.indexOf(b.text) || (a.range?.from ?? 0) - (b.range?.from ?? 0));
   const add = async () => {
-    const { from, to } = view!.state.selection.main;
-    if (from === to) return void alert('Select some words in the scene first.');
+    const selected = selectedWords();
+    if (!selected) return void alert('First select the words that the note is about, in the title, a beat, or the scene.');
     const note = prompt('Note:');
-    if (note) await client.annotate(text, { from, to }, note);
+    if (note) await client.annotate(selected.text, selected.range, note);
   };
   return (
     <aside className="side">

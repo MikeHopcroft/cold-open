@@ -310,6 +310,34 @@ test('notes are highlighted for everyone, and come back after an undo', async ({
   for (const page of [ana, ben]) await expect(page.locator('.note-mark')).toHaveText('my dear Ernest');
 });
 
+test('notes work on beats too, and stay highlighted when nobody is editing the beat', async ({ browser }) => {
+  const [ana, ben] = await authors(browser);
+  ana.on('dialog', (dialog) => void dialog.accept('Which case?'));
+  const beat = (page: Page) => page.getByLabel('Beat', { exact: true }).nth(1);
+  await beat(ana).click();
+  await expect(beat(ana)).toBeFocused();
+  // Select with the mouse, as an author would.
+  const { x, y } = await box(beat(ana));
+  await ana.mouse.move(x + 1, y + 10);
+  await ana.mouse.down();
+  await ana.mouse.move(x + 150, y + 10, { steps: 5 });
+  await ana.mouse.up();
+  const { selected } = await cursor(ana);
+  expect(selected.length).toBeGreaterThan(5);
+  await ana.getByRole('button', { name: 'Add note' }).click();
+  for (const page of [ana, ben]) {
+    await expect(page.locator('.note')).toContainText('Which case?');
+    await expect(beat(page).locator('.note-mark')).toHaveText(selected);
+  }
+  await ana.keyboard.press('Enter');
+  await expect(beat(ana)).not.toBeFocused();
+  await expect(beat(ana).locator('.note-mark')).toHaveText(selected);
+  // Clicking after the highlight still puts the cursor where it was clicked.
+  await ben.mouse.click(x + 300, y + 10);
+  await expect(beat(ben)).toBeFocused();
+  expect(Math.abs((await cursor(ben)).left - (x + 300))).toBeLessThan(10);
+});
+
 test('a new scene opens with its title ready to type', async ({ browser }) => {
   const [ana, ben] = await authors(browser);
   await outline(ana).getByRole('button', { name: 'Add scene' }).first().click();

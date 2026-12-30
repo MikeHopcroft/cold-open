@@ -54,6 +54,16 @@ const singleLine = EditorState.transactionFilter.of((transaction) => {
   return { changes, selection: { anchor: inserted.from + inserted.insert.length }, userEvent: 'input' };
 });
 
+/** The editor that has the focus, or had it last, and its text's ID. */
+let active: { readonly id: string; readonly view: EditorView } | undefined;
+
+/** The words selected in whichever editor was used last. */
+export function selectedWords(): { readonly text: string; readonly range: { readonly from: number; readonly to: number } } | undefined {
+  if (!active) return undefined;
+  const { from, to } = active.view.state.selection.main;
+  return from === to ? undefined : { text: active.id, range: { from, to } };
+}
+
 interface EditorProps {
   readonly client: DraftClient;
   readonly id: string;
@@ -62,10 +72,9 @@ interface EditorProps {
   /** Where to put the cursor. The editor takes the focus only if this is given. */
   readonly cursor?: number | undefined;
   readonly onLeave?: () => void;
-  readonly onReady?: (view: EditorView) => void;
 }
 
-export function Editor({ client, id, label, oneLine = false, cursor, onLeave, onReady }: EditorProps) {
+export function Editor({ client, id, label, oneLine = false, cursor, onLeave }: EditorProps) {
   const parent = useRef<HTMLDivElement>(null);
   const leave = useRef(onLeave);
   leave.current = onLeave;
@@ -99,7 +108,10 @@ export function Editor({ client, id, label, oneLine = false, cursor, onLeave, on
           ]),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ 'aria-label': label }),
-          EditorView.domEventHandlers({ blur: () => { setTimeout(() => leave.current?.()); } }),
+          EditorView.domEventHandlers({
+            focus: (_event, target) => { active = { id, view: target }; },
+            blur: () => { setTimeout(() => leave.current?.()); },
+          }),
           ...(oneLine ? [singleLine] : []),
           yCollab(text, client.provider.awareness, { undoManager }),
           annotationMarks(client, id),
@@ -107,8 +119,10 @@ export function Editor({ client, id, label, oneLine = false, cursor, onLeave, on
       }),
     });
     if (cursor !== undefined) view.focus();
-    onReady?.(view);
-    return () => view.destroy();
+    return () => {
+      if (active?.view === view) active = undefined;
+      view.destroy();
+    };
   }, [client, id]);
   return <div ref={parent} />;
 }
@@ -126,10 +140,31 @@ export function useText(client: DraftClient, id: string): string {
   return client.text(id).toString() === value ? value : client.text(id).toString();
 }
 
-function offsetAt({ clientX, clientY }: { clientX: number; clientY: number }): number {
-  if ('caretPositionFromPoint' in document) return document.caretPositionFromPoint(clientX, clientY)?.offset ?? 0;
-  // Older Safari.
-  return (document as Document).caretRangeFromPoint(clientX, clientY)?.startOffset ?? 0;
+/** Which character of the element was clicked. Highlighted notes split its text into several nodes. */
+function offsetAt({ clientX, clientY, currentTarget }: { clientX: number; clientY: number; currentTarget: Element }): number {
+  const before = document.createRange();
+  before.selectNodeContents(currentTarget);
+  if ('caretPositionFromPoint' in document) {
+    const caret = document.caretPositionFromPoint(clientX, clientY);
+    if (!caret) return 0;
+    before.setEnd(caret.offsetNode, caret.offset);
+  } else {
+    const caret = (document as Document).caretRangeFromPoint(clientX, clientY); // Older Safari.
+    if (!caret) return 0;
+    before.setEnd(caret.startContainer, caret.startOffset);
+  }
+  return before.toString().length;
+}
+
+/** Plain text with the same highlights as in an editor. */
+function highlight(client: DraftClient, id: string, value: string) {
+  const ranges = client.annotations.filter((note) => note.text === id && note.range && !note.resolved).map((note) => note.range!);
+  const edges = [...new Set([0, value.length, ...ranges.flatMap(({ from, to }) => [from, to])])].sort((a, b) => a - b);
+  return edges.slice(1).map((to, index) => {
+    const from = edges[index]!;
+    const marked = ranges.some((range) => range.from <= from && to <= range.to);
+    return <span key={from} className={marked ? 'note-mark' : undefined}>{value.slice(from, to)}</span>;
+  });
 }
 
 interface InlineProps {
@@ -157,6 +192,6 @@ export function InlineText({ client, id, label, className = '', start = false, o
       className={`${className} inline ${value ? '' : 'empty'}`} role="textbox" aria-label={label} tabIndex={0}
       onMouseDown={(event) => { event.preventDefault(); edit(value ? offsetAt(event) : 0); }}
       onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); edit(value.length); } }}
-    >{value || label}</div>
+    >{value ? highlight(client, id, value) : label}</div>
   );
 }

@@ -432,7 +432,7 @@ so when its work lands, the service can attach them where the core put them.
 
 ### Stage 5: try it by hand (waiting for people to try it)
 
-Twelve tests drive two browsers with real typing and clicks, and measure where things
+Thirteen tests drive two browsers with real typing and clicks, and measure where things
 are on the screen. They pass, and passed in five repeated runs. They found problems
 that the real client should avoid:
 
@@ -443,6 +443,10 @@ that the real client should avoid:
 | Clicking a beat could change where its lines wrapped. | Plain text needs the same font, spacing, and `white-space: break-spaces` as the editor. |
 | A new beat did not open for typing. | The new tree arrives before the reply to the request that added it, so expect either order. |
 | The browser's own Undo command would not have brought notes back. | Attach notes again whenever Yjs undoes something, not only for our own key. |
+
+**From trying it by hand:** the page first allowed notes only on a scene's main text,
+and did not say so. An author tried a beat first. Notes now work on titles, beats, and
+scenes.
 
 **The saved indicator** says "Saved" unless an edit has waited for more than 3
 seconds. So it does not change while someone types, and it is right about everything
