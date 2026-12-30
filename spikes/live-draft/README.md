@@ -432,7 +432,7 @@ so when its work lands, the service can attach them where the core put them.
 
 ### Stage 5: try it by hand (waiting for people to try it)
 
-Thirteen tests drive two browsers with real typing and clicks, and measure where things
+Fourteen tests drive two browsers with real typing and clicks, and measure where things
 are on the screen. They pass, and passed in five repeated runs. They found problems
 that the real client should avoid:
 
@@ -446,7 +446,14 @@ that the real client should avoid:
 
 **From trying it by hand:** the page first allowed notes only on a scene's main text,
 and did not say so. An author tried a beat first. Notes now work on titles, beats, and
-scenes.
+scenes. Cursors also reached the other window only with the next edit, or up to 6
+seconds later, because they waited in the same batch. They now arrive within a
+fraction of a second.
+
+Cursors in beats still vanished on switching windows. The editor closed, because that
+takes the focus away, and plain text showed no cursors. An editor now stays open until
+the author goes elsewhere on the page, and plain text shows cursors too. The tests had
+missed this because Playwright makes every page believe that it has the focus.
 
 **The saved indicator** says "Saved" unless an edit has waited for more than 3
 seconds. So it does not change while someone types, and it is right about everything

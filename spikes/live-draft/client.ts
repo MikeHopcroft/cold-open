@@ -86,10 +86,11 @@ export class DraftClient {
       if (origin === this.provider) return;
       this.#unsaved.push({ edit: ++this.#lastEdit, at: Date.now() });
       this.#notify();
-      this.#saveTimer ??= setTimeout(() => {
-        this.#saveTimer = undefined;
-        this.#checkpoint();
-      }, saveDelay);
+      this.#sendSoon(saveDelay);
+    });
+    // Cursor moves wait in the same batch, so without this they would be sent only with an edit.
+    this.provider.awareness?.on('update', (_change: unknown, origin: unknown) => {
+      if (origin === 'local') this.#sendSoon(saveDelay);
     });
     this.provider.attach();
   }
@@ -236,10 +237,17 @@ export class DraftClient {
     this.document.destroy();
   }
 
-  /** Sends waiting edits, and then asks whether they are stored. The order matters. */
+  #sendSoon(delay: number): void {
+    this.#saveTimer ??= setTimeout(() => {
+      this.#saveTimer = undefined;
+      this.#checkpoint();
+    }, delay);
+  }
+
+  /** Sends waiting edits and cursor moves, and then asks whether the edits are stored. The order matters. */
   #checkpoint(): void {
-    if (this.saved) return;
     this.provider.flushPendingUpdates();
+    if (this.saved) return;
     this.#send({ type: 'checkpoint', edit: this.#lastEdit });
   }
 

@@ -278,6 +278,45 @@ test('a beat deleted while someone edits it stays until they leave, and can be r
   await expect(beats).toHaveCount(count - 1);
 });
 
+test("each sees the other's cursor soon after a click, in a beat or a scene, and it stays when they switch windows", async ({ browser, headless }) => {
+  const [ana, ben] = await authors(browser);
+  // Playwright normally makes every page believe that it has the focus. Run with --headed to use real windows.
+  for (const page of [ana, ben]) {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
+  const others = (page: Page) => page.locator('main :is(.cursor, .cm-ySelectionCaret)');
+  const beat = (page: Page) => page.getByLabel('Beat', { exact: true }).nth(1);
+  for (const place of [beat, (page: Page) => text(page).locator('.cm-line').first()]) {
+    await ana.bringToFront();
+    const before = await box(beat(ben));
+    await place(ana).click();
+    // The second time, this closes the beat, because she goes elsewhere on the page.
+    await expect(ana.locator('.beat .cm-editor')).toHaveCount(place === beat ? 1 : 0);
+    await expect(others(ben)).toHaveCount(1, { timeout: 1500 });
+    expect(await box(beat(ben)), 'A cursor moves nothing.').toEqual(before);
+    await ben.bringToFront();
+    if (headless) {
+      // The page keeps its active element, as it does when another window takes the focus.
+      await ana.evaluate(() => {
+        document.hasFocus = () => false;
+        document.activeElement!.dispatchEvent(new FocusEvent('blur'));
+        dispatchEvent(new FocusEvent('blur'));
+      });
+    }
+    await expect.poll(() => ana.evaluate(() => document.hasFocus())).toBe(false);
+    await place(ben).click();
+    await ben.keyboard.type('Ben ');
+    await expect(others(ana)).toHaveCount(1, { timeout: 1500 });
+    // Ana's beat stays open while she is away.
+    await expect(ana.locator('.beat .cm-editor')).toHaveCount(place === beat ? 1 : 0);
+    await ben.waitForTimeout(700);
+    await expect(others(ben)).toHaveCount(1);
+    await expect(others(ana)).toHaveCount(1);
+    if (headless) await ana.evaluate(() => { document.hasFocus = () => true; });
+  }
+});
+
 test('two people can type in the same line, and undo only their own words', async ({ browser }) => {
   const [ana, ben] = await authors(browser);
   const line = async (page: Page) => (await text(page).locator('.cm-line').first().innerText()).replace(/[\u2060\n]/g, '').replace(/(Ana|Ben)$/, '');

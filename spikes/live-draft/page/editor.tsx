@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useReducer, useRef, useState } from 'react';
 import { defaultKeymap } from '@codemirror/commands';
 import { EditorState, StateEffect } from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { yCollab, ySyncAnnotation } from 'y-codemirror.next';
+import * as Y from 'yjs';
 import type { DraftClient } from '../client.ts';
 
 const refresh = StateEffect.define<null>();
@@ -110,7 +111,10 @@ export function Editor({ client, id, label, oneLine = false, cursor, onLeave }: 
           EditorView.contentAttributes.of({ 'aria-label': label }),
           EditorView.domEventHandlers({
             focus: (_event, target) => { active = { id, view: target }; },
-            blur: () => { setTimeout(() => leave.current?.()); },
+            // Going to another window also takes the focus, but this stays the active element.
+            blur: (_event, target) => {
+              setTimeout(() => { if (document.activeElement !== target.contentDOM) leave.current?.(); });
+            },
           }),
           ...(oneLine ? [singleLine] : []),
           yCollab(text, client.provider.awareness, { undoManager }),
@@ -156,14 +160,36 @@ function offsetAt({ clientX, clientY, currentTarget }: { clientX: number; client
   return before.toString().length;
 }
 
-/** Plain text with the same highlights as in an editor. */
-function highlight(client: DraftClient, id: string, value: string) {
+interface Cursor { readonly at: number; readonly name: string; readonly color: string }
+
+/** Other people's cursors in a text, which an editor would show by itself. */
+function useCursors(client: DraftClient, id: string): Cursor[] {
+  const awareness = client.provider.awareness!;
+  const [, update] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    awareness.on('change', update);
+    return () => awareness.off('change', update);
+  }, [awareness]);
+  return [...awareness.getStates()].flatMap(([author, { user, cursor }]) => {
+    if (author === awareness.clientID || !user || !cursor) return [];
+    const found = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(cursor.head), client.document);
+    return found?.type === client.document.getText(id) ? [{ at: found.index, name: user.name, color: user.color }] : [];
+  });
+}
+
+/** Plain text with the same highlights and cursors as in an editor. */
+function decorate(client: DraftClient, id: string, value: string, cursors: readonly Cursor[]) {
   const ranges = client.annotations.filter((note) => note.text === id && note.range && !note.resolved).map((note) => note.range!);
-  const edges = [...new Set([0, value.length, ...ranges.flatMap(({ from, to }) => [from, to])])].sort((a, b) => a - b);
-  return edges.slice(1).map((to, index) => {
-    const from = edges[index]!;
+  const edges = [...new Set([0, value.length, ...ranges.flatMap(({ from, to }) => [from, to]), ...cursors.map(({ at }) => at)])].sort((a, b) => a - b);
+  return edges.map((from, index) => {
+    const to = edges[index + 1] ?? from;
     const marked = ranges.some((range) => range.from <= from && to <= range.to);
-    return <span key={from} className={marked ? 'note-mark' : undefined}>{value.slice(from, to)}</span>;
+    return (
+      <Fragment key={from}>
+        {cursors.filter(({ at }) => at === from).map(({ name, color }) => <span key={name} className="cursor" title={name} style={{ borderColor: color }} />)}
+        {to > from && <span className={marked ? 'note-mark' : undefined}>{value.slice(from, to)}</span>}
+      </Fragment>
+    );
   });
 }
 
@@ -180,6 +206,7 @@ interface InlineProps {
 /** Plain text that becomes an editor when clicked, and plain text again afterwards. */
 export function InlineText({ client, id, label, className = '', start = false, onEditing }: InlineProps) {
   const value = useText(client, id);
+  const cursors = useCursors(client, id);
   const [cursor, setCursor] = useState<number>();
   const edit = (at: number | undefined) => { setCursor(at); onEditing?.(at !== undefined); };
   // A new item is often on the page before the reply that says it is ours to edit.
@@ -192,6 +219,6 @@ export function InlineText({ client, id, label, className = '', start = false, o
       className={`${className} inline ${value ? '' : 'empty'}`} role="textbox" aria-label={label} tabIndex={0}
       onMouseDown={(event) => { event.preventDefault(); edit(value ? offsetAt(event) : 0); }}
       onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); edit(value.length); } }}
-    >{value ? highlight(client, id, value) : label}</div>
+    >{value || cursors.length ? decorate(client, id, value, cursors) : label}</div>
   );
 }
