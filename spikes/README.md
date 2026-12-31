@@ -1,5 +1,9 @@
 # Spikes
 
+- [DockView layout manager](dockview-layout-manager/README.md)
+  (**not started**): Evaluate whether DockView can support the workspace's
+  panel layout, interactions, and persistence needs without undue integration
+  cost.
 - [Azure hosting and customer authentication](azure-hosting-auth/README.md)
   (planned): Compare low-administration UI/API hosting and approachable
   customer sign-in without Microsoft accounts or a custom domain.
