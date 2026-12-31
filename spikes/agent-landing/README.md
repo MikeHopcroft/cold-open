@@ -1,7 +1,7 @@
 # Agent landing
 
-**Status: in progress.** Stages 1 to 3 are done: the merge, landing work in a live draft,
-and undoing it. See the [findings](#findings).
+**Status: in progress.** Stages 1 to 4 are done: the merge, landing work in a live draft,
+undoing it, and a real agent. See the [findings](#findings).
 
 ## Question
 
@@ -35,6 +35,11 @@ To make the random tests longer, set `ROUNDS` (merges), `LANDINGS`, or `KILLS`. 
 use `caffeinate -i npm test` for long runs. The tests start Postgres in its own process,
 with its data in a temporary folder, and remove both afterwards.
 
+The tests never call a model. To run the tasks with the real one, which costs tokens, sign
+in with `az login`, set the variables that [foundry.ts](../../agent/node/foundry.ts)
+describes, and run `node experiment.ts <folder> tasks rename directions combine quiet`.
+Transcripts go into the folder.
+
 | File | Purpose |
 | --- | --- |
 | [text.ts](text.ts) | Merges two sets of changes to one text |
@@ -44,8 +49,13 @@ with its data in a temporary folder, and remove both afterwards.
 | [server.ts](server.ts) | The live draft, and landing for everyone connected |
 | [land.test.ts](land.test.ts) | Stage 2: landing while people type |
 | [undo.test.ts](undo.test.ts) | Stage 3: undo and redo |
+| [workspace.ts](workspace.ts) | An agent's own copy of a draft, with today's tools |
+| [run.ts](run.ts) | One request to an agent, from start to landing |
+| [workspace.test.ts](workspace.test.ts), [run.test.ts](run.test.ts) | Stage 4, with a scripted stand-in for the model |
+| [tasks.ts](tasks.ts), [experiment.ts](experiment.ts) | Stage 4, with the real model |
 | [crash.test.ts](crash.test.ts) | Stages 2 and 3: killing the server while it lands or undoes work |
 
+The agent loop, its tools, and its instructions come from [agent/](../../agent), unchanged.
 The rest is copied from `live-draft`. So are the store and the server, apart from
 landing and undo.
 
@@ -99,12 +109,13 @@ up only those words, not the whole text.
 
 ### 4. A real agent
 
-- [ ] The agent works in a copy in memory, using today's tools.
-- [ ] It does a larger task while scripted authors edit nearby.
-- [ ] A reconcile run settles the conflicts.
-- [ ] After Stop, nothing lands.
+- [x] The agent works in a copy in memory, using today's tools.
+- [x] It does a larger task while scripted authors edit nearby.
+- [x] A reconcile run settles the conflicts.
+- [x] After Stop, nothing lands.
 
-**Decide:** what the reconcile run needs to be told, and whether it is worth its cost.
+**Decided:** check the work whenever authors changed anything, even if the merge had no
+conflicts. Check a second time if they changed something during the first check.
 
 ### 5. Try it by hand
 
@@ -259,3 +270,54 @@ of undoing, and broke the code in 17 ways, all of which the tests catch.
 
 **For the page:** every landing records what it undid, or brought back, so the page can
 tell which button to show.
+
+### Stage 4: a real agent
+
+**The agent's work landed correctly in all 12 final runs, while an author edited nearby.**
+No edit by the author was lost, and nothing conflicted when landing. Each of four tasks ran
+three times with `gpt-6.1-sol`. A script made the author's edits between the agent's steps,
+and one more while it checked its work.
+
+**The check is worth its cost.** After the merge, the agent gets a new, short conversation.
+It is told the request, what it said, what authors changed meanwhile, what it changed, and
+any conflicts. It can then use its tools on the merged project. Without the check, this is
+what would have landed:
+
+| Task | Without the check | With it |
+| --- | --- | --- |
+| Rename Bunbury to Bosworth in the whole play | The author's two new mentions of Bunbury stayed | All renamed |
+| Shorten the stage directions in four scenes | Two that the author had just written were too long | All short, and the author's new gestures kept |
+| Combine two scenes | Both scenes stayed, because the author had written in the one to be deleted | Combined, with the author's new line and beat moved across |
+| Shorten directions, while the author worked elsewhere | Nothing wrong | Nothing changed |
+
+**Conflicts are the wrong signal.** In the rename, the merge found no conflict, and both
+sides had not even changed the same text. Only the meaning was wrong. So the agent checks
+its work whenever authors changed anything, and not only when something conflicts.
+
+**What it costs**, in input tokens. About three quarters were cached:
+
+| Task | The work | The checks | Time for the work, and the checks |
+| --- | --- | --- | --- |
+| Rename | 27,000 | 26,000 to 34,000 | 20 s, 16 to 21 s |
+| Stage directions | 36,000 | 19,000 to 22,000 | 36 s, 21 to 27 s |
+| Combine | 18,000 | 30,000 to 40,000 | 19 s, 22 to 25 s |
+| Directions, author elsewhere | 28,000 | 4,000 | 28 s, 6 to 11 s |
+
+At first, a check with nothing to fix cost 15,000 to 20,000 tokens, because the agent read
+the scenes again. Telling it to use no tools if the lists already show that all is well
+brought that down to about 2,000. That made a second check affordable, which catches what
+authors write during the first.
+
+**Stop.** A run lands only if it is still marked as running, and that is checked in the
+same transaction. In 40 races between Stop and landing, exactly one of them won each time.
+The model cannot be interrupted while it is thinking, but it is not asked again.
+
+**Limits, and what this does not show:**
+
+- Four tasks, one model, and an author who follows a script. Whether the agent's writing
+  is good was not judged, only whether it did what was asked.
+- What authors write during the last check is merged, but not checked.
+- The final message to authors comes from the last check, so it says more about that than
+  about the whole task.
+- If the server stops during a run, the run stays marked as running. A real service must
+  notice this, and offer to try again.

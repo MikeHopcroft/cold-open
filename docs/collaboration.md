@@ -266,6 +266,7 @@ Postgres holds:
 | Text edits | Save: the Yjs update, its author, and its time | At least until a version covers them |
 | Text snapshot | Draft: the Yjs state | Replaced when edits are folded |
 | Content | Distinct text or tree, keyed by its hash | Permanently |
+| Run | Request to an agent: who asked, what, and its status | Permanently |
 | Landing | Piece of agent work, undo, or redo: the versions before and after it, and its conflicts | Permanently |
 | Version | Version: the hash of its tree and of each text, its annotations, parents, author, and time | Permanently |
 
@@ -323,8 +324,8 @@ on a larger task.
    Act 2". Nothing is locked.
 3. When the agent finishes, the service merges the authors' changes since step 1
    into the **workspace**, so any problems stay out of the draft.
-4. If the merge leaves conflicts, or authors changed something the agent read or
-   edited, a short **reconcile run** follows.
+4. If authors changed anything meanwhile, a short **reconcile run** follows, even if
+   the merge had no conflicts.
 5. The result must pass the project's structural checks. It then lands in the
    draft as ordinary edits, in one unit.
 
@@ -340,11 +341,16 @@ authors' text:
 If the agent deleted a scene that authors have since changed, the scene is kept
 and the deletion is shown as a suggestion.
 
-**The reconcile run** is a new, small agent task. It gets the original request
-and both sets of changes. It resolves conflicts and looks for problems of
+**The reconcile run** is a new, small agent task. It gets the original request,
+both sets of changes, and any conflicts. It resolves conflicts and looks for problems of
 meaning, such as a character who has been renamed. It treats the authors' edits
-as deliberate. After one or two attempts, everything that is clean lands, and the
-rest is shown as suggestions.
+as deliberate. If authors changed something during the run, a second one follows. Then
+everything that is clean lands, and the rest is shown as suggestions.
+
+Conflicts alone do not show whether it is needed. If the agent renames a character while
+an author writes a new line that uses the old name, nothing conflicts. In the
+[`agent-landing` spike](../spikes/agent-landing/README.md#stage-4-a-real-agent), this run
+fixed such problems every time, and used about 2,000 tokens when there were none.
 
 **Someone typing nearby** does not hold up the work. Typing that has reached the service
 counts as an author's change, which the merge keeps. Typing still on its way survives
@@ -355,8 +361,9 @@ too, because a Yjs edit deletes only characters that it has seen. The
 before.
 
 **Stop.** Each run has a status in Postgres. After an author presses Stop, the
-service refuses further tool calls from that run and never lands its work, even
-if the agent itself cannot be cancelled.
+service asks the model nothing more for that run and never lands its work, even
+if the agent itself cannot be cancelled. Landing checks the status in its own
+transaction, so Stop and landing cannot both succeed.
 
 **Any agent loop** can be used. An agent needs only tools that read and edit its
 workspace, and nothing is added to its conversation while it works.
