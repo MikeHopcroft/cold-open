@@ -121,7 +121,7 @@ Most of that work does not depend on storage. In the core, only `history.ts` and
 | Save the whole text, with a revision number | Simplest; no CRDT | Two people cannot type in the same text at once |
 | **A CRDT, using Yjs (chosen)** | Same-text editing, reconnecting, and small updates are built in | More to learn and operate; its data is not readable text |
 
-The CRDT is for collaboration, not to save bandwidth. Whether authors need to type in the same passage is still an [open question](collaboration.md#open-questions).
+The CRDT is for collaboration, not to save bandwidth. Live editing looked good when we tried it in the [`live-draft` spike](../spikes/live-draft/README.md#stage-5-try-it-by-hand), so authors can type in the same passage, and the CRDT stays.
 
 **One Yjs document per draft**, rather than one per text, gives one stream of updates, and changes to several texts arrive together. The cost is that a browser loads the whole draft.
 

@@ -2,7 +2,8 @@
 
 **Status: working design, not yet built.** This describes how authors and
 agents edit a project together, and how their work is saved. The
-[next spikes](#next-spikes) test its riskiest parts, and may change it.
+[`live-draft` spike](../spikes/live-draft/README.md) tested live editing and saving,
+and they hold. The [next spikes](#next-spikes) test agent work, and may change it.
 [alternatives.md](alternatives.md) records the options we considered and why we
 chose these. Where this document and [design.md](design.md) differ, this one is
 current.
@@ -99,14 +100,35 @@ not an editable text, so it has no text ID.
   text that redraws when it changes. Clicking it opens a CodeMirror editor on
   the same text.
 - When two people type in the same text, both sets of changes are kept. A CRDT
-  guarantees that everyone sees the same text, not that it reads well.
+  guarantees that everyone sees the same text, not that it reads well. We tried
+  live editing by hand in the spike, and it looks good, so we keep this.
 - The service cannot cleanly reject part of a text edit. Rules such as "a title
   is one line" belong in the editor, and the service corrects what slips
   through.
-- Ctrl+Z is local to the editor and reverses only the author's own typing.
+- Ctrl+Z is local to the editor and reverses only the author's own typing. It
+  does not bring back a deleted scene; for that, authors use Restore.
 
 There is no command to split or join scenes. Authors create a scene, then cut
 and paste, as they would in any editor.
+
+### What the browser must get right
+
+The spike's [page](../spikes/live-draft/README.md#stage-5-try-it-by-hand) showed that
+these are easy to get wrong:
+
+- **Nothing jumps.** After each edit from someone else, make CodeMirror measure at
+  once, so that it keeps the scroll position. Each pane scrolls by itself, never the
+  whole page. Plain text uses the same font, spacing, and wrapping as the editor.
+- **Cursors are live.** Send cursor moves at once rather than with the next batch of
+  edits. Show other people's cursors in plain text too, and keep an editor open when
+  the author switches windows.
+- **"Saved" is calm.** Say "Saved" unless an edit has waited for more than about 3
+  seconds. Warn before closing a tab with unsaved edits.
+- **Messages arrive in either order.** The new tree can arrive before the reply to the
+  request that changed it.
+- **Nothing typed is lost while waiting.** After "Add beat", keep what the author types
+  until the new beat arrives. The spike does not do this.
+- **Annotations work on every text**, including titles and beats.
 
 ## Annotations
 
@@ -260,6 +282,11 @@ and the Yjs document about 140 KB. A draft that has been edited therefore adds
 about 170 KB. The Yjs document cannot be shared, because each draft's copy changes
 independently.
 
+An hour of steady typing by one author adds about 1.2 MB of text edits, until they
+are folded. While that draft is open, it takes about 0.8 MB of the server's memory.
+Deleted text leaves a small trace in the Yjs document, so an old draft grows slowly.
+The [spike](../spikes/live-draft/README.md#size-and-memory) has the measurements.
+
 ## Versions
 
 The service creates a version:
@@ -403,9 +430,10 @@ commits later if that becomes useful.
 
 ## Open questions
 
-- **Typing in the same passage.** Do authors need it? If one person at a time per
-  passage is enough, we could save whole texts with a revision number and have no
-  CRDT.
+- **Undoing a structural edit.** Should Ctrl+Z also undo a move or bring back a
+  deleted scene? Authors may expect it to.
+- **When to make versions and fold.** The spike did both only on request. The times
+  listed under [Versions](#versions) are untested.
 - **Annotations and cut and paste.** Should annotations follow text that is cut
   and pasted? The clipboard could carry them, so that we reattach only when we
   know where the text went, as after an undo. Until then they detach, and keep
@@ -427,14 +455,15 @@ commits later if that becomes useful.
 
 | Spike | Question | Succeeds if |
 | --- | --- | --- |
-| [`live-draft`](../spikes/live-draft/README.md) | Can we trust "Saved", and do the tree and text work well together while several people edit? | No confirmed edit is lost when a crash is injected at each step, and two browsers stay in step |
 | `agent-landing` | Can agent work be merged into a draft, and undone, while people type? | Changes land without losing text, and undo removes only the agent's changes |
 | `agent-interface` | Do agents work better with our tools, or with files and Git? | The 40 [regression cards](../eval/regression.md) run both ways, compared on accuracy and cost |
 
-`live-draft` starts with scripted clients and no user interface, then adds a
-small web page. Its first stage chose
-[Hocuspocus](https://tiptap.dev/docs/hocuspocus/server/hooks), an open source Yjs
-server, with our own message to confirm that edits are stored.
+The first spike, [`live-draft`](../spikes/live-draft/README.md), found that "Saved" can
+be trusted, and that the tree and text work well together while several people edit.
+It chose [Hocuspocus](https://tiptap.dev/docs/hocuspocus/server/hooks), an open source
+Yjs server, with our own message to confirm that edits are stored. It did not cover
+sign-in, checking the messages that browsers send, a hosted database, or several
+servers.
 
 `agent-landing` needs `core/merge.ts`. The merge, import, and export are needed
 whatever the spikes find, so they belong in the core rather than in a spike.

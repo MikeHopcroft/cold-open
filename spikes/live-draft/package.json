@@ -9,6 +9,7 @@
     "typecheck": "tsc",
     "test": "npm run typecheck && node --test *.test.ts",
     "measure": "node measure.ts",
+    "measure:memory": "node --expose-gc memory.ts",
     "page": "node page/start.ts",
     "test:page": "playwright test --config page/playwright.config.ts"
   },

@@ -1,7 +1,7 @@
 # Live draft
 
-**Status: in progress.** Stages 1 to 4 are done. The page for stage 5 is ready to
-try. See the [findings](#findings).
+**Status: finishing.** All five stages are built, and the design holds. We are still
+trying the page by hand for small problems. See the [findings](#findings).
 
 ## Question
 
@@ -73,6 +73,7 @@ and remove both afterwards.
 | [annotations.test.ts](annotations.test.ts) | Stage 4 |
 | [page/](page) | Stage 5: the page, its server, and its tests |
 | [measure.ts](measure.ts) | How the number of edits affects loading and folding |
+| [memory.ts](memory.ts) | Server memory for each open draft, and the size of its edits |
 
 ## Scope
 
@@ -189,15 +190,17 @@ To judge by hand, also in Safari, which the tests do not cover:
 - [ ] Is it clear what happened when someone deletes your scene?
 - [ ] What is it like when the database is slow or down? The page can pretend.
 
-**Decide:** whether it feels calm enough, and whether typing in the same passage
-is useful or confusing.
+**Decided:** collaborative editing looks good by hand, so keep the CRDT, and let
+several people type in the same passage.
 
 ## Measure
 
-- Time from typing to "Saved", and to appearing in another browser.
-- Size of the Yjs document and of the edit log after an hour of simulated typing.
-- Time to load a draft with many edits that have not been folded.
-- Server memory for each open draft.
+- Time from typing to "Saved", and to appearing in another browser: see
+  [stage 2](#stage-2-survive-crashes).
+- Time to load a draft with many edits that have not been folded: also stage 2.
+- Size of the Yjs document and of the edit log after an hour of simulated typing:
+  see [size and memory](#size-and-memory).
+- Server memory for each open draft: also there.
 
 Local results say little about a hosted database. Add an artificial delay to
 database calls to see how the design behaves with a slower one.
@@ -430,7 +433,10 @@ so when its work lands, the service can attach them where the core put them.
 - Cutting and pasting still detaches notes. Attaching them again could work as it
   does after an undo.
 
-### Stage 5: try it by hand (waiting for people to try it)
+### Stage 5: try it by hand
+
+**Collaborative editing looks good by hand.** The problems found on the way were in
+the page, not in the design.
 
 Fourteen tests drive two browsers with real typing and clicks, and measure where things
 are on the screen. They pass, and passed in five repeated runs. They found problems
@@ -462,3 +468,38 @@ is only on this computer.
 
 Between clicking "Add beat" and the server's reply, anything typed is lost. That is
 a few milliseconds here, but would be noticeable with a slow connection.
+
+**Undo** reverses only your own typing, so other people's edits never block it. The
+result can read oddly. If Ana types "The bell rings twice" and Ben adds "gong" before
+"twice", undoing Ana's "twice" leaves "The bell rings gong". Ctrl+Z does not bring back a deleted
+scene, because the tree is not in the CRDT. The author uses Restore instead.
+
+### Size and memory
+
+**One server can hold many open drafts.** Each row is a copy of *Earnest* with one
+author connected:
+
+| Draft | Edit log in Postgres | Yjs data | Server memory |
+| --- | --- | --- | --- |
+| Newly created | none | 137 KB | 0.35 to 0.45 MB |
+| After an hour of steady typing by one author (6,800 saves) | 1.2 MB | 185 KB | 0.8 MB |
+| After 10,000 saves scattered over the whole play | 1.8 MB | 335 KB | 2.1 MB |
+
+So a thousand drafts like the second would need about 0.8 GB. The server gives the
+memory back when everyone leaves a draft. Memory depends more on how scattered the
+edits are than on how much was typed. This counts what JavaScript holds, not the
+whole process. Run `npm run measure:memory` to repeat it.
+
+**Deleted text leaves a trace.** Yjs drops the characters but remembers that they
+existed, so that late edits next to them still find their place. We typed 100,000
+characters and then deleted nearly all of them:
+
+| How they were typed | Before | After |
+| --- | --- | --- |
+| Straight through | 100 KB | 64 bytes |
+| Moving the cursor about every 100 characters | 132 KB | 32 KB |
+| Moving the cursor about every 20 characters | 262 KB | 162 KB |
+
+A draft that is edited for a long time therefore grows slowly. If that ever matters,
+the service could rebuild its Yjs data from plain text while nobody has it open.
+Versions would not change, because they hold plain text.
