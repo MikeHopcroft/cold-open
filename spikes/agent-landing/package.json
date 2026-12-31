@@ -1,0 +1,19 @@
+{
+  "name": "cold-open-spike-agent-landing",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "npm run typecheck && node --test *.test.ts"
+  },
+  "dependencies": {
+    "@codemirror/merge": "^6.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

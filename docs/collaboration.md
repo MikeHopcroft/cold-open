@@ -477,14 +477,15 @@ For the agent, reading, searching, and editing stay the same. Four tools in
 
 Each step leaves the tests passing and can be committed separately.
 
-1. **Separate the tools from storage.** Split `session.ts`, keeping the Git code
+1. **Finish the [`agent-landing` spike](../spikes/agent-landing/README.md).** Can agent
+   work be merged into a draft, and undone, while people type? Its first stage is the
+   merge, which works only in memory and is written. The spike does not need steps 2
+   or 3, because the agent can work on a copy in memory with today's tools.
+2. **Separate the tools from storage.** Split `session.ts`, keeping the Git code
    behind the new interface for now, so that behavior does not change.
-2. **Extend the model.** Add text IDs, edits by `$id`, and putting back a removed
+3. **Extend the model.** Add text IDs, edits by `$id`, and putting back a removed
    node.
-3. **Add the merge**, `core/merge.ts`, which works only in memory.
-4. **Run the `agent-landing` spike.** Can agent work be merged into a draft, and
-   undone, while people type? It succeeds if changes land without losing text, and
-   undo removes only the agent's changes. The result may change steps 3 and 6.
+4. **Move the merge into the core**, as `core/merge.ts`, with its tests.
 5. **Build the service.** Rewrite the `live-draft` spike's storage, live editing, and
    crash tests to production standard. Add import and export, sign-in, and checks on
    the messages that browsers send.
@@ -496,7 +497,7 @@ Each step leaves the tests passing and can be committed separately.
    tests that use LightningFS.
 
 **Tests.** Keep all 40 [regression cards](../eval/regression.md), and rerun them after
-steps 1, 2, and 6. They describe what an author asks for and the right result, not how
+steps 2, 3, and 6. They describe what an author asks for and the right result, not how
 it is stored, so only the code that opens and checks a project changes. The
 [author-then-agent scenario](../eval/scenario.ts) needs to change, because the agent
 commits in it. Landing while people type, conflicts, undo, and Stop need new tests.
