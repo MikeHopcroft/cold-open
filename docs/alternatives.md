@@ -93,7 +93,7 @@ The notes up to [Options and Reasons](#options-and-reasons) are the original sta
 ### What earlier spikes established
 
 - **Dolt worked.** The [Dolt spikes](../spikes/dolt-story-tree/README.md) passed their tests for branching, history, and bounded merges. The stated concern was that normalized rows hide the hierarchy and make raw diffs hard for an agent to read.
-- **Our own tools work for agents.** In the [browser Git spike](../spikes/browser-git-authoring/findings.md), an agent passed all 40 regression cards using our tools, with no Git or shell. The comparison with plain files and Git was [planned](../spikes/git-authoring/README.md) but never run.
+- **Our own tools work for agents.** In the [browser Git spike](../spikes/browser-git-authoring/findings.md), an agent passed all 40 regression cards using our tools, with no Git or shell. The comparison with plain files and Git was [planned](../spikes/git-authoring/README.md) but never run, and we have [dropped it](#what-agents-use-to-edit).
 - **Three areas were left unproven:** merging, the browser, and who may write. The spike assumed that the author and agent take turns. The current design replaces that assumption with shared editing.
 
 Most of that work does not depend on storage. In the core, only `history.ts` and `journal.ts` call Git.
@@ -184,6 +184,17 @@ Dolt merges a move with an edit cleanly, but treats each text as one value, so t
 | Tell the agent about authors' edits while it works | Needs change notices, rules for re-reading, and restarts when too much changes. The agent must reason about text that changes under it. |
 
 The last is deferred, not ruled out. Merging at the end costs more as runs get longer and overlap more with authors' edits. If conflicts become common, first split large tasks into smaller ones that land separately.
+
+### What agents use to edit
+
+| Option | For | Against |
+| --- | --- | --- |
+| **Our own tools (chosen)** | Passed all 40 regression cards in both recorded runs. Edits keep IDs and annotations. | Agents have no training on them, and their descriptions add to every model call |
+| Plain files and Git | Coding agents are trained on them; might cost less or suit long tasks better | We must export each workspace, give the agent a safe place to run, and turn its file changes back into structural edits without losing IDs or annotations |
+
+We planned a spike, `agent-interface`, to compare the two, and dropped it. The result was unlikely to change what we build, because our tools already work and moving to Postgres barely changes them. They also do not tie us to our own agent loop, since other agents can use them through MCP.
+
+**Reconsider** if agents struggle with large jobs, such as rewriting an act, or if we want to use an agent that works only with files.
 
 ### Measurements
 

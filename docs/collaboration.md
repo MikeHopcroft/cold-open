@@ -3,7 +3,8 @@
 **Status: working design, not yet built.** This describes how authors and
 agents edit a project together, and how their work is saved. The
 [`live-draft` spike](../spikes/live-draft/README.md) tested live editing and saving,
-and they hold. The [next spikes](#next-spikes) test agent work, and may change it.
+and they hold. The `agent-landing` spike, one of the [next steps](#next-steps), will
+test agent work, and may change it.
 [alternatives.md](alternatives.md) records the options we considered and why we
 chose these. Where this document and [design.md](design.md) differ, this one is
 current.
@@ -431,13 +432,23 @@ commits later if that becomes useful.
 | Now | Change |
 | --- | --- |
 | Texts are identified by node `$id` and field | Add text IDs, and match fields by them in [changes.ts](../core/changes.ts) |
-| [session.ts](../core/session.ts) rejects an edit after any other change | Reject only real conflicts |
+| [session.ts](../core/session.ts) mixes the agent tools with saving and history | Split it. The tools use a small storage interface, with Postgres behind it, or memory in tests. |
+| It also rejects an edit after any other change | Reject only real conflicts |
 | [history.ts](../core/history.ts) reads and writes Git commits | Read and write versions |
 | [journal.ts](../core/journal.ts) makes file writes atomic | Database transactions do this |
 | [annotations.ts](../core/annotations.ts) maps offsets through every edit | Still used in agent workspaces. Live drafts use relative positions. |
 | Edits name nodes by address | Also accept `$id`s |
 | A removed node cannot be put back with its `$id`s | Add an operation to restore one |
 | No merge | Add `core/merge.ts` |
+
+For the agent, reading, searching, and editing stay the same. Four tools in
+[tools.ts](../agent/tools.ts) are affected:
+
+| Tool | Change |
+| --- | --- |
+| `changes`, `history` | Refer to versions instead of Git commits |
+| `commit` | Removed. The service makes a version when the agent's work lands. |
+| `status` | Removed or changed, because there are no uncommitted changes |
 
 ## Open questions
 
@@ -462,19 +473,37 @@ commits later if that becomes useful.
 - **Permanent removal.** What do the law and our authors require before we open
   this to the public?
 
-## Next spikes
+## Next steps
 
-| Spike | Question | Succeeds if |
-| --- | --- | --- |
-| `agent-landing` | Can agent work be merged into a draft, and undone, while people type? | Changes land without losing text, and undo removes only the agent's changes |
-| `agent-interface` | Do agents work better with our tools, or with files and Git? | The 40 [regression cards](../eval/regression.md) run both ways, compared on accuracy and cost |
+Each step leaves the tests passing and can be committed separately.
 
-The first spike, [`live-draft`](../spikes/live-draft/README.md), found that "Saved" can
-be trusted, and that the tree and text work well together while several people edit.
-It chose [Hocuspocus](https://tiptap.dev/docs/hocuspocus/server/hooks), an open source
-Yjs server, with our own message to confirm that edits are stored. It did not cover
-sign-in, checking the messages that browsers send, a hosted database, or several
-servers.
+1. **Separate the tools from storage.** Split `session.ts`, keeping the Git code
+   behind the new interface for now, so that behavior does not change.
+2. **Extend the model.** Add text IDs, edits by `$id`, and putting back a removed
+   node.
+3. **Add the merge**, `core/merge.ts`, which works only in memory.
+4. **Run the `agent-landing` spike.** Can agent work be merged into a draft, and
+   undone, while people type? It succeeds if changes land without losing text, and
+   undo removes only the agent's changes. The result may change steps 3 and 6.
+5. **Build the service.** Rewrite the `live-draft` spike's storage, live editing, and
+   crash tests to production standard. Add import and export, sign-in, and checks on
+   the messages that browsers send.
+6. **Connect the agent.** Add workspaces, landing, undo, and conversations.
+7. **Build the client**, following
+   [what the browser must get right](#what-the-browser-must-get-right). This can
+   overlap with step 6.
+8. **Remove the old path:** `journal.ts`, the Git code in `history.ts`, and the browser
+   tests that use LightningFS.
 
-`agent-landing` needs `core/merge.ts`. The merge, import, and export are needed
-whatever the spikes find, so they belong in the core rather than in a spike.
+**Tests.** Keep all 40 [regression cards](../eval/regression.md), and rerun them after
+steps 1, 2, and 6. They describe what an author asks for and the right result, not how
+it is stored, so only the code that opens and checks a project changes. The
+[author-then-agent scenario](../eval/scenario.ts) needs to change, because the agent
+commits in it. Landing while people type, conflicts, undo, and Stop need new tests.
+
+**Already done.** The [`live-draft` spike](../spikes/live-draft/README.md) found that
+"Saved" can be trusted, and that the tree and text work well together while several
+people edit. It chose [Hocuspocus](https://tiptap.dev/docs/hocuspocus/server/hooks), an
+open source Yjs server, with our own message to confirm that edits are stored. It did
+not cover sign-in, checking the messages that browsers send, a hosted database, or
+several servers.
