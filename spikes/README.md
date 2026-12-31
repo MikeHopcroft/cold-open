@@ -43,7 +43,8 @@
 - [Live draft](live-draft/README.md) (all stages built; still being tried by hand):
   Test whether several people can edit one draft at once, with text in Yjs and a
   JSON tree, without losing any edit that was shown as saved.
-- [Agent landing](agent-landing/README.md) (stages 1 to 4 of 5 done): Test whether an
+- [Agent landing](agent-landing/README.md) (stages 1 to 4 of 5 done, and stage 5
+  ready to try): Test whether an
   agent's work can be merged into a draft, and undone, while people type.
 
 ## Rules for new spikes

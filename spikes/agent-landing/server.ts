@@ -2,6 +2,7 @@ import { Server } from '@hocuspocus/server';
 import type { Connection, Document } from '@hocuspocus/server';
 import * as Y from 'yjs';
 import { decode, encode } from './messages.ts';
+import type { Message } from './messages.ts';
 import { locate } from './anchors.ts';
 import type { Annotation, AnnotationChange } from './annotations.ts';
 import type { ChoiceRequest, DraftStore, Landing, LandRequest, LandResult, UndoRequest } from './store.ts';
@@ -50,11 +51,15 @@ export interface DraftServer {
   undo(draft: string, request: UndoRequest): Promise<Landing>;
   /** Uses the words that a landing or an undo left out because of a conflict. */
   choose(draft: string, request: ChoiceRequest): Promise<Landing>;
+  /** Sends a message to everyone in a draft. */
+  broadcast(draft: string, message: Message): void;
   stop(): Promise<void>;
 }
 
 export interface ServerOptions {
   readonly port?: number;
+  /** What else to tell someone who has just connected. */
+  readonly greet?: (draft: string) => Message;
   /** Test hook; see StoreOptions. */
   readonly afterStep?: (step: string) => void | Promise<void>;
 }
@@ -62,7 +67,7 @@ export interface ServerOptions {
 /** Serves drafts over WebSockets. The token is the author's name; there is no sign-in in this spike. */
 export async function startServer(
   store: Pick<DraftStore, 'save' | 'load' | 'restore' | 'changeTree' | 'changeAnnotation' | 'land' | 'undo' | 'choose'>,
-  { port = 0, afterStep }: ServerOptions = {},
+  { port = 0, afterStep, greet }: ServerOptions = {},
 ): Promise<DraftServer> {
   let stopping = false;
   const progress = new WeakMap<Connection, Progress>();
@@ -248,6 +253,7 @@ export async function startServer(
     async onStateless({ connection, payload, documentName }) {
       const message = decode(payload);
       if (message?.type === 'hello') {
+        if (greet) connection.sendStateless(encode(greet(documentName)));
         // The connection already gets new trees, so none can be missed in between.
         await inOrder(documentName, async (_document, tree) => {
           if (tree.revision > message.revision) connection.sendStateless(treeMessage(tree));
@@ -292,6 +298,7 @@ export async function startServer(
     land: (draft, request) => landLive(draft, request.author, 'land', () => store.land(draft, request)),
     undo: (draft, request) => landLive(draft, request.author, request.redo ? 'redo' : 'undo', () => store.undo(draft, request)),
     choose: (draft, request) => landLive(draft, request.author, 'choose', () => store.choose(draft, request)),
+    broadcast: (draft, message) => server.hocuspocus.documents.get(draft)?.broadcastStateless(encode(message)),
     stop: async () => {
       stopping = true;
       await server.destroy();

@@ -1,7 +1,7 @@
 # Agent landing
 
-**Status: in progress.** Stages 1 to 4 are done: the merge, landing work in a live draft,
-undoing it, and a real agent. See the [findings](#findings).
+**Status: in progress.** Stages 1 to 4 are done, and the page for stage 5 is ready to try.
+See the [findings](#findings).
 
 ## Question
 
@@ -53,11 +53,35 @@ Transcripts go into the folder.
 | [run.ts](run.ts) | One request to an agent, from start to landing |
 | [workspace.test.ts](workspace.test.ts), [run.test.ts](run.test.ts) | Stage 4, with a scripted stand-in for the model |
 | [tasks.ts](tasks.ts), [experiment.ts](experiment.ts) | Stage 4, with the real model |
+| [page/](page) | Stage 5: the page, its server, and its tests |
+| [agents.ts](agents.ts) | What everyone in a draft sees of its agents |
+| [scripted.ts](scripted.ts) | A free stand-in for the model, for the page |
 | [crash.test.ts](crash.test.ts) | Stages 2 and 3: killing the server while it lands or undoes work |
 
 The agent loop, its tools, and its instructions come from [agent/](../../agent), unchanged.
 The rest is copied from `live-draft`. So are the store and the server, apart from
 landing and undo.
+
+### Try the page
+
+Run `npm run page`, and open the two addresses that it prints in two windows, side by side.
+The scripted agent is free, and understands two requests:
+
+- "rename Bunbury to Bosworth", or any other two names;
+- "cut the stage directions", for the scene that is open.
+
+It takes 4 seconds over each step, to leave time to type. Set `PACE` to change that, in
+milliseconds.
+
+To use the real model too, sign in with `az login`, and load the variables that
+[foundry.ts](../../agent/node/foundry.ts) describes. If they are in a file:
+
+```sh
+node --env-file="$HOME/.config/cold-open/foundry.env" page/start.ts
+```
+
+To test the page in two browsers, run `npm run test:page`, which needs the browser from
+`npx playwright install chromium`.
 
 ## Scope
 
@@ -119,8 +143,19 @@ conflicts. Check a second time if they changed something during the first check.
 
 ### 5. Try it by hand
 
-- [ ] Watch an agent's work land while you type, and undo it.
-- [ ] Your cursor and scroll position stay put.
+Checked by tests in Chromium:
+
+- [x] Your cursor and scroll position stay put when work lands, or is undone, above, in,
+      and below what you can see.
+- [x] What you type meanwhile is all there.
+- [x] Everyone sees what the agent is doing, and anyone can stop or undo it.
+
+To judge by hand:
+
+- [ ] Is it unpleasant when words change near your cursor?
+- [ ] Is it clear what the agent did, and is Undo easy to trust?
+- [ ] Is "needs a look" clear, when undo keeps words that you changed?
+- [ ] Is the wait acceptable, when you cannot see the work until it lands?
 
 **Decide:** whether it feels safe.
 
@@ -317,7 +352,30 @@ The model cannot be interrupted while it is thinking, but it is not asked again.
 - Four tasks, one model, and an author who follows a script. Whether the agent's writing
   is good was not judged, only whether it did what was asked.
 - What authors write during the last check is merged, but not checked.
-- The final message to authors comes from the last check, so it says more about that than
-  about the whole task.
+- If a check changes something, the final message to authors comes from it, and may say
+  more about that than about the whole task.
 - If the server stops during a run, the run stays marked as running. A real service must
   notice this, and offer to try again.
+
+### Stage 5: try it by hand (waiting for people to try it)
+
+Eleven tests drive two browsers with the scripted agent. They pass, and passed three times
+in a row. The agent removes 28 stage directions around someone who is reading or writing,
+and undo brings them back. Neither moves their line by as much as 2 pixels. Without the
+scroll fix from `live-draft`, it moves by 168, and the tests notice.
+
+**The real model works through the page.** Asked to suggest that Lane knows more than he
+says, in as few words as possible, it changed one "Yes, sir." to "I know, sir.", and left a
+note to say why. It took 18 seconds and 11,000 tokens. A line typed meanwhile was kept, and
+Undo restored the rest.
+
+**What the page needed:**
+
+| Problem | What to do |
+| --- | --- |
+| A new beat in a short scene pushed the text below down by 74 pixels. | Give each part of the page a fixed share of the height. |
+| "Make *this* scene darker" means nothing to the agent. | Tell it which scene the author has open. |
+| After a check that changed nothing, the agent's message was about the check. | Keep its first message, unless a check changes something. |
+
+**Not covered:** each request starts a new conversation, so "now undo that" or "shorter"
+means nothing to the agent. Nothing marks the agent's changes in the text itself.

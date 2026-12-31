@@ -119,7 +119,9 @@ these are easy to get wrong:
 
 - **Nothing jumps.** After each edit from someone else, make CodeMirror measure at
   once, so that it keeps the scroll position. Each pane scrolls by itself, never the
-  whole page. Plain text uses the same font, spacing, and wrapping as the editor.
+  whole page. Plain text uses the same font, spacing, and wrapping as the editor. Each
+  part of the page has a fixed share of the height, so that a new beat does not push down
+  the text below.
 - **Cursors are live.** Send cursor moves at once rather than with the next batch of
   edits. Show other people's cursors in plain text too, and keep an editor open when
   the author switches windows.

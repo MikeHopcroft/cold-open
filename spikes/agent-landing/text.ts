@@ -149,6 +149,21 @@ function applyChanges(text: string, changes: readonly TextChange[], from: number
 const isWord = (character: string): boolean => /[\p{L}\p{N}]/u.test(character);
 const wordList = (text: string): string[] => text.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) ?? [];
 
+/** One place where a text changed, with some of the words around it, to show to a person. */
+export interface VisibleChange {
+  readonly before: string;
+  readonly removed: string;
+  readonly added: string;
+  readonly after: string;
+}
+
+export function visibleChanges(old: string, now: string, around = 40): VisibleChange[] {
+  return cluster(old, wordChanges(old, now)).map(({ from, to, parts }) => ({
+    before: old.slice(Math.max(0, from - around), from), removed: old.slice(from, to),
+    added: applyChanges(old, parts, from, to), after: old.slice(to, to + around),
+  }));
+}
+
 /** Whether all of an addition is already part of another. */
 function holds(whole: string, part: string): boolean {
   const [words, wanted] = [wordList(whole), wordList(part)];

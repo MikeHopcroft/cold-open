@@ -141,7 +141,7 @@ test('what someone writes during a check is checked too, but not for ever', asyn
   const [first_, second_] = [3, 4].map((index) => String(client.requests[index]!.input[0]!.content)) as [string, string];
   assert.ok(first_.includes('pianoforte') && !first_.includes('watercress'));
   assert.ok(second_.includes('watercress') && !/^\+.*pianoforte/m.test(second_));
-  assert.ok(second_.includes('Nothing to fix.'));
+  assert.ok(second_.includes('"Done."'), 'A check that changed nothing leaves the first answer.');
 });
 
 test('after Stop, the model is not asked again, and nothing lands', async (t) => {

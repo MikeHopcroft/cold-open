@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { anchorAt, locate } from './anchors.ts';
 import type { Anchor, Range } from './anchors.ts';
 import { view } from './annotations.ts';
+import type { RunView } from './agents.ts';
 import type { Annotation, AnnotationChange, AnnotationView } from './annotations.ts';
 import { decode, encode } from './messages.ts';
 import type { Message } from './messages.ts';
@@ -43,6 +44,7 @@ export class DraftClient {
   #changing = false;
   readonly #undo = new Map<string, Y.UndoManager>();
   #deleted: readonly DeletedItem[] = [];
+  #runs: readonly RunView[] = [];
   /** When each edit that is not stored yet was made, oldest first. */
   #unsaved: { readonly edit: number; readonly at: number }[] = [];
   readonly #listeners = new Set<() => void>();
@@ -206,6 +208,11 @@ export class DraftClient {
     return this.#deleted;
   }
 
+  /** What agents are doing, and have done, in this draft. */
+  get runs(): readonly RunView[] {
+    return this.#runs;
+  }
+
   /** Calls back after any change except to text, which can be observed itself. Returns a function that stops it. */
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
@@ -267,6 +274,10 @@ export class DraftClient {
     if (message?.type === 'annotations' && message.revision > this.#annotationRevision) {
       this.#annotations = message.annotations;
       this.#annotationRevision = message.revision;
+      this.#notify();
+    }
+    if (message?.type === 'runs') {
+      this.#runs = message.runs;
       this.#notify();
     }
     if (message?.type === 'reply') {

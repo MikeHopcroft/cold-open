@@ -23,6 +23,8 @@ export interface RunOptions {
   readonly id: string;
   readonly author: string;
   readonly request: string;
+  /** What the writer is looking at, so that they can say "this scene". */
+  readonly context?: string;
   /** Model calls allowed in the work, and again in each check. */
   readonly maxSteps?: number;
   /** How often it checks its work against what authors did meanwhile, if they keep editing. */
@@ -44,7 +46,8 @@ export interface RunResult {
 class Stopped extends Error {}
 
 export async function runAgent(options: RunOptions): Promise<RunResult> {
-  const { store, server, draft, id, author, request } = options;
+  const { store, server, draft, id, author } = options;
+  const request = options.context ? `${options.request}\n\n(${options.context})` : options.request;
   const base = await store.startRun(draft, { id, author, request });
   const check = async () => {
     if (await store.runStatus(id) !== 'running') throw new Stopped();
@@ -93,8 +96,10 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       options.onMerged?.(merged);
       const again = await work(merged, checkMessage(request, answer, start, now, snapshot, merged), 'check');
       checks.push(again.totals);
+      // If it changed nothing, what it said before is still true, and says more about the work.
+      if (changed(merged, again.snapshot)) answer = again.text;
       // What it lands now builds on the authors' latest version.
-      [from, start, snapshot, answer] = [version, now, again.snapshot, again.text];
+      [from, start, snapshot] = [version, now, again.snapshot];
     }
     await check();
     const landing = await server.land(draft, { id, author, run: id, work: await store.saveWork(draft, from, author, snapshot) });

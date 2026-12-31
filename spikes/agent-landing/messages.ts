@@ -1,3 +1,4 @@
+import type { RunView } from './agents.ts';
 import type { Annotation, AnnotationChange } from './annotations.ts';
 import type { DeletedItem, Outcome, Request } from './structure.ts';
 import type { Tree } from './tree.ts';
@@ -20,11 +21,13 @@ export type Message =
   | { readonly type: 'tree'; readonly revision: number; readonly tree: Tree; readonly deleted: readonly DeletedItem[];
     readonly by?: string; readonly op?: string }
   | { readonly type: 'annotations'; readonly revision: number; readonly annotations: readonly Annotation[] }
+  /** Every agent run in this draft, whenever one changes. */
+  | { readonly type: 'runs'; readonly runs: readonly RunView[] }
   | { readonly type: 'request'; readonly request: Request }
   | { readonly type: 'annotation'; readonly request: string; readonly change: AnnotationChange }
   | { readonly type: 'reply'; readonly request: string; readonly outcome: Outcome };
 
-const types = new Set<unknown>(['checkpoint', 'stored', 'hello', 'tree', 'annotations', 'request', 'annotation', 'reply'] satisfies Message['type'][]);
+const types = new Set<unknown>(['checkpoint', 'stored', 'hello', 'tree', 'annotations', 'runs', 'request', 'annotation', 'reply'] satisfies Message['type'][]);
 
 export function encode(message: Message): string {
   return JSON.stringify(message);
