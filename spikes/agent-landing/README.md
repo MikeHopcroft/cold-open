@@ -1,7 +1,7 @@
 # Agent landing
 
-**Status: in progress.** Stages 1 and 2 are done: the merge, and landing work in a live
-draft. See the [findings](#findings).
+**Status: in progress.** Stages 1 to 3 are done: the merge, landing work in a live draft,
+and undoing it. See the [findings](#findings).
 
 ## Question
 
@@ -40,13 +40,14 @@ with its data in a temporary folder, and remove both afterwards.
 | [text.ts](text.ts) | Merges two sets of changes to one text |
 | [merge.ts](merge.ts) | Merges two sets of changes to a whole project |
 | [merge.test.ts](merge.test.ts) | Stage 1 |
-| [store.ts](store.ts) | Drafts, versions, and landing in Postgres |
+| [store.ts](store.ts) | Drafts, versions, landing, and undo in Postgres |
 | [server.ts](server.ts) | The live draft, and landing for everyone connected |
 | [land.test.ts](land.test.ts) | Stage 2: landing while people type |
-| [crash.test.ts](crash.test.ts) | Stage 2: killing the server while it lands work |
+| [undo.test.ts](undo.test.ts) | Stage 3: undo and redo |
+| [crash.test.ts](crash.test.ts) | Stages 2 and 3: killing the server while it lands or undoes work |
 
 The rest is copied from `live-draft`. So are the store and the server, apart from
-landing.
+landing and undo.
 
 ## Scope
 
@@ -90,11 +91,11 @@ up only those words, not the whole text.
 
 ### 3. Undo
 
-- [ ] Undoing a whole turn, or one text, keeps what authors have written since.
-- [ ] Undoing twice, or undoing an undo, does what an author would expect.
-- [ ] Two agents' turns can be undone in either order.
+- [x] Undoing a whole turn, or one text, keeps what authors have written since.
+- [x] Undoing twice, or undoing an undo, does what an author would expect.
+- [x] Two agents' turns can be undone in either order.
 
-**Decide:** whether undo can use the same merge.
+**Decided:** undo uses the same merge as landing.
 
 ### 4. A real agent
 
@@ -136,9 +137,7 @@ project, and the agent's work was then undone after more edits by an author. Eve
 was different, so the test could follow each one. Every result was a valid project. We
 broke the code in 31 ways, and the tests now catch all of them.
 
-**Undo can probably use the same merge.** Undoing means merging "before the agent" into
-the draft, with "after the agent" as the base. With no edits in between, it gives back
-exactly the earlier project. Stage 3 tests whether it does what authors expect.
+**Undo can use the same merge**, as [stage 3](#stage-3-undo) shows.
 
 **How it treats text.** It compares whole words, so two changes to one word conflict
 instead of being mixed letter by letter. Changes with fewer than three unchanged words
@@ -162,18 +161,20 @@ agent might:
 | The agent edited a scene and then deleted it. Its edits came back when the scene was kept. | Ignore text that a version no longer uses. |
 | A note fell off a word when the words on both sides of it changed. | Notes follow the exact changes, not the larger ones used to find conflicts. |
 | Undo did not put back a note that the agent's edit had detached. | If the draft did not detach it, use where it was before. |
+| The diff library sometimes lined up a space instead of a word. The word then looked deleted and typed again, so its note fell off. | Compare close changes again, and keep as many words as possible. |
+| Both sides added the same words, which then appeared twice. This happened when redoing after an undo that was partly blocked. | Use them once. If they are only similar, they conflict. |
+| Two additions met when the words between them were deleted. | Add a space. |
 
 **Limits that we accept:**
 
-- A note can come off a word that is still there, if the words around it changed in a
-  way that the diff library lines up badly. This happened 28 times in about 10,000
-  merges of heavily edited text.
 - If both sides change a slug, the draft's is kept and nothing is reported, because
   authors never see slugs.
 - Combined text can be wrong in meaning. The merge lists every text that both sides
   changed, for the reconcile run to check.
 
-**Speed.** Merging all of *Earnest* takes about 6 ms.
+**Speed.** Merging all of *Earnest* takes about 6 ms. A scene of 13,000 characters in
+which the agent changed every word took about 110 ms. If that is common, merge on
+another thread, because live editing waits meanwhile.
 
 ### Stage 2: land
 
@@ -215,3 +216,46 @@ change near your cursor. Stage 5 can judge that.
 - The merge uses the server's main thread for about 6 ms.
 
 **Speed.** With a local database, landing took about 31 ms, and at most 56 ms.
+
+### Stage 3: undo
+
+**Undo removes only the agent's changes, and keeps what authors have written since.** It
+merges the version before the agent's work into the draft, with the version after it as
+the base. Redo is the same the other way round. With no edits in between, both give back
+exactly the earlier project, with its notes, scene order, and deleted scenes. This also
+holds for two agents' turns, undone in either order.
+
+On the rewritten speech from stage 1, if the author has since:
+
+| The author | Undo |
+| --- | --- |
+| Written something after the agent's words | Restores the original, and keeps the addition |
+| Put one of the original sentences back by hand | Restores the original exactly |
+| Changed one of the agent's words | Keeps that phrase, restores the rest, and reports both versions |
+
+**When undo is partly blocked**, the author can choose the original words instead, for
+one text at a time. Scenes need nothing special: one that the agent added, and an author
+wrote in, stays until someone deletes it as usual.
+
+**Always undo from the original landing.** We first made redo "undo the undo". But an
+undo that was partly blocked changes only part of the turn, so the rest could never be
+undone later. Starting from the landing each time is simpler. Pressing Undo twice, or two
+people pressing it at once, is the same as pressing it once. Pressing it again later
+finishes whatever was blocked, once nothing blocks it.
+
+**How we know.** In 5,000 random rounds of three turns and eight undos or redos each,
+with edits in between, no author's word was lost. We also killed the server at five steps
+of undoing, and broke the code in 17 ways, all of which the tests catch.
+
+**Limits that we accept:**
+
+- If agents' words sit side by side and their turns are undone and redone in different
+  orders, a word can stay behind (46 times in 40,000 undos and redos) or a note come off
+  (11 times).
+- A scene that the agent deleted comes back with what was written in it since. So if
+  someone went on writing there, it is not exactly the scene from before.
+- An author's note on the agent's words comes off when those words go. It keeps its
+  quote.
+
+**For the page:** every landing records what it undid, or brought back, so the page can
+tell which button to show.

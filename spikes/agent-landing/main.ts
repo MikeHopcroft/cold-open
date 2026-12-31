@@ -11,6 +11,7 @@ export type Command =
   | { readonly run: 'fold'; readonly draft: string }
   | { readonly run: 'restore'; readonly draft: string; readonly version: string }
   | { readonly run: 'land'; readonly draft: string; readonly id: string; readonly work: string }
+  | { readonly run: 'undo'; readonly draft: string; readonly id: string; readonly landing: string }
   | { readonly run: 'crash'; readonly at: string };
 export type Reply = { readonly ready: string } | { readonly done: boolean };
 
@@ -30,6 +31,7 @@ async function run(command: Command): Promise<void> {
     case 'version': await store.createVersion(command.draft, 'service'); break;
     case 'fold': await store.fold(command.draft); break;
     case 'land': await server.land(command.draft, { id: command.id, work: command.work, author: 'Agent' }); break;
+    case 'undo': await server.undo(command.draft, { id: command.id, landing: command.landing, author: 'Ana' }); break;
     case 'restore': await server.restore(command.draft, command.version, 'service');
   }
 }

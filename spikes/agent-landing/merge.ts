@@ -226,7 +226,11 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
       continue;
     }
     if (current) mergeValues(id, before.items.get(id)?.values ?? {}, current.values, now.values);
-    if (current && !movedByIncoming.has(id)) continue;
+    if (current && !movedByIncoming.has(id)) {
+      // Both sides added it, for example because a scene was kept when an agent's work was undone.
+      if (!known && (current.parent !== now.parent || current.field !== now.field)) conflicts.push({ kind: 'moved', node: id });
+      continue;
+    }
 
     if (!result.items.has(now.parent!)) {
       // A new node goes with what was deleted. An old one stays where the draft has it.

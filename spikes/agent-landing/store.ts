@@ -44,14 +44,14 @@ export interface Version extends Snapshot {
   readonly createdAt: Date;
 }
 
-/** What happened when an agent's work landed. */
+/** What happened when an agent's work landed, or was undone. */
 export interface Landing {
   readonly request: string;
   /** The versions just before and after. */
   readonly before: string;
   readonly after: string;
   readonly conflicts: readonly Conflict[];
-  /** Texts that both the agent and the authors changed. */
+  /** Texts that both sides changed. */
   readonly combined: readonly string[];
 }
 
@@ -68,7 +68,7 @@ export interface StoreOptions {
   readonly afterStep?: (step: string) => void | Promise<void>;
 }
 
-/** The work can never land, so trying again would not help. */
+/** This can never be done, so trying again would not help. */
 export class Unlandable extends Error {}
 
 /**
@@ -78,6 +78,27 @@ export class Unlandable extends Error {}
 export function mayPass(error: unknown): boolean {
   if (error instanceof Unlandable) return false;
   return !(error instanceof pg.DatabaseError) || /^(08|40|53|55|57|58)/.test(error.code ?? '');
+}
+
+export interface UndoRequest {
+  /** The same for every attempt. */
+  readonly id: string;
+  /** The landing to undo. */
+  readonly landing: string;
+  readonly author: string;
+  /** Undo only what it did to this text. */
+  readonly text?: string;
+  /** Bring back what was undone. */
+  readonly redo?: boolean;
+}
+
+export interface ChoiceRequest {
+  /** The same for every attempt. */
+  readonly id: string;
+  readonly author: string;
+  /** The landing that reported the conflict, and the text whose words to replace. */
+  readonly landing: string;
+  readonly text: string;
 }
 
 export interface LandResult {
@@ -163,7 +184,10 @@ const schema = `
     draft text not null references draft (id),
     request text not null,
     author text not null,
-    work uuid not null references version (id),
+    work uuid references version (id),
+    undoes text,
+    redo boolean not null default false,
+    only_text text,
     before uuid not null references version (id),
     after uuid not null references version (id),
     conflicts text not null,
@@ -448,7 +472,64 @@ export class DraftStore {
    * go on saving text meanwhile. That text is not part of the merge, but nothing
    * here removes it, because deleting in Yjs affects only the characters it has seen.
    */
-  async land(draft: string, { id: request, work: workId, author }: LandRequest): Promise<LandResult> {
+  async land(draft: string, { id, work, author }: LandRequest): Promise<LandResult> {
+    return this.#land(draft, { id, author, work }, async (client) => {
+      const { rowCount } = await client.query('select from version where id = $1 and draft = $2 and cardinality(parents) = 1', [work, draft]);
+      if (!rowCount) throw new Unlandable(`No work ${work} for this draft.`);
+      const incoming = await this.#readVersion(client, work);
+      return { base: await this.#readVersion(client, incoming.parents[0]!), incoming };
+    });
+  }
+
+  /**
+   * Undoes a landing, or what it did to one text, and keeps what has been written
+   * since. It merges the version before the landing into the draft, as if someone
+   * had started from the version after it. Redoing is the same the other way round.
+   *
+   * Both always use the first landing, so doing either twice changes nothing more,
+   * except where a conflict has gone since.
+   */
+  async undo(draft: string, { id, landing, author, text, redo = false }: UndoRequest): Promise<LandResult> {
+    return this.#land(draft, { id, author, undoes: landing, redo, ...(text ? { text } : {}) }, async (client) => {
+      const { rows: [row] } = await client.query<{ before: string; after: string }>(
+        'select before, after from landing where draft = $1 and request = $2', [draft, landing]);
+      if (!row) throw new Unlandable(`No landing ${landing} in this draft.`);
+      const [before, after] = [await this.#readVersion(client, row.before), await this.#readVersion(client, row.after)];
+      const [base, incoming] = redo ? [before, after] : [after, before];
+      if (!text) return { base, incoming };
+      const words = incoming.texts.get(text);
+      if (words === undefined || !base.texts.has(text)) throw new Unlandable('This text was added or deleted as a whole, so it cannot be undone alone.');
+      const notes = new Map(incoming.annotations.map((note) => [note.id, note]));
+      return { base, incoming: {
+        ...base, texts: new Map(base.texts).set(text, words),
+        annotations: base.annotations.map((note) => (note.text === text ? { ...note, range: (notes.get(note.id) ?? note).range } : note)),
+      } };
+    });
+  }
+
+  /**
+   * Replaces the words that a landing or an undo kept in a text with the ones that
+   * it did not use. Other conflicts need nothing like this, because an author can
+   * delete or move a scene as usual.
+   */
+  async choose(draft: string, { id, author, landing, text }: ChoiceRequest): Promise<LandResult> {
+    return this.#land(draft, { id, author }, async (client) => {
+      const { rows: [row] } = await client.query<{ after: string; conflicts: string }>(
+        'select after, conflicts from landing where draft = $1 and request = $2', [draft, landing]);
+      const conflict = row && (JSON.parse(row.conflicts) as Conflict[]).find((each) => each.kind === 'text' && each.text === text);
+      if (conflict?.kind !== 'text') throw new Unlandable('There is no such conflict.');
+      const base = await this.#readVersion(client, row!.after);
+      let words = base.texts.get(text)!;
+      for (const { at, draft: kept, incoming } of [...conflict.parts].reverse()) words = words.slice(0, at) + incoming + words.slice(at + kept.length);
+      return { base, incoming: { ...base, texts: new Map(base.texts).set(text, words) } };
+    });
+  }
+
+  async #land(
+    draft: string,
+    { id: request, author, work, undoes, redo, text: only }: { id: string; author: string; work?: string; undoes?: string; redo?: boolean; text?: string },
+    choose: (client: pg.PoolClient) => Promise<{ base: Snapshot; incoming: Snapshot }>,
+  ): Promise<LandResult> {
     const result = await this.#transaction(async (client): Promise<LandResult> => {
       const state = await this.#lock(client, draft);
       await this.#afterStep('land:locked');
@@ -458,15 +539,12 @@ export class DraftStore {
         const { before, after } = earlier;
         return { landing: { request, before, after, conflicts: JSON.parse(earlier.conflicts) as Conflict[], combined: JSON.parse(earlier.combined) as string[] } };
       }
-      const { rowCount } = await client.query('select from version where id = $1 and draft = $2 and cardinality(parents) = 1', [workId, draft]);
-      if (!rowCount) throw new Unlandable(`No work ${workId} for this draft.`);
-      const work = await this.#readVersion(client, workId);
-      const base = await this.#readVersion(client, work.parents[0]!);
+      const { base, incoming } = await choose(client);
       const { document } = state;
       const now = snapshotOf(state);
       let merged: Merged;
       try {
-        merged = merge(base, now, work);
+        merged = merge(base, now, incoming);
         assertValidDraft(merged.tree, (text) => merged.texts.get(text)!);
       } catch (error) {
         throw new Unlandable('The work cannot be merged into a valid project.', { cause: error });
@@ -521,12 +599,14 @@ export class DraftStore {
       const landed: State = {
         ...state, tree, revision, head: before, annotations: await this.#annotations(client, draft), edits: [...state.edits, edit!.id],
       };
-      const after = await this.#insertVersion(client, draft, author, [before, workId], snapshotOf(landed), tree);
+      const after = await this.#insertVersion(client, draft, author, [before, ...(work ? [work] : [])], snapshotOf(landed), tree);
       await client.query('update draft set head = $2 where id = $1', [draft, after]);
       await client.query('update text_edit set covered = true where id = $1', [edit!.id]);
       const { conflicts, combined } = merged;
-      await client.query('insert into landing (draft, request, author, work, before, after, conflicts, combined) values ($1, $2, $3, $4, $5, $6, $7, $8)',
-        [draft, request, author, workId, before, after, JSON.stringify(conflicts), JSON.stringify(combined)]);
+      await client.query(`
+        insert into landing (draft, request, author, work, undoes, redo, only_text, before, after, conflicts, combined)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [draft, request, author, work ?? null, undoes ?? null, redo ?? false, only ?? null, before, after, JSON.stringify(conflicts), JSON.stringify(combined)]);
       await this.#afterStep('land:recorded');
       const { rows: [counts] } = await client.query<{ annotation_revision: number }>('select annotation_revision from draft where id = $1', [draft]);
       return {

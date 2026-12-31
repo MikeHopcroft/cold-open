@@ -14,7 +14,7 @@ import { earnest, pause, replace, restructure, storedDocument, until, work, word
 import { assertValidDraft } from './tree.ts';
 import type { Node, Tree } from './tree.ts';
 
-/** Stage 2: an agent's work lands completely or not at all, whenever the server is killed. */
+/** Stages 2 and 3: an agent's work lands, or is undone, completely or not at all, whenever the server is killed. */
 
 let database: Database;
 before(async () => { database = await Database.create(); });
@@ -172,6 +172,31 @@ for (const step of steps) {
     assert.equal(end.read(lines).match(/sparsely/g)?.length, 1);
     assert.equal(scenes(end.tree).length, scenes(start.tree).length);
     assert.equal((await store.versions(draft)).length, 4);
+  });
+}
+
+for (const step of ['land:text', 'land:tree', 'land:recorded', 'land:committed', 'land:applied']) {
+  test(`killed while undoing, at ${step}`, async (t) => {
+    const { draft, store, server, confirmed, check, finish } = await setUp(t);
+    await server.start();
+    await until(() => confirmed.size > 5, 'some words are confirmed');
+    const id = await work(store, draft, agentWork);
+    await server.run({ run: 'land', draft, id: 'landing', work: id });
+    const { revision } = await store.load(draft);
+    server.send({ run: 'crash', at: step });
+    server.send({ run: 'undo', draft, id: 'undo', landing: 'landing' });
+    await until(() => !server.running, 'the server has killed itself');
+    const during = await check();
+    const undone = ['land:committed', 'land:applied'].includes(step);
+    assert.equal(during.revision > revision, undone);
+    assert.equal(/luxuriously/.test(during.read(lines)), undone);
+    assert.deepEqual(during.deleted.map(({ author }) => author), undone ? ['Ana'] : ['Agent']);
+
+    await server.start();
+    await server.run({ run: 'undo', draft, id: 'undo', landing: 'landing' });
+    const end = await finish();
+    assert.equal(end.read(lines).match(/luxuriously/g)?.length, 1);
+    assert.deepEqual(scenes(end.tree), scenes(start.tree));
   });
 }
 

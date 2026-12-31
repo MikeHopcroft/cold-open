@@ -266,7 +266,7 @@ Postgres holds:
 | Text edits | Save: the Yjs update, its author, and its time | At least until a version covers them |
 | Text snapshot | Draft: the Yjs state | Replaced when edits are folded |
 | Content | Distinct text or tree, keyed by its hash | Permanently |
-| Landing | Piece of agent work: the versions before and after it, and its conflicts | Permanently |
+| Landing | Piece of agent work, undo, or redo: the versions before and after it, and its conflicts | Permanently |
 | Version | Version: the hash of its tree and of each text, its annotations, parents, author, and time | Permanently |
 
 ### What drafts and versions cost
@@ -369,8 +369,13 @@ Agent changes are accepted by default.
   1 needs a look. View · Undo".
 - The inline diff shows one turn at a time, compared with its own starting point,
   so other people's edits do not appear in it.
-- Undo works on one text or a whole turn, and reverses only that turn's changes.
-  If a text has been edited since, undo shows both and lets the author choose.
+- Undo works on one text or a whole turn, and reverses only that turn's changes. Where
+  an author has since changed the agent's own words, those words stay, and the author
+  can choose the original ones instead.
+- Undo merges the version before the turn into the draft, with the version after it as
+  the base. Redo is the reverse. Both always start from the turn itself, never from an
+  earlier undo, so repeating either is harmless. The
+  [`agent-landing` spike](../spikes/agent-landing/README.md#stage-3-undo) tested this.
 
 ## Merging
 

@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { decode, encode } from './messages.ts';
 import { locate } from './anchors.ts';
 import type { Annotation, AnnotationChange } from './annotations.ts';
-import type { DraftStore, Landing, LandRequest } from './store.ts';
+import type { ChoiceRequest, DraftStore, Landing, LandRequest, LandResult, UndoRequest } from './store.ts';
 import { mayPass } from './store.ts';
 import { decide } from './structure.ts';
 import type { DeletedItem, Outcome, Request } from './structure.ts';
@@ -46,6 +46,10 @@ export interface DraftServer {
   restore(draft: string, version: string, author: string): Promise<void>;
   /** Merges an agent's work into the live draft, for everyone connected. */
   land(draft: string, request: LandRequest): Promise<Landing>;
+  /** Undoes a landing for everyone, or brings it back. */
+  undo(draft: string, request: UndoRequest): Promise<Landing>;
+  /** Uses the words that a landing or an undo left out because of a conflict. */
+  choose(draft: string, request: ChoiceRequest): Promise<Landing>;
   stop(): Promise<void>;
 }
 
@@ -57,7 +61,7 @@ export interface ServerOptions {
 
 /** Serves drafts over WebSockets. The token is the author's name; there is no sign-in in this spike. */
 export async function startServer(
-  store: Pick<DraftStore, 'save' | 'load' | 'restore' | 'changeTree' | 'changeAnnotation' | 'land'>,
+  store: Pick<DraftStore, 'save' | 'load' | 'restore' | 'changeTree' | 'changeAnnotation' | 'land' | 'undo' | 'choose'>,
   { port = 0, afterStep }: ServerOptions = {},
 ): Promise<DraftServer> {
   let stopping = false;
@@ -170,6 +174,29 @@ export async function startServer(
     return { done: true, revision: state.annotationRevision, node: 'id' in change ? change.id : '' };
   });
 
+  const landLive = (draft: string, author: string, op: string, work: () => Promise<LandResult>) => inOrder(draft, async (document, state) => {
+    let attempts = 0;
+    const { landing, changed } = await insist(() => {
+      attempts++;
+      return work();
+    });
+    if (changed) {
+      const { text, ...rest } = changed;
+      Y.applyUpdate(document, text, { source: 'local' });
+      Object.assign(state, rest);
+    } else if (attempts > 1) {
+      await insist(() => catchUp(document, draft)); // An earlier attempt may have been stored.
+    }
+    await afterStep?.('land:applied');
+    if (changed || attempts > 1) {
+      document.flush();
+      document.broadcastStateless(treeMessage(state, author, op));
+      document.broadcastStateless(annotationsMessage(state));
+    }
+    await afterStep?.('land:sent');
+    return landing;
+  });
+
   const server = new Server<{ author: string }>({
     port,
     address: '127.0.0.1',
@@ -262,28 +289,9 @@ export async function startServer(
       }
       await afterStep?.('restore:applied');
     }),
-    land: (draft, request) => inOrder(draft, async (document, state) => {
-      let attempts = 0;
-      const { landing, changed } = await insist(() => {
-        attempts++;
-        return store.land(draft, request);
-      });
-      if (changed) {
-        const { text, ...rest } = changed;
-        Y.applyUpdate(document, text, { source: 'local' });
-        Object.assign(state, rest);
-      } else if (attempts > 1) {
-        await insist(() => catchUp(document, draft)); // An earlier attempt may have been stored.
-      }
-      await afterStep?.('land:applied');
-      if (changed || attempts > 1) {
-        document.flush();
-        document.broadcastStateless(treeMessage(state, request.author, 'land'));
-        document.broadcastStateless(annotationsMessage(state));
-      }
-      await afterStep?.('land:sent');
-      return landing;
-    }),
+    land: (draft, request) => landLive(draft, request.author, 'land', () => store.land(draft, request)),
+    undo: (draft, request) => landLive(draft, request.author, request.redo ? 'redo' : 'undo', () => store.undo(draft, request)),
+    choose: (draft, request) => landLive(draft, request.author, 'choose', () => store.choose(draft, request)),
     stop: async () => {
       stopping = true;
       await server.destroy();

@@ -4,8 +4,8 @@ import { merge } from './merge.ts';
 import type { Conflict, Merged, Snapshot } from './merge.ts';
 import { textsWithin } from './structure.ts';
 import { mergeText } from './text.ts';
-import { allWords, annotate, earnest, randomEdit, randomFrom, replace, restructure, withUniqueWords, wordsOf } from './test-support.ts';
-import { assertValidDraft, indexTree, nodesWithin } from './tree.ts';
+import { annotate, check, earnest, randomEdit, randomFrom, replace, restructure, slips, withUniqueWords } from './test-support.ts';
+import { assertValidDraft } from './tree.ts';
 import type { Node } from './tree.ts';
 
 const base = await earnest();
@@ -197,9 +197,35 @@ test('a rewritten sentence is not mixed with an edit inside it', () => {
 test('two sentences added at one place both stay, but two first drafts of a text conflict', () => {
   const both = mergeText('It rained.', 'It rained. A dog barked.', 'It rained. Lane sighed.');
   assert.deepEqual([both.text, both.conflicts], ['It rained. A dog barked. Lane sighed.', []]);
+  // What both added is there once, whoever wrote more around it.
+  for (const [draft, incoming] of [['It rained. A dog barked. Twice.', 'It rained. A dog barked.'], ['It rained. A dog barked.', 'It rained. A dog barked. Twice.']] as const) {
+    const once = mergeText('It rained.', draft, incoming);
+    assert.deepEqual([once.text, once.conflicts], ['It rained. A dog barked. Twice.', []]);
+  }
+  const alike = mergeText('It rained.', 'It rained. A dog barked twice.', 'It rained. A dog barked once.');
+  assert.deepEqual([alike.text, alike.conflicts.length], ['It rained. A dog barked twice.', 1]);
   const first = mergeText('', 'A dog barked.', 'Lane sighed.');
   assert.deepEqual([first.text, first.conflicts.length], ['A dog barked.', 1]);
   assert.equal(mergeText('', 'A dog barked.', 'A dog barked.').text, 'A dog barked.');
+});
+
+test('an addition that the other side has too is used once, or reported if that may be a coincidence', () => {
+  const base_ = 'Lane hums. He waits by the door.';
+  const beside = mergeText(base_, 'A dog barks. Nobody. He waits by the door.', 'A dog barks. Lane hums. He waits by the door.');
+  assert.deepEqual([beside.text, beside.conflicts], ['A dog barks. Nobody. He waits by the door.', []]);
+  const short = mergeText('It rained.', 'It rained. A dog barked.', 'It rained. A dog.');
+  assert.deepEqual([short.text, short.conflicts.length], ['It rained. A dog barked.', 1]);
+});
+
+test('two additions do not run together when the words between them are deleted', () => {
+  const merged = mergeText('She sat down ; then she rose, and left .', 'She sat down .', 'She sat down there; then she rose, and left for good.');
+  assert.deepEqual([merged.text, merged.conflicts], ['She sat down there for good.', []]);
+});
+
+test('a note stays on a word that only looks new because it moved up', () => {
+  const noted = annotate(replace(base, lines, 'polite to listen, sir', 'old gray '), lines, 'gray', 'Gray?', 'a');
+  const plain = { ...noted, annotations: [] };
+  assert.equal(wordsAt(mergeChecked(plain, noted, replace(plain, lines, 'old gray ', 'gray letter'))), 'gray');
 });
 
 test('a field that both added keeps the draft\'s, and reports the other', () => {
@@ -232,6 +258,15 @@ test('a scene that both put back with different words keeps the draft\'s', () =>
   assert.deepEqual(kinds(merged), ['text']);
 });
 
+test('a scene that both added, in different places, stays where the draft has it', () => {
+  const move = (act_: number) => restructure(base, { op: 'move', node: scene.$id, to: { parent: act(act_).$id, field: 'scenes', after: null } });
+  const without = restructure(base, { op: 'remove', node: scene.$id });
+  const merged = mergeChecked(without, move(1), move(2));
+  assert.equal(order(merged, 1)[0], scene.$id);
+  assert.deepEqual(merged.conflicts, [{ kind: 'moved', node: scene.$id }]);
+  assert.deepEqual(kinds(mergeChecked(without, move(1), move(1))), []);
+});
+
 test('two moves that would put nodes inside each other', () => {
   const node = ($id: string, ...parts: unknown[]) => ({ $id, parts });
   const snapshot = (...parts: unknown[]): Snapshot => ({ tree: node('root', ...parts), texts: new Map(), annotations: [] });
@@ -257,108 +292,6 @@ test('merging with no changes on one side gives the other side', () => {
     }
   }
 });
-
-/** Everything the incoming side had that a conflict accounts for. */
-function reported(merged: Merged, from: Snapshot, incoming: Snapshot): { words: Set<string>; nodes: Set<string>; notes: Set<string> } {
-  const words = new Set<string>();
-  const nodes = new Set<string>();
-  const notes = new Set<string>();
-  const [old, now] = [indexTree(from.tree), indexTree(incoming.tree)];
-  const all = (id: string, side: Snapshot) => {
-    notes.add(id);
-    wordsOf(side.texts.get(id) ?? '').forEach((word) => words.add(word));
-    for (const note of side.annotations.filter(({ text }) => text === id)) {
-      notes.add(note.id);
-      wordsOf(side.texts.get(note.body)!).forEach((word) => words.add(word));
-    }
-  };
-  for (const conflict of merged.conflicts) {
-    if (conflict.kind === 'text') conflict.parts.forEach((part) => [part.base, part.incoming].forEach((text) => wordsOf(text).forEach((word) => words.add(word))));
-    if (conflict.kind === 'note') [from, incoming].forEach((side) => all(`note-${conflict.annotation}`, side));
-    if (conflict.kind === 'field') all((now.get(conflict.node)?.node[conflict.field] as Json)?.$text, incoming);
-    if (conflict.kind === 'moved' || conflict.kind === 'deleted' || conflict.kind === 'kept') {
-      const places = [[old, from], [now, incoming], [indexTree(merged.tree), merged]] as const;
-      // Something in it may hold other nodes in another version.
-      const inside = new Set([conflict.node]);
-      for (const id of inside) places.forEach(([index]) => nodesWithin(index.get(id)?.node).forEach((each) => inside.add(each)));
-      for (const id of inside) {
-        nodes.add(id);
-        for (const [index, side] of places) {
-          const { node } = index.get(id) ?? {};
-          if (node) textsWithin(Object.fromEntries(Object.entries(node).filter(([, value]) => !Array.isArray(value)))).forEach((text) => all(text, side));
-        }
-      }
-    }
-  }
-  return { words, nodes, notes };
-}
-
-type Lists = Map<string, string[]>;
-/** The order of the nodes in each collection. */
-function lists(tree: Snapshot['tree']): Lists {
-  const found: Lists = new Map();
-  for (const [id, { position }] of indexTree(tree)) {
-    if (!position) continue;
-    const key = `${position.parent}/${position.field}`;
-    found.set(key, [...found.get(key) ?? [], id]);
-  }
-  return found;
-}
-
-/** How many notes came off words that are still there. */
-let slips = 0;
-
-/** What must hold for any merge in which every word is different. */
-function check(from: Snapshot, draft: Snapshot, incoming: Snapshot, merged: Merged): void {
-  const [old, ours, theirs, now] = [from, draft, incoming, merged].map(allWords) as [Set<string>, Set<string>, Set<string>, Set<string>];
-  const { words, nodes } = reported(merged, from, incoming);
-  for (const word of ours) assert(now.has(word) || (old.has(word) && !theirs.has(word)), `${word} is in the draft, but was lost`);
-  for (const word of now) assert(ours.has(word) || theirs.has(word), `${word} came from nowhere`);
-  for (const word of old) {
-    if (!ours.has(word)) assert(!now.has(word), `${word} was deleted in the draft, but came back`);
-    if (!theirs.has(word) && now.has(word)) assert(words.has(word), `${word} should have been deleted, and nothing says that it was not`);
-  }
-  for (const word of theirs) assert(now.has(word) || !ours.has(word) && (old.has(word) || words.has(word)), `${word} was lost without a conflict`);
-
-  const [before, wanted, found] = [from, incoming, merged].map(({ tree }) => indexTree(tree)) as [ReturnType<typeof indexTree>, ReturnType<typeof indexTree>, ReturnType<typeof indexTree>];
-  const kept = indexTree(draft.tree);
-  for (const [id, { position }] of wanted) {
-    const at = found.get(id);
-    if (!at) assert(nodes.has(id) || (before.has(id) && !kept.has(id)), `node ${id} was lost without a conflict`);
-    else if (position && before.get(id)?.position?.parent !== position.parent) {
-      assert(at.position!.parent === position.parent || nodes.has(id), `the move of ${id} was lost without a conflict`);
-    }
-  }
-  for (const id of before.keys()) if (!wanted.has(id) && found.has(id)) assert(nodes.has(id), `node ${id} should have been deleted`);
-  for (const id of kept.keys()) assert(found.has(id) || (before.has(id) && !wanted.has(id)), `node ${id} is in the draft, but was lost`);
-  // A note still covers all of its words that are left, and is detached only when none are.
-  for (const side of [draft, incoming]) {
-    for (const { id, range, text } of side.annotations) {
-      const note = merged.annotations.find((each) => each.id === id);
-      const other = (side === draft ? incoming : draft).annotations.find((each) => each.id === id);
-      if (!range || !note || (other && !other.range)) continue;
-      const left = new Set(wordsOf(merged.texts.get(text)!));
-      const covered = new Set(note.range ? wordsOf(merged.texts.get(text)!.slice(note.range.from, note.range.to)) : []);
-      // If the other side had already shortened it, it stays short.
-      const others = other && wordsOf((side === draft ? incoming : draft).texts.get(text)!.slice(other.range!.from, other.range!.to));
-      const wanted = wordsOf(side.texts.get(text)!.slice(range.from, range.to)).filter((word) => !others || others.includes(word));
-      // The diff sometimes lines up a space instead of a word, which then looks deleted and typed again.
-      if (wanted.some((word) => left.has(word) && !covered.has(word))) slips++;
-    }
-  }
-  // Whoever left a list alone sees the other's order in it.
-  for (const [mine, others] of [[draft, incoming], [incoming, draft]] as const) {
-    const [was, is, next, end] = [from, mine, others, merged].map(({ tree }) => lists(tree)) as [Lists, Lists, Lists, Lists];
-    for (const [key, list] of next) {
-      if (JSON.stringify(was.get(key)) !== JSON.stringify(is.get(key))) continue;
-      const left = end.get(key)?.filter((id) => list.includes(id));
-      if (left) assert.deepEqual(left, list.filter((id) => left.includes(id)), `${key} is in a different order`);
-    }
-  }
-  for (const note of draft.annotations) {
-    assert(merged.annotations.some(({ id }) => id === note.id) || from.annotations.some(({ id }) => id === note.id), `note ${note.id} was lost`);
-  }
-}
 
 test('random edits: nothing is lost, and an undo removes only the incoming work', (t) => {
   const start = withUniqueWords(base);
@@ -390,6 +323,6 @@ test('random edits: nothing is lost, and an undo removes only the incoming work'
       throw new Error(`Seed ${seed}: ${(error as Error).message}`, { cause: error });
     }
   }
-  assert(slips <= Math.ceil(rounds / 100), `${slips} notes came off words that are still there`);
-  t.diagnostic(`${rounds} rounds: ${slips} notes came off; ${conflicts} conflicts when landing (${clean} rounds had none), ${undone} when undoing`);
+  assert(slips.notes + slips.left <= Math.ceil(rounds / 1000), JSON.stringify(slips));
+  t.diagnostic(`${rounds} rounds: ${JSON.stringify(slips)}; ${conflicts} conflicts when landing (${clean} rounds had none), ${undone} when undoing`);
 });
