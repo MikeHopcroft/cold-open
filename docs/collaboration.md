@@ -406,6 +406,17 @@ commits later if that becomes useful.
 
 - One Node server provides the web app, the API, and WebSockets. State is in
   Postgres, so the server needs no persistent disk.
+- They share one port, which keeps sign-in cookies and hosting simple. Hocuspocus
+  handles only live editing: the server passes it the WebSocket connections for one
+  path, such as `/live`. The spike has not tried this. It uses two ports, one for
+  Hocuspocus and one for Vite, which is only a development and build tool.
+- Agent tools are ordinary functions in the same server, called by the agent loop as
+  in [loop.ts](../agent/loop.ts). An agent that runs elsewhere would get the same
+  tools through MCP, on another path such as `/mcp`, with its own sign-in and access
+  to one workspace only.
+- Agents do not use Hocuspocus while they work. When their work lands, the service
+  edits Hocuspocus's copy of the draft, so everyone sees the change at once. If agent
+  work slows live editing, it can move to its own process.
 - Development runs on the local machine without building containers. The npm
   package `embedded-postgres` provides real Postgres without installing it on the
   system. PGlite works, but has only one connection. Its wrapper for sharing it
