@@ -266,6 +266,7 @@ Postgres holds:
 | Text edits | Save: the Yjs update, its author, and its time | At least until a version covers them |
 | Text snapshot | Draft: the Yjs state | Replaced when edits are folded |
 | Content | Distinct text or tree, keyed by its hash | Permanently |
+| Landing | Piece of agent work: the versions before and after it, and its conflicts | Permanently |
 | Version | Version: the hash of its tree and of each text, its annotations, parents, author, and time | Permanently |
 
 ### What drafts and versions cost
@@ -343,8 +344,12 @@ and the deletion is shown as a suggestion.
 and both sets of changes. It resolves conflicts and looks for problems of
 meaning, such as a character who has been renamed. It treats the authors' edits
 as deliberate. After one or two attempts, everything that is clean lands, and the
-rest is shown as suggestions. A text that someone is typing in at that moment is
-also shown as a suggestion.
+rest is shown as suggestions.
+
+**Someone typing nearby** does not hold up the work. Typing that has reached the service
+counts as an author's change, which the merge keeps. Typing still on its way survives
+too, because a Yjs edit deletes only characters that it has seen. The
+[`agent-landing` spike](../spikes/agent-landing/README.md#stage-2-land) tested this.
 
 **Several agents** land one at a time, each merged with the result of the one
 before.

@@ -54,6 +54,8 @@ export interface Merged extends Snapshot {
   readonly conflicts: readonly Conflict[];
   /** Texts that both sides changed. The words are combined, but someone should check that they still make sense. */
   readonly combined: readonly string[];
+  /** What to change in each of the draft's texts to get the merged one. */
+  readonly changes: ReadonlyMap<string, readonly TextChange[]>;
 }
 
 /** A tree taken apart, so that its nodes can be moved about. */
@@ -337,7 +339,46 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
     return (edited ? fromIncoming ?? fromDraft : fromDraft ?? fromIncoming) ?? null;
   }
 
-  return { tree, texts, annotations, conflicts, combined };
+  const changes = new Map([...merged].map(([id, { toDraft }]) => [id, toDraft] as const).filter(([, list]) => list.length));
+  return { tree, texts, annotations, conflicts, combined, changes };
+}
+
+/** What happened to one node. A node that was moved and renamed appears twice. */
+export type NodeChange =
+  | { readonly op: 'insert' | 'move' | 'rename' | 'edit'; readonly node: string }
+  | {
+    readonly op: 'remove'; readonly node: string;
+    /** What is gone, without anything that was moved out of it first. */
+    readonly subtree: Node;
+    readonly place: { readonly parent: string; readonly field: string; readonly after: string | null };
+  };
+
+/** What turned one tree into another. For nodes that were added or removed together, only the outermost. */
+export function treeChanges(before: Tree, after: Tree): NodeChange[] {
+  const [old, now] = [new Parts(before), new Parts(after)];
+  const moved = movedNodes(old, now);
+  const changes: NodeChange[] = [];
+  for (const [node, { parent, values }] of now.items) {
+    const was = old.items.get(node);
+    if (!was) {
+      if (old.items.has(parent!)) changes.push({ op: 'insert', node });
+      continue;
+    }
+    if (moved.has(node)) changes.push({ op: 'move', node });
+    if (was.values.$slug !== values.$slug) changes.push({ op: 'rename', node });
+    if (!equal({ ...was.values, $slug: '' }, { ...values, $slug: '' })) changes.push({ op: 'edit', node });
+  }
+  const removed = [...old.items].filter(([node, { parent }]) => !now.items.has(node) && now.items.has(parent!))
+    .map(([node, { parent, field }]) => {
+      const siblings = old.list(parent, field);
+      return { node, place: { parent: parent!, field, after: siblings[siblings.indexOf(node) - 1] ?? null } };
+    });
+  for (const { node, place } of removed) {
+    const left = new Parts(before);
+    for (const each of left.within(node)) if (now.items.has(each) && left.items.has(each)) left.remove(each);
+    changes.push({ op: 'remove', node, place, subtree: left.build(node) });
+  }
+  return changes;
 }
 
 /** Two different texts with nothing in common to compare them with. */

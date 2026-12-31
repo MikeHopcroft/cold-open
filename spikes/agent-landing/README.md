@@ -1,6 +1,7 @@
 # Agent landing
 
-**Status: in progress.** Stage 1, the merge, is done. See the [findings](#findings).
+**Status: in progress.** Stages 1 and 2 are done: the merge, and landing work in a live
+draft. See the [findings](#findings).
 
 ## Question
 
@@ -30,14 +31,22 @@ here, and then:
 npm test
 ```
 
-`ROUNDS=5000 npm test` makes the random test longer.
+To make the random tests longer, set `ROUNDS` (merges), `LANDINGS`, or `KILLS`. On a Mac,
+use `caffeinate -i npm test` for long runs. The tests start Postgres in its own process,
+with its data in a temporary folder, and remove both afterwards.
 
 | File | Purpose |
 | --- | --- |
 | [text.ts](text.ts) | Merges two sets of changes to one text |
 | [merge.ts](merge.ts) | Merges two sets of changes to a whole project |
 | [merge.test.ts](merge.test.ts) | Stage 1 |
-| [tree.ts](tree.ts), [structure.ts](structure.ts) | Copied from `live-draft`: the tree, and structural edits |
+| [store.ts](store.ts) | Drafts, versions, and landing in Postgres |
+| [server.ts](server.ts) | The live draft, and landing for everyone connected |
+| [land.test.ts](land.test.ts) | Stage 2: landing while people type |
+| [crash.test.ts](crash.test.ts) | Stage 2: killing the server while it lands work |
+
+The rest is copied from `live-draft`. So are the store and the server, apart from
+landing.
 
 ## Scope
 
@@ -70,13 +79,14 @@ up only those words, not the whole text.
 
 ### 2. Land
 
-- [ ] The result reaches everyone as one change, while they type.
-- [ ] Text typed between merging and saving is kept.
-- [ ] Killing the server at any step leaves the work either landed once or not at all,
+- [x] The result reaches everyone as one change, while they type.
+- [x] Text typed between merging and saving is kept.
+- [x] Killing the server at any step leaves the work either landed once or not at all,
       and it can then be landed.
-- [ ] Nobody's cursor or scroll position moves.
+- [x] Someone's place in a text stays at the same words. Stage 5 checks what they see on
+      the screen.
 
-**Decide:** whether to hold back a text that someone is typing in at that moment.
+**Decided:** do not hold back a text because someone is typing in it. It protects nothing.
 
 ### 3. Undo
 
@@ -98,6 +108,7 @@ up only those words, not the whole text.
 ### 5. Try it by hand
 
 - [ ] Watch an agent's work land while you type, and undo it.
+- [ ] Your cursor and scroll position stay put.
 
 **Decide:** whether it feels safe.
 
@@ -163,3 +174,44 @@ agent might:
   changed, for the reconcile run to check.
 
 **Speed.** Merging all of *Earnest* takes about 6 ms.
+
+### Stage 2: land
+
+**An agent's work can land in a draft while people type in it.** Three authors typed
+about 3,600 words, one letter at a time and with dropped connections, while 450 pieces
+of work landed around them. The agent changed words and rewrote whole paragraphs in the
+same two scenes. Every word that an author typed was still there, in one piece.
+
+**It lands completely or not at all.** We killed the server at 12 steps of landing, and
+at 100 random moments. Afterwards, either all of the work was stored or none of it, and
+asking again landed it exactly once. We broke the code in 17 ways, and the tests caught
+each one.
+
+**How it works.** The agent's result is stored as a version whose parent is the version
+that it started from. Landing is one transaction. It locks the draft, merges, and then
+writes the version before, the text changes as one Yjs edit, the new tree and notes, the
+version after, and a record of the landing. People can go on saving text meanwhile.
+
+**Holding back is not needed.** The design said not to touch a text that someone is
+typing in. We built that, by paragraph, and then removed it:
+
+- If someone's typing has reached the server, the merge already treats it as their
+  change, and protects it.
+- If it has not, the server cannot know to hold anything back. But a Yjs edit deletes
+  only the characters that it has seen, so the typing survives anyway.
+
+In a crowded test, holding back kept out about 265 of the agent's 360 word changes, and
+saved nothing. What is left is a matter of comfort: whether it is unpleasant to see words
+change near your cursor. Stage 5 can judge that.
+
+**Worth knowing for later:**
+
+- The structural log has a row for each node that the agent changed. So an author who
+  was moving the same scene is told that the agent just moved it.
+- What the agent deletes appears under "Recently deleted". If someone was typing there
+  too late for the merge to see it, their words are kept with the scene.
+- If the database refuses the work, trying again would block everything else in that
+  draft. So the server tries again only after a lost connection or a busy database.
+- The merge uses the server's main thread for about 6 ms.
+
+**Speed.** With a local database, landing took about 31 ms, and at most 56 ms.

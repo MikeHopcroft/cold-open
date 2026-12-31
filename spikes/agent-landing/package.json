@@ -10,10 +10,18 @@
     "test": "npm run typecheck && node --test *.test.ts"
   },
   "dependencies": {
-    "@codemirror/merge": "^6.13.0"
+    "@codemirror/merge": "^6.13.0",
+    "@hocuspocus/provider": "^4.11.0",
+    "@hocuspocus/server": "^4.11.0",
+    "pg": "^8.23.1",
+    "ws": "^8.18.0",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/pg": "^8.11.0",
+    "@types/ws": "^8.5.0",
+    "embedded-postgres": "^19.0.0-beta.20",
     "typescript": "^7.0.2"
   }
 }

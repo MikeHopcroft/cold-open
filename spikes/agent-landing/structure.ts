@@ -51,7 +51,7 @@ export type Outcome =
 export interface LogEntry {
   readonly revision: number;
   readonly author: string;
-  readonly op: Change['op'] | 'version';
+  readonly op: Change['op'] | 'version' | 'edit';
   readonly node: string | null;
 }
 

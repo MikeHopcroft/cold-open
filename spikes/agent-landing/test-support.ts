@@ -1,12 +1,48 @@
+import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+import * as Y from 'yjs';
 import { mapAnchor } from '../../core/annotations.ts';
 import { loadProject } from '../../core/project.ts';
 import type { PlacedAnnotation, Snapshot } from './merge.ts';
+import type { DraftStore } from './store.ts';
 import { decide, textsWithin } from './structure.ts';
 import type { Change } from './structure.ts';
 import { indexTree, toTree } from './tree.ts';
 import type { Node, Tree } from './tree.ts';
+
+// Unlike the one in Node, this can drop a connection without a goodbye.
+globalThis.WebSocket = WebSocket as unknown as typeof globalThis.WebSocket;
+
+export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export async function until(condition: () => boolean | Promise<boolean>, what: string, timeout = 15_000): Promise<void> {
+  const deadline = Date.now() + timeout;
+  while (!(await condition())) {
+    if (Date.now() > deadline) assert.fail(`Timed out waiting until ${what}.`);
+    await pause(10);
+  }
+}
+
+/** A place in a text that stays after the same character, wherever others type. */
+export function placeAt(text: Y.Text, index: number): () => number {
+  const position = Y.createRelativePositionFromTypeIndex(text, index, -1);
+  return () => Y.createAbsolutePositionFromRelativePosition(position, text.doc!)!.index;
+}
+
+/** The text that a server would load after a restart. */
+export async function storedDocument(store: DraftStore, draft: string): Promise<Y.Doc> {
+  const document = new Y.Doc();
+  for (const update of (await store.load(draft)).updates) Y.applyUpdate(document, update);
+  return document;
+}
+
+/** An agent's finished work, which starts from the draft as it is now. */
+export async function work(store: DraftStore, draft: string, change: (snapshot: Snapshot) => Snapshot): Promise<string> {
+  const base = await store.createVersion(draft, 'service');
+  return store.saveWork(draft, base, 'Agent', change(await store.loadVersion(base)));
+}
 
 /** The Earnest fixture as a new draft. */
 export async function earnest(): Promise<Snapshot> {
