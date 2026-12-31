@@ -8,7 +8,7 @@ import { loadInstructions } from '../agent/node/brief.ts';
 import { Conversation, runTurn } from '../agent/loop.ts';
 import { toolDefinitions } from '../agent/tools.ts';
 import { createTranscript } from '../agent/node/transcript.ts';
-import { ProjectSession } from '../core/session.ts';
+import { openRepository } from '../core/git-storage.ts';
 import type { JournalFilesystem } from '../core/journal.ts';
 import { agentRequest, authorTurn, checkAgentTurn } from './scenario.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
@@ -35,7 +35,7 @@ async function main(argv: readonly string[]): Promise<void> {
   const { workspace } = await createFixtureRepository();
   console.log(`Workspace ${workspace.directory}`);
   try {
-    const open = () => ProjectSession.openWritable(filesystem, workspace.repositoryDirectory);
+    const open = () => openRepository(filesystem, workspace.repositoryDirectory);
     const author = await authorTurn(await open());
     console.log(`Author turn committed ${author.authorCommit}.`);
 

@@ -8,7 +8,8 @@ import { AgentTools } from '../agent/adapter.ts';
 import { Conversation, runTurn } from '../agent/loop.ts';
 import type { Item, ModelClient } from '../agent/loop.ts';
 import { toolDefinitions } from '../agent/tools.ts';
-import { ProjectSession } from '../core/session.ts';
+import { openRepository } from '../core/git-storage.ts';
+import type { ProjectSession } from '../core/session.ts';
 import { agentRequest, authorTurn, checkAgentTurn, i1Text, note } from './scenario.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
@@ -29,7 +30,7 @@ async function scenarioWorkspace(t: { diagnostic(message: string): void }) {
   await filesystem.promises.mkdir(temporaryRoot, { recursive: true });
   const { workspace } = await createFixtureRepository({ fs: filesystem, temporaryRoot });
   t.diagnostic(`memory workspace: ${workspace.directory}`);
-  const open = () => ProjectSession.openWritable(filesystem, workspace.repositoryDirectory, { journal: { unlinkBeforeReplace: true } });
+  const open = () => openRepository(filesystem, workspace.repositoryDirectory, { journal: { unlinkBeforeReplace: true } });
   return { open, cleanup: () => cleanupWorkspace(workspace) };
 }
 

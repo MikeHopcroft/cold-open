@@ -3,7 +3,8 @@ import FS from '@isomorphic-git/lightning-fs';
 import git from 'isomorphic-git';
 import type { JournalFilesystem } from '../../../core/journal.ts';
 import { textVersion } from '../../../core/project.ts';
-import { ProjectSession } from '../../../core/session.ts';
+import { openRepository } from '../../../core/git-storage.ts';
+import type { ProjectSession } from '../../../core/session.ts';
 import type { Request, Response } from './protocol.ts';
 
 // The worker side of the harness: runs the core on LightningFS, as the web
@@ -61,7 +62,7 @@ async function create(name: string): Promise<{ commit: string; files: number }> 
 /** Opens the project, replaying any leftover journal. `crashAt` makes the session's edits fail at that step. */
 async function open(name: string, crashAt?: string): Promise<{ revision: string }> {
   const afterStep = crashAt ? (step: string) => { if (step === crashAt) throw new Error(`crash at ${step}`); } : undefined;
-  const session = await ProjectSession.openWritable(asJournal(filesystem(name)), dir, { journal: afterStep ? { afterStep } : {} });
+  const session = await openRepository(asJournal(filesystem(name)), dir, { journal: afterStep ? { afterStep } : {} });
   sessions.set(name, session);
   return { revision: session.revision };
 }

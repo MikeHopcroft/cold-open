@@ -44,7 +44,7 @@ test('a version becomes a valid project, and comes back the same', () => {
 
 test('each kind of edit in a workspace comes back as a change that merges cleanly', async () => {
   const noted = annotate(annotate(start, lines, 'polite to listen', 'Too stiff?', crypto.randomUUID()), lines, 'forte', 'Italics?', crypto.randomUUID());
-  const workspace = await Workspace.open(noted);
+  const workspace = new Workspace(noted);
   const call = async (name: string, args: unknown) => {
     const result = await workspace.tools.call(name, args) as Json;
     assert.equal(result.error, undefined, JSON.stringify(result.error));
@@ -62,7 +62,7 @@ test('each kind of edit in a workspace comes back as a change that merges cleanl
     { op: 'move', node: scene, toCollection: 'script/acts/act-ii/scenes', atStart: true },
     { op: 'insert', collection: 'script/acts/act-i/scenes', atStart: true, value: { $slug: 'new', title: 'New', text: 'Rain.\nMore rain.', beats: [] } },
   ] });
-  const result = await workspace.result('Agent');
+  const result = workspace.result('Agent');
   const merged = merge(noted, replace(noted, lines, 'luxuriously', 'sparsely'), result);
   assert.deepEqual(merged.conflicts, []);
   const { acts, characters } = (merged.tree as Json).script;

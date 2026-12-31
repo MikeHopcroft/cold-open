@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { memfs } from 'memfs';
+import { openRepository } from '../core/git-storage.ts';
 import { ProjectSession, toolArguments } from '../core/session.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
@@ -27,7 +28,7 @@ async function writableTools(t: TestContext) {
   await filesystem.promises.mkdir(temporaryRoot, { recursive: true });
   const { workspace } = await createFixtureRepository({ fs: filesystem, temporaryRoot });
   t.diagnostic(`memory workspace: ${workspace.directory}`);
-  const session = await ProjectSession.openWritable(filesystem, workspace.repositoryDirectory, { journal: { unlinkBeforeReplace: true } });
+  const session = await openRepository(filesystem, workspace.repositoryDirectory, { journal: { unlinkBeforeReplace: true } });
   return { tools: new AgentTools(session), cleanup: () => cleanupWorkspace(workspace) };
 }
 

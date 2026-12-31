@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { memfs } from 'memfs';
+import { openRepository } from './git-storage.ts';
 import { ProjectSession } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
 import { loadProject, ProjectError } from './project.ts';
@@ -25,7 +26,7 @@ async function workspace(t: TestContext, backend: 'disk' | 'memory' = 'memory') 
   const dir = workspace.repositoryDirectory;
   const journal = backend === 'memory' ? { unlinkBeforeReplace: true } : {};
   const open = (options: object = {}) =>
-    ProjectSession.openWritable(filesystem, dir, { journal: { ...journal, ...options } });
+    openRepository(filesystem, dir, { journal: { ...journal, ...options } });
   const sceneText = () => filesystem.promises.readFile(join(dir, ...sceneFile), 'utf8');
   return { fs: filesystem, dir, open, sceneText, cleanup: () => cleanupWorkspace(workspace) };
 }

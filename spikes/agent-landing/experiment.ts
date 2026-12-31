@@ -40,7 +40,7 @@ function realModel(): ModelClient {
 /** One regression card, in a workspace made from a draft. */
 async function card(client: ModelClient, id: string): Promise<string> {
   const start = await earnest();
-  const workspace = await Workspace.open(start);
+  const workspace = new Workspace(start);
   const transcript = await createTranscript({ file: join(folder!, `${id}.md`), title: `# ${id}\n\n${requests[id]}` });
   const turn = await runTurn(new Conversation(), requests[id]!, {
     client, tools: workspace.tools, definitions: workspaceTools, instructions: cardInstructions(id), onEvent: transcript.onEvent,
@@ -53,7 +53,7 @@ async function card(client: ModelClient, id: string): Promise<string> {
   else {
     // Through the draft's form and back, as landing would.
     const files = join(folder!, `${id}-project`);
-    for (const [path, text] of projectFiles(toProject(await workspace.result('Agent')))) {
+    for (const [path, text] of projectFiles(toProject(workspace.result('Agent')))) {
       await mkdir(dirname(join(files, path)), { recursive: true });
       await writeFile(join(files, path), text);
     }

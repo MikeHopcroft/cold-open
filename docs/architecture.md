@@ -16,6 +16,10 @@ cold-open/
 │                   changes, the write-ahead journal, Git history, and
 │                   ProjectSession (session.ts), the API that the UI, scripts,
 │                   and agents share.
+│  ├─ storage.ts    ProjectStorage: how a session saves edits and looks at
+│  │                history. The tools know nothing else about storage.
+│  ├─ git-storage.ts  Provides it for a Git repository, with journal.ts and
+│  │                history.ts, and opens a session on one (openRepository).
 │  ├─ env.d.ts      The globals that browsers and Node both provide.
 │  ├─ fs.ts         ProjectFilesystem: the filesystem operations the core
 │  │                needs from its host (native fs, memfs, LightningFS).
@@ -40,7 +44,8 @@ cold-open/
 ├─ server/          The CLI and HTTP server, Node only. Later it serves /git/
 │                   and forwards /model/.
 ├─ tests/           Tests that span the app, rather than one module.
-│  ├─ boundaries.test.ts   checks that core code cannot use Node or the DOM
+│  ├─ boundaries.test.ts   checks that core code cannot use Node or the DOM,
+│  │                       and that the agent tools do not reach Git
 │  ├─ package.test.ts      installs and runs the packed package
 │  ├─ e2e/                 Playwright tests of the client and server
 │  ├─ browser/             The core in Chromium: a harness page and worker

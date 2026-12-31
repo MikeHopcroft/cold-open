@@ -4,8 +4,9 @@ import * as fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ProjectSession } from './session.ts';
-import { ProjectError, projectFormat } from './project.ts';
-import type { Schema } from './project.ts';
+import { loadProject, ProjectError, projectFormat } from './project.ts';
+import type { ProjectModel, Schema } from './project.ts';
+import type { FileChange } from './storage.ts';
 
 const fixture = fileURLToPath(new URL('../fixtures/earnest', import.meta.url));
 const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
@@ -265,4 +266,41 @@ test('invoke validates tools and arguments and returns the contract error shape'
   assert.equal((await session.invoke('edit', {}) as any).error.code, 'unsupported');
   assert.equal((await session.invoke('constructor', {}) as any).error.code, 'unsupported');
   assert.equal((await session.invoke('read', { address: scene }) as any).type, 'scene');
+});
+
+test('a session can edit a project that is kept only in memory', async () => {
+  const saved: { model: ProjectModel; files: readonly FileChange[] }[] = [];
+  const session = new ProjectSession(await loadProject(fs.promises, fixture), undefined, {
+    save: async (model, files) => { saved.push({ model, files }); },
+  });
+  const retitle = (title: string, dryRun = false) =>
+    session.edit({ revision: session.revision, operations: [{ op: 'retitle', node: scene, title }], dryRun });
+  const result: any = await retitle('Tea');
+  assert.deepEqual(result.files, { written: ['project.json'] });
+  assert.deepEqual(saved.map(({ files }) => files.map(({ path }) => path)), [['project.json']]);
+  assert.equal(saved[0]!.model, session.model);
+  assert.equal((session.read({ address: scene }) as any).fields.title, 'Tea');
+
+  await retitle('Tea');
+  await retitle('Cake', true);
+  assert.equal(saved.length, 1, 'nothing to save after no change or a dry run');
+  for (const [tool, args] of [['changes', { from: 'HEAD' }], ['status', {}], ['history', {}], ['commit', { summary: 'Tea' }]] as const) {
+    const refused: any = await session.invoke(tool, args);
+    assert.deepEqual([refused.error.code, refused.error.message], ['unsupported', 'This session has no history.'], tool);
+  }
+});
+
+test('if an edit cannot be saved, the session keeps the project as it was', async () => {
+  let full = true;
+  const session = new ProjectSession(await loadProject(fs.promises, fixture), undefined, {
+    save: async () => { if (full) throw new Error('The disk is full.'); },
+  });
+  const { model, revision } = session;
+  const retitle = () => session.edit({ revision, operations: [{ op: 'retitle', node: scene, title: 'Tea' }] });
+  await assert.rejects(retitle(), /disk is full/);
+  assert.equal(session.model, model);
+  assert.equal(session.revision, revision);
+  full = false;
+  await retitle();
+  assert.equal((session.read({ address: scene }) as any).fields.title, 'Tea');
 });

@@ -7,9 +7,11 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { memfs } from 'memfs';
 import {
-  diffFiles, JournalError, renameWithRetry, replayJournal, writeBatch,
+  JournalError, renameWithRetry, replayJournal, writeBatch,
 } from './journal.ts';
-import type { FileChange, JournalFilesystem } from './journal.ts';
+import type { JournalFilesystem } from './journal.ts';
+import { diffFiles } from './storage.ts';
+import type { FileChange } from './storage.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
 

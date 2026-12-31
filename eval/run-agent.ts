@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openRepository } from '../core/git-storage.ts';
 import { ProjectSession } from '../core/session.ts';
 import type { JournalFilesystem } from '../core/journal.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
@@ -83,7 +84,7 @@ async function runCard(id: string, options: RunOptions, fixture: ReturnType<type
   const workspace = read ? undefined : (await createFixtureRepository()).workspace;
   try {
     const session = workspace
-      ? await ProjectSession.openWritable(fs as unknown as JournalFilesystem, workspace.repositoryDirectory)
+      ? await openRepository(fs as unknown as JournalFilesystem, workspace.repositoryDirectory)
       : await ProjectSession.open(fs.promises, fixtureDirectory);
     const transcript = await createTranscript({ file: join(options.outDir, `${id}.md`), title: `# ${id}\n\n${requests[id]}` });
     const result = await runTurn(new Conversation(), requests[id]!, {

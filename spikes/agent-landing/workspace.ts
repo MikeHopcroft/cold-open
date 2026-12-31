@@ -1,10 +1,7 @@
-import git from 'isomorphic-git';
-import { memfs } from 'memfs';
 import { AgentTools } from '../../agent/adapter.ts';
 import { toolDefinitions } from '../../agent/tools.ts';
 import type { FunctionTool } from '../../agent/tools.ts';
-import type { JournalFilesystem } from '../../core/journal.ts';
-import { deriveSlug, loadProject, projectFiles, textVersion } from '../../core/project.ts';
+import { defaultSchema, deriveSlug, textVersion } from '../../core/project.ts';
 import type { ProjectModel } from '../../core/project.ts';
 import { ProjectSession } from '../../core/session.ts';
 import type { PlacedAnnotation, Snapshot } from './merge.ts';
@@ -105,32 +102,17 @@ export const workspaceTools: readonly FunctionTool[] = toolDefinitions.filter(({
 export class Workspace {
   readonly tools: AgentTools;
   readonly #start: Snapshot;
-  readonly #fs: JournalFilesystem;
+  readonly #session: ProjectSession;
 
-  private constructor(start: Snapshot, fs: JournalFilesystem, session: ProjectSession) {
+  constructor(start: Snapshot) {
     this.#start = start;
-    this.#fs = fs;
-    this.tools = new AgentTools(session);
-  }
-
-  static async open(start: Snapshot): Promise<Workspace> {
-    const { fs } = memfs();
-    const files = fs as unknown as JournalFilesystem;
-    fs.mkdirSync('/project');
-    await git.init({ fs: files, dir: '/project' }); // The core saves through a journal in .git.
-    for (const [path, text] of projectFiles(toProject(start))) {
-      fs.mkdirSync(`/project/${path}`.replace(/\/[^/]*$/, ''), { recursive: true });
-      fs.writeFileSync(`/project/${path}`, text);
-    }
-    return new Workspace(start, files, await ProjectSession.openWritable(files, '/project', { journal: { unlinkBeforeReplace: true } }));
-  }
-
-  async project(): Promise<ProjectModel> {
-    return loadProject(this.#fs.promises, '/project');
+    // Nothing needs saving: a run that is interrupted starts again.
+    this.#session = new ProjectSession(toProject(start), defaultSchema, { save: async () => undefined });
+    this.tools = new AgentTools(this.#session);
   }
 
   /** What the agent has made of it. */
-  async result(author: string): Promise<Snapshot> {
-    return fromProject(await this.project(), this.#start, author);
+  result(author: string): Snapshot {
+    return fromProject(this.#session.model, this.#start, author);
   }
 }

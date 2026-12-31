@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ProjectSession } from '../core/session.ts';
+import { openRepository } from '../core/git-storage.ts';
 import type { JournalFilesystem } from '../core/journal.ts';
 import * as fs from 'node:fs';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
@@ -50,7 +50,7 @@ test('annotation cards check the note, and H18 fails when the note detaches', as
     const { workspace } = await createFixtureRepository();
     t.diagnostic(`disk workspace: ${workspace.directory}`);
     try {
-      const session = await ProjectSession.openWritable(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
+      const session = await openRepository(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
       for (const batch of operations) await session.edit({ revision: session.revision, operations: batch });
       return await checkEdit('H18', workspace.repositoryDirectory);
     } finally {
@@ -70,7 +70,7 @@ test('H5 accepts a new scene with any slug and text, holding I.1\'s last beat', 
   const { workspace } = await createFixtureRepository();
   t.diagnostic(`disk workspace: ${workspace.directory}`);
   try {
-    const session = await ProjectSession.openWritable(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
+    const session = await openRepository(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
     await session.edit({
       revision: session.revision,
       operations: [
@@ -100,7 +100,7 @@ test('every regression edit card has a check, and H16 accepts only the first thr
   const { workspace } = await createFixtureRepository();
   t.diagnostic(`disk workspace: ${workspace.directory}`);
   try {
-    const session = await ProjectSession.openWritable(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
+    const session = await openRepository(fs as unknown as JournalFilesystem, workspace.repositoryDirectory);
     await session.edit({
       revision: session.revision,
       operations: [{ op: 'replaceText', field: `${i1}/text`, find: 'sir.', replace: 'sir!', expectedCount: 3, lines: { from: 12, to: 27 } }],

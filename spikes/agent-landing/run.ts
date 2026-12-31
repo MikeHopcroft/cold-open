@@ -63,14 +63,14 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     },
   };
   const work = async (start: Snapshot, message: string, part: 'work' | 'check') => {
-    const workspace = await Workspace.open(start);
+    const workspace = new Workspace(start);
     const { onEvent, maxSteps } = options;
     const turn = await runTurn(new Conversation(), message, {
       client, tools: workspace.tools, definitions: workspaceTools, instructions: options.instructions,
       ...(maxSteps ? { maxSteps } : {}), ...(onEvent ? { onEvent: (event) => onEvent(event, part) } : {}),
     });
     if (turn.stopped !== 'done') throw new Error('The agent did not finish within its steps.');
-    return { ...turn, snapshot: await workspace.result(author) };
+    return { ...turn, snapshot: workspace.result(author) };
   };
 
   const conflicts: Conflict[] = [];

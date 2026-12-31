@@ -1,10 +1,6 @@
 import { compareProjects, nodeAddress } from './changes.ts';
 import type { Change } from './changes.ts';
 import { applyBatch } from './edit.ts';
-import { commitWorkingCopy, listHistory, loadSnapshot, resolveCommit } from './history.ts';
-import type { Author } from './history.ts';
-import { diffFiles, replayJournal, writeBatch } from './journal.ts';
-import type { JournalFilesystem, JournalOptions } from './journal.ts';
 import {
   assertValidProject, defaultSchema, loadProject, maxAddressLength, maxSegmentLength, ProjectError, projectFiles,
   resolveAddress, textValue, typeFields, walkProject,
@@ -12,6 +8,8 @@ import {
 import type {
   ErrorCode, FieldSpec, NodeType, ProjectModel, ProjectReader, Schema, TextStorage, WalkItem,
 } from './project.ts';
+import { diffFiles } from './storage.ts';
+import type { ProjectHistory, ProjectStorage } from './storage.ts';
 import { excerpt, findAll, isBlankQuery, lineOf } from './textmatch.ts';
 
 export interface Truncation {
@@ -69,19 +67,10 @@ export const toolArguments: Readonly<Record<string, readonly string[]>> = {
   history: ['address', 'limit'],
 };
 
-/** The fixed identity for commits made by the spike. */
-export const spikeAuthor: Author = { name: 'Authoring spike', email: 'spike@example.invalid' };
 const maxSummaryLength = 200;
 
 function changeKey(change: Change): string {
   return `${change.kind}:${String(change.$id)}:${String(change.address ?? '')}`;
-}
-
-interface Writer {
-  readonly fs: JournalFilesystem;
-  readonly dir: string;
-  readonly journal: JournalOptions;
-  readonly author: Author;
 }
 
 function invalid(message: string, details: Args = {}): ProjectError {
@@ -164,39 +153,34 @@ function describeField(name: string, spec: FieldSpec): Args {
 /**
  * Tools over one validated project. Methods throw ProjectError; `invoke` is
  * the tool boundary that validates argument names and returns ErrorResult.
- * Sessions opened with `openWritable` also accept edit batches.
+ * A session accepts edit batches only if it is given somewhere to save them, and
+ * has the history tools only if that storage keeps history.
  */
 export class ProjectSession {
   #model: ProjectModel;
   readonly #schema: Schema;
-  readonly #writer: Writer | undefined;
+  readonly #storage: ProjectStorage | undefined;
   readonly #nonce = crypto.randomUUID().slice(0, 8);
   #counter = 1;
   #queue: Promise<unknown> = Promise.resolve();
   readonly #cursors = new Map<string, CursorState>();
   readonly #snapshots = new Map<string, ProjectModel>();
 
-  constructor(model: ProjectModel, schema: Schema = defaultSchema, writer?: Writer) {
+  constructor(model: ProjectModel, schema: Schema = defaultSchema, storage?: ProjectStorage) {
     assertValidProject(model, schema);
     this.#model = model;
     this.#schema = schema;
-    this.#writer = writer;
+    this.#storage = storage;
   }
 
+  /** Opens a session that can only read. */
   static async open(fs: ProjectReader, dir: string, schema: Schema = defaultSchema): Promise<ProjectSession> {
     return new ProjectSession(await loadProject(fs, dir), schema);
   }
 
-  /**
-   * Opens a session that can edit. Any journal left by an interrupted batch is
-   * replayed first. Set `journal.unlinkBeforeReplace` only for in-memory filesystems.
-   */
-  static async openWritable(
-    fs: JournalFilesystem, dir: string, options: { schema?: Schema; journal?: JournalOptions; author?: Author } = {},
-  ): Promise<ProjectSession> {
-    await replayJournal(fs, dir, options.journal);
-    return new ProjectSession(await loadProject(fs.promises, dir), options.schema ?? defaultSchema,
-      { fs, dir, journal: options.journal ?? {}, author: options.author ?? spikeAuthor });
+  /** The project as it is now, after every edit so far. */
+  get model(): ProjectModel {
+    return this.#model;
   }
 
   get revision(): string {
@@ -241,7 +225,7 @@ export class ProjectSession {
   }
 
   async #edit(args: { revision: string; operations: unknown[]; dryRun?: boolean }): Promise<Args> {
-    if (!this.#writer) throw new ProjectError('unsupported', 'This session is read-only; open it with openWritable.');
+    if (!this.#storage) throw new ProjectError('unsupported', 'This session is read-only.');
     const revision = requireString('revision', args.revision);
     if (revision !== this.revision) {
       throw new ProjectError('stale_revision', 'The project changed since that revision.',
@@ -263,8 +247,7 @@ export class ProjectSession {
     if (!files.length) {
       return { revision: this.revision, changes: [], notes: [...result.notes, 'No changes: the project is unchanged.'] };
     }
-    const { fs, dir, journal } = this.#writer;
-    await writeBatch(fs, dir, files, journal);
+    await this.#storage.save(result.model, files);
     this.#model = result.model;
     this.#counter++;
     return { revision: this.revision, changes, ...notes, files: effect };
@@ -275,12 +258,12 @@ export class ProjectSession {
    * current edited state), `HEAD`, or a commit ID; `to` defaults to `working`.
    */
   async changes(args: { from: string; to?: string; scope?: string; limit?: number }, offset = 0): Promise<Args> {
-    const repository = this.#repository();
+    const history = this.#history();
     const from = requireString('from', args.from);
     const to = args.to === undefined ? 'working' : requireString('to', args.to);
     const scope = args.scope === undefined ? '' : requireString('scope', args.scope);
     const limit = integer('limit', args.limit, defaults.changesLimit, 1, defaults.maxLimit);
-    const [before, after] = [await this.#snapshot(repository, from), await this.#snapshot(repository, to)];
+    const [before, after] = [await this.#snapshot(history, from), await this.#snapshot(history, to)];
     if (scope) {
       try {
         resolveAddress(after.model, scope, this.#schema);
@@ -299,9 +282,9 @@ export class ProjectSession {
 
   /** The last commit and a count of uncommitted changes by kind. */
   async status(): Promise<Args> {
-    const repository = this.#repository();
-    const head = await this.#snapshot(repository, 'HEAD');
-    const [entry] = await listHistory(repository.fs, repository.dir);
+    const history = this.#history();
+    const head = await this.#snapshot(history, 'HEAD');
+    const [entry] = await history.list();
     const kinds: Record<string, number> = {};
     const changes = compareProjects(head.model, this.#model, this.#schema);
     for (const change of changes) kinds[change.kind] = (kinds[change.kind] ?? 0) + 1;
@@ -316,13 +299,12 @@ export class ProjectSession {
   /** Commits every uncommitted change with a one-line summary. Runs after any pending edits. */
   commit(args: { summary: string }): Promise<Args> {
     return this.#serialize(async () => {
-      const repository = this.#repository();
+      const history = this.#history();
       const summary = requireString('summary', args.summary).trim();
       if (!summary || summary.includes('\n') || summary.length > maxSummaryLength) {
         throw invalid(`summary must be one nonblank line of at most ${maxSummaryLength} characters.`);
       }
-      const result = await commitWorkingCopy(repository.fs, repository.dir, summary, repository.author,
-        (path) => path === 'project.json' || path.startsWith('files/'));
+      const result = await history.commit(summary);
       if (!result) return { revision: this.revision, commit: null, notes: ['Nothing to commit.'] };
       // HEAD moved, so cursors over changes or history are no longer valid.
       this.#counter++;
@@ -333,10 +315,10 @@ export class ProjectSession {
 
   /** Commits reachable from HEAD, newest first; with `address`, only those that changed that node or field. */
   async history(args: { address?: string; limit?: number }, offset = 0): Promise<Args> {
-    const repository = this.#repository();
+    const history = this.#history();
     const address = args.address === undefined ? undefined : requireString('address', args.address);
     const limit = integer('limit', args.limit, defaults.historyLimit, 1, defaults.maxLimit);
-    let entries: Args[] = await listHistory(repository.fs, repository.dir);
+    let entries: Args[] = await history.list();
     if (address !== undefined) {
       const target = resolveAddress(this.#model, address, this.#schema);
       const id = target.kind === 'node' ? target.id : target.owner.id;
@@ -347,13 +329,13 @@ export class ProjectSession {
       };
       const kept: Args[] = [];
       for (const entry of entries) {
-        const after = (await this.#snapshot(repository, String(entry.commit))).model;
+        const after = (await this.#snapshot(history, String(entry.commit))).model;
         const scope = scopeIn(after);
         if (entry.parent === null) {
           if (scope !== undefined) kept.push({ ...entry, initial: true });
           continue;
         }
-        const before = (await this.#snapshot(repository, String(entry.parent))).model;
+        const before = (await this.#snapshot(history, String(entry.parent))).model;
         const scopes = [...new Set([scope, scopeIn(before)])].filter((item) => item !== undefined);
         const count = scopes.length
           ? new Set(scopes.flatMap((item) => compareProjects(before, after, this.#schema, item)).map(changeKey)).size
@@ -369,19 +351,17 @@ export class ProjectSession {
     };
   }
 
-  #repository(): Writer {
-    if (!this.#writer) {
-      throw new ProjectError('unsupported', 'Changes and history need a session opened with openWritable.');
-    }
-    return this.#writer;
+  #history(): ProjectHistory {
+    if (!this.#storage?.history) throw new ProjectError('unsupported', 'This session has no history.');
+    return this.#storage.history;
   }
 
-  async #snapshot(repository: Writer, ref: string): Promise<{ label: string; model: ProjectModel }> {
+  async #snapshot(history: ProjectHistory, ref: string): Promise<{ label: string; model: ProjectModel }> {
     if (ref === 'working') return { label: 'working', model: this.#model };
-    const oid = await resolveCommit(repository.fs, repository.dir, ref);
+    const oid = await history.resolve(ref);
     let model = this.#snapshots.get(oid);
     if (!model) {
-      model = await loadSnapshot(repository.fs, repository.dir, oid);
+      model = await history.load(oid);
       this.#snapshots.set(oid, model);
     }
     return { label: ref === 'HEAD' ? `HEAD (${oid})` : oid, model };

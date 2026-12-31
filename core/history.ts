@@ -2,6 +2,7 @@ import git from 'isomorphic-git';
 import type { JournalFilesystem } from './journal.ts';
 import { ProjectError } from './project.ts';
 import type { ProjectModel } from './project.ts';
+import type { HistoryEntry } from './storage.ts';
 
 /**
  * Git access for the change and history tools: resolving references, loading a
@@ -58,14 +59,6 @@ export async function commitWorkingCopy(
   const commit = await git.commit({ fs, dir, message, author: { ...author } });
   return { commit, parent, changedFiles };
 }
-
-export type HistoryEntry = {
-  readonly commit: string;
-  readonly parent: string | null;
-  readonly summary: string;
-  readonly author: string;
-  readonly time: string;
-};
 
 /** Commits reachable from HEAD, newest first. */
 export async function listHistory(fs: JournalFilesystem, dir: string): Promise<HistoryEntry[]> {

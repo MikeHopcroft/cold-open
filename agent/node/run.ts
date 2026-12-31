@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openRepository } from '../../core/git-storage.ts';
 import { ProjectSession } from '../../core/session.ts';
 import type { JournalFilesystem } from '../../core/journal.ts';
 import { AgentTools } from '../adapter.ts';
@@ -48,7 +49,7 @@ async function main(argv: readonly string[]): Promise<void> {
     if (!isAbsolute(inside) && !inside.startsWith('..')) {
       throw new Error(`Refusing --writable inside the ColdOpen checkout: ${target}. Use a disposable repository.`);
     }
-    session = await ProjectSession.openWritable(fs as unknown as JournalFilesystem, target);
+    session = await openRepository(fs as unknown as JournalFilesystem, target);
   } else {
     session = await ProjectSession.open(fs.promises, dir);
   }

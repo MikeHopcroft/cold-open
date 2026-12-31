@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -48,4 +48,26 @@ test('core code may not use Node modules, Node globals, or the DOM', async (t) =
   ].join('\n'));
   assert.notEqual(status, 0);
   assert.deepEqual(errors, ['TS2591', 'TS2591', 'TS2584']);
+});
+
+/** Every package that a file needs when it runs, directly or through the files it imports. */
+async function packages(entry: string, seen = new Set<string>(), found = new Map<string, string>()): Promise<Map<string, string>> {
+  if (seen.has(entry)) return found;
+  seen.add(entry);
+  const source = await readFile(entry, 'utf8');
+  for (const [, type, from, only] of source.matchAll(/^(?:import|export)( type)?\s[^;]*?\sfrom '([^']+)'|^import '([^']+)'/gm)) {
+    const specifier = from ?? only;
+    if (type) continue;
+    if (specifier!.startsWith('.')) await packages(join(dirname(entry), specifier!), seen, found);
+    else found.set(specifier!, relative(repository, entry));
+  }
+  return found;
+}
+
+test('the agent tools do not depend on Git, which only the repository storage uses', async () => {
+  const tools = new Map(await Promise.all(['core/session.ts', 'agent/adapter.ts', 'agent/loop.ts', 'agent/tools.ts']
+    .map(async (file) => [file, await packages(join(repository, file))] as const)));
+  assert.ok(tools.get('core/session.ts')!.has('@codemirror/merge'), 'imports are followed');
+  for (const [file, found] of tools) assert.equal(found.get('isomorphic-git'), undefined, `${file} reaches isomorphic-git`);
+  assert.ok((await packages(join(repository, 'core/git-storage.ts'))).has('isomorphic-git'));
 });

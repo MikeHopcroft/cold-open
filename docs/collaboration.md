@@ -451,8 +451,8 @@ commits later if that becomes useful.
 | Now | Change |
 | --- | --- |
 | Texts are identified by node `$id` and field | Add text IDs, and match fields by them in [changes.ts](../core/changes.ts) |
-| [session.ts](../core/session.ts) mixes the agent tools with saving and history | Split it. The tools use a small storage interface, with Postgres behind it, or memory in tests. |
-| It also rejects an edit after any other change | Reject only real conflicts |
+| [session.ts](../core/session.ts) holds the agent tools, and uses a small [storage interface](../core/storage.ts) | Put Postgres behind it. [git-storage.ts](../core/git-storage.ts) is behind it now. Agent workspaces need only memory. |
+| It rejects an edit after any other change | Reject only real conflicts |
 | [history.ts](../core/history.ts) reads and writes Git commits | Read and write versions |
 | [journal.ts](../core/journal.ts) makes file writes atomic | Database transactions do this |
 | [annotations.ts](../core/annotations.ts) maps offsets through every edit | Still used in agent workspaces. Live drafts use relative positions. |
@@ -500,8 +500,9 @@ Each step leaves the tests passing and can be committed separately.
    work be merged into a draft, and undone, while people type? Its first stage is the
    merge, which works only in memory and is written. The spike does not need steps 2
    or 3, because the agent can work on a copy in memory with today's tools.
-2. **Separate the tools from storage.** Split `session.ts`, keeping the Git code
-   behind the new interface for now, so that behavior does not change.
+2. **Separate the tools from storage.** Done: `session.ts` holds only the tools, and
+   [git-storage.ts](../core/git-storage.ts) keeps the Git code behind an interface.
+   Behavior did not change.
 3. **Extend the model.** Add text IDs, edits by `$id`, and putting back a removed
    node.
 4. **Move the merge into the core**, as `core/merge.ts`, with its tests.

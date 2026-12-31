@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import git from 'isomorphic-git';
 import { memfs } from 'memfs';
-import { ProjectSession, spikeAuthor } from './session.ts';
+import { openRepository, spikeAuthor } from './git-storage.ts';
+import { ProjectSession } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
@@ -24,7 +25,7 @@ async function workspace(t: TestContext, backend: 'disk' | 'memory' = 'memory') 
   t.diagnostic(`${backend} workspace: ${workspace.directory}`);
   const dir = workspace.repositoryDirectory;
   const journal = backend === 'memory' ? { unlinkBeforeReplace: true } : {};
-  const session = await ProjectSession.openWritable(filesystem, dir, { journal });
+  const session = await openRepository(filesystem, dir, { journal });
   return { fs: filesystem, dir, session, cleanup: () => cleanupWorkspace(workspace) };
 }
 
