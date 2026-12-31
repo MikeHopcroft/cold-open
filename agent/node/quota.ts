@@ -6,7 +6,9 @@ import type { FoundryConfig } from './foundry.ts';
  * Reads a deployment's per-minute quotas with read-only az commands, so they
  * need no configuration and follow changes made in the portal. The resource
  * name comes from the endpoint's host; the subscription is found among those
- * of the configured tenant (or all, if none is configured).
+ * of the configured tenant (or all, if none is configured), starting with az's
+ * default. Each takes seconds to search, so someone who can see many should make
+ * the right one the default, with `az account set`.
  */
 
 export interface Quota {
@@ -15,6 +17,9 @@ export interface Quota {
 }
 
 const run = promisify(exec);
+
+/** How long to go on searching other subscriptions, in milliseconds. */
+const patience = 60_000;
 
 async function az(args: readonly string[]): Promise<string> {
   // az is a .cmd script on Windows, so it runs through the shell; arguments are quoted for it.
@@ -40,9 +45,12 @@ export async function readQuota(config: FoundryConfig): Promise<Quota | undefine
   try {
     const resource = resourceName(config.endpoint);
     const tenant = config.tenant ? await tenantId(config.tenant) : undefined;
-    const accounts = JSON.parse(await az(['account', 'list', '--all', '-o', 'json'])) as { id: string; tenantId: string }[];
-    const subscriptions = accounts.filter((account) => !tenant || account.tenantId === tenant);
+    const accounts = JSON.parse(await az(['account', 'list', '--all', '-o', 'json'])) as { id: string; tenantId: string; isDefault: boolean }[];
+    const subscriptions = accounts.filter((account) => !tenant || account.tenantId === tenant)
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+    const deadline = Date.now() + patience;
     for (const subscription of subscriptions) {
+      if (Date.now() > deadline) break;
       const group = await az(['cognitiveservices', 'account', 'list', '--subscription', subscription.id,
         '--query', `[?name=='${resource}'].resourceGroup | [0]`, '-o', 'tsv']).catch(() => '');
       if (!group) continue;
