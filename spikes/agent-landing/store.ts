@@ -44,6 +44,12 @@ export interface Version extends Snapshot {
   readonly createdAt: Date;
 }
 
+/**
+ * An agent's run. It stays `running` until its work lands, and only a running one
+ * can land. `answered` means that there was nothing to land.
+ */
+export type RunStatus = 'running' | 'landed' | 'answered' | 'stopped' | 'failed';
+
 /** What happened when an agent's work landed, or was undone. */
 export interface Landing {
   readonly request: string;
@@ -61,6 +67,8 @@ export interface LandRequest {
   /** The version that holds the agent's result. Its parent is the version that the agent started from. */
   readonly work: string;
   readonly author: string;
+  /** The run that made it, if any. The work lands only if the run has not been stopped. */
+  readonly run?: string;
 }
 
 export interface StoreOptions {
@@ -179,6 +187,17 @@ const schema = `
     author text not null,
     deleted_at timestamptz not null default now(),
     primary key (draft, node)
+  );
+  create table if not exists run (
+    id text primary key,
+    draft text not null references draft (id),
+    author text not null,
+    request text not null,
+    base uuid not null references version (id),
+    status text not null default 'running',
+    answer text,
+    started_at timestamptz not null default now(),
+    ended_at timestamptz
   );
   create table if not exists landing (
     draft text not null references draft (id),
@@ -461,6 +480,25 @@ export class DraftStore {
     return update;
   }
 
+  /** Starts a run from the draft as it is now, and returns the version that it starts from. */
+  async startRun(draft: string, { id, author, request }: { id: string; author: string; request: string }): Promise<string> {
+    const base = await this.createVersion(draft, author);
+    await this.#pool.query('insert into run (id, draft, author, request, base) values ($1, $2, $3, $4, $5)', [id, draft, author, request, base]);
+    return base;
+  }
+
+  /** Ends a run without landing anything. Returns false if it had already ended. */
+  async endRun(id: string, status: 'answered' | 'stopped' | 'failed', answer?: string): Promise<boolean> {
+    const { rowCount } = await this.#pool.query(
+      `update run set status = $2, answer = $3, ended_at = now() where id = $1 and status = 'running'`, [id, status, answer ?? null]);
+    return rowCount === 1;
+  }
+
+  async runStatus(id: string): Promise<RunStatus | undefined> {
+    const { rows: [row] } = await this.#pool.query<{ status: RunStatus }>('select status from run where id = $1', [id]);
+    return row?.status;
+  }
+
   /** Keeps an agent's finished work, outside the draft's own history, until it lands. */
   async saveWork(draft: string, base: string, author: string, work: Snapshot): Promise<string> {
     return this.#transaction((client) => this.#insertVersion(client, draft, author, [base], work));
@@ -472,8 +510,8 @@ export class DraftStore {
    * go on saving text meanwhile. That text is not part of the merge, but nothing
    * here removes it, because deleting in Yjs affects only the characters it has seen.
    */
-  async land(draft: string, { id, work, author }: LandRequest): Promise<LandResult> {
-    return this.#land(draft, { id, author, work }, async (client) => {
+  async land(draft: string, { id, work, author, run }: LandRequest): Promise<LandResult> {
+    return this.#land(draft, { id, author, work, ...(run ? { run } : {}) }, async (client) => {
       const { rowCount } = await client.query('select from version where id = $1 and draft = $2 and cardinality(parents) = 1', [work, draft]);
       if (!rowCount) throw new Unlandable(`No work ${work} for this draft.`);
       const incoming = await this.#readVersion(client, work);
@@ -527,7 +565,8 @@ export class DraftStore {
 
   async #land(
     draft: string,
-    { id: request, author, work, undoes, redo, text: only }: { id: string; author: string; work?: string; undoes?: string; redo?: boolean; text?: string },
+    { id: request, author, work, run, undoes, redo, text: only }:
+      { id: string; author: string; work?: string; run?: string; undoes?: string; redo?: boolean; text?: string },
     choose: (client: pg.PoolClient) => Promise<{ base: Snapshot; incoming: Snapshot }>,
   ): Promise<LandResult> {
     const result = await this.#transaction(async (client): Promise<LandResult> => {
@@ -538,6 +577,11 @@ export class DraftStore {
       if (earlier) {
         const { before, after } = earlier;
         return { landing: { request, before, after, conflicts: JSON.parse(earlier.conflicts) as Conflict[], combined: JSON.parse(earlier.combined) as string[] } };
+      }
+      if (run) {
+        // Whoever changes the row first wins: this, or Stop.
+        const { rowCount } = await client.query(`update run set status = 'landed', ended_at = now() where id = $1 and status = 'running'`, [run]);
+        if (!rowCount) throw new Unlandable('This run was stopped.');
       }
       const { base, incoming } = await choose(client);
       const { document } = state;
