@@ -67,3 +67,4 @@ textarea { width: 100%; font: inherit; font-size: 13px; padding: 5px 7px; border
 .words { font-family: Georgia, serif; }
 .words del { background: #fbdcd5; }
 .words ins { background: #d9f2dc; text-decoration: none; }
+.hint { margin: 4px 0; font-size: 12px; color: #777; }

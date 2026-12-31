@@ -27,6 +27,8 @@ export interface Question {
 export interface RunView {
   readonly id: string;
   readonly by: string;
+  /** Which model it uses: `scripted` or `real`. */
+  readonly model: string;
   readonly request: string;
   readonly status: 'working' | 'checking' | 'landed' | 'undone' | 'answered' | 'stopped' | 'failed';
   /** What it is doing now. */
@@ -152,7 +154,7 @@ export class Agents {
     const client = models[model];
     if (!client) throw new Error(`No model ${model}.`);
     const id = crypto.randomUUID();
-    this.#runs.set(id, { id, draft, by, request, status: 'working', doing: 'Starting', questions: [] });
+    this.#runs.set(id, { id, draft, by, model, request, status: 'working', doing: 'Starting', questions: [] });
     this.#update(id, {});
     let tokens = 0;
     const context = scene ? this.#context(draft, scene) : Promise.resolve(undefined);

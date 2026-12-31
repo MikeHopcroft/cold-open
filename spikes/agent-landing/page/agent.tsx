@@ -32,15 +32,25 @@ export function Agent({ client, draft, name, real, scene, open }: AgentProps) {
       <h2>Agent</h2>
       <form onSubmit={(event) => { event.preventDefault(); send(); }}>
         <textarea aria-label="Ask the agent" rows={3} value={request} onChange={(event) => setRequest(event.target.value)}
-          placeholder={model === 'real' ? 'Ask for a change, such as “Shorten this scene’s stage directions”' : 'Try “rename Bunbury to Bosworth”, or open a scene and ask to “cut the stage directions”'}
+          placeholder={model === 'real' ? 'Ask for a change, such as “Shorten this scene’s stage directions”' : 'Try “rename Bunbury to Bosworth”'}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }} />
         <div className="row">
-          <select aria-label="Model" value={model} onChange={(event) => setModel(event.target.value)}>
-            <option value="scripted">Scripted, free</option>
-            {real && <option value="real">Real, costs tokens</option>}
-          </select>
+          {real
+            ? (
+              <select aria-label="Model" value={model} onChange={(event) => setModel(event.target.value)}>
+                <option value="real">Real model, costs tokens</option>
+                <option value="scripted">Scripted agent, free</option>
+              </select>
+            )
+            : <strong>Scripted agent</strong>}
           <button type="submit" disabled={!request.trim()}>Ask</button>
         </div>
+        {model === 'scripted' && (
+          <p className="hint">
+            This is a small script, not a model. It understands only “rename X to Y” and “cut the stage directions”.
+            {!real && ' To use the real model, stop the page and start it as README.md describes.'}
+          </p>
+        )}
       </form>
       {[...client.runs].reverse().map((run) => <Run key={run.id} run={run} name={name} open={open} />)}
     </section>
@@ -67,7 +77,7 @@ function Run({ run, name, open }: { run: RunView; name: string; open: (scene: st
   const landed = run.status === 'landed' || run.status === 'undone';
   return (
     <article className={`run ${run.status}`} aria-label={run.request}>
-      <p className="request"><small>{run.by}:</small> {run.request}</p>
+      <p className="request"><small>{run.by} asked the {run.model === 'real' ? 'real model' : 'scripted agent'}:</small> {run.request}</p>
       {active && (
         <p className="row" role="status">
           <span className="spinner" />

@@ -161,9 +161,13 @@ To judge by hand:
 
 ## Measure
 
-- How often work conflicts, by how long the agent took and how busy the authors were.
-- Time to merge and land.
-- Tokens used by reconcile runs.
+- Time to merge and land: see [stage 2](#stage-2-land).
+- Tokens used by reconcile runs: see [stage 4](#stage-4-a-real-agent).
+
+We also meant to measure how often work conflicts, by how long the agent took and how busy
+the authors were. We dropped that, because simulated authors would only show how the
+simulation behaves. Nothing conflicted when landing in the 12 final runs of stage 4. Real
+use will tell us more.
 
 ## If it fails
 
@@ -359,8 +363,7 @@ The model cannot be interrupted while it is thinking, but it is not asked again.
 
 ### Stage 5: try it by hand (waiting for people to try it)
 
-Eleven tests drive two browsers with the scripted agent. They pass, and passed three times
-in a row. The agent removes 28 stage directions around someone who is reading or writing,
+Twelve tests drive two browsers with the scripted agent, and pass. The agent removes 28 stage directions around someone who is reading or writing,
 and undo brings them back. Neither moves their line by as much as 2 pixels. Without the
 scroll fix from `live-draft`, it moves by 168, and the tests notice.
 
@@ -375,6 +378,7 @@ Undo restored the rest.
 | --- | --- |
 | A new beat in a short scene pushed the text below down by 74 pixels. | Give each part of the page a fixed share of the height. |
 | "Make *this* scene darker" means nothing to the agent. | Tell it which scene the author has open. |
+| An author took the scripted agent for the real model. | Say which one it is, and what it can do, and label each run. |
 | After a check that changed nothing, the agent's message was about the check. | Keep its first message, unless a check changes something. |
 
 **Not covered:** each request starts a new conversation, so "now undo that" or "shorter"

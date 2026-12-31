@@ -92,6 +92,14 @@ test('everyone sees what the agent is doing, what it did, and that it was undone
   await expect(title(ben)).toHaveText('I.2 - The Cigarette Case and Bosworthing');
 });
 
+test('it is clear which agent this is, and who asked it', async ({ browser }) => {
+  const [ana, ben] = await authors(browser);
+  await expect(ana.getByLabel('Agent', { exact: true })).toContainText('This is a small script, not a model.');
+  await ask(ana, 'change the title of I.8 to Star Wars');
+  await expect(run(ben, 'change the title of I.8 to Star Wars')).toContainText('Ana asked the scripted agent:');
+  await expect(run(ben, 'change the title of I.8 to Star Wars')).toContainText('I am only a script.');
+});
+
 test('someone who joins later sees earlier runs', async ({ browser }) => {
   const [ana] = await authors(browser);
   await expect(await ask(ana, 'rename Bunbury to Bosworth')).toContainText('Changed');
