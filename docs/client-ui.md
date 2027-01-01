@@ -28,7 +28,7 @@ Some words have one meaning here:
 
 ## General App Layout
 
-App uses a dock-able layout manager like Dockview.
+The regions around the Editor Area have fixed places, and can be resized or hidden. Only the Editor Area can be split and rearranged, with a layout manager like Dockview.
 Responsive layout strategies.
 It would be nice to have a [Zen Mode](#zen-mode) that fills the screen with only the active editor.
 
@@ -78,12 +78,16 @@ Holds one or more Editor Groups. Each has tabs at the top and its active editor 
 Edits one node, not the nodes inside it. An act's editor shows the act's own fields, and lists its scenes as links.
 
 - **Fields** are edited in place. The label comes first, in larger type.
-- **Child nodes** are links, which behave exactly like items in the Outline. <mark>Is that right for very small nodes, such as beats? Each is one sentence, so a scene would show a list of links to single sentences. A type guide could ask for such nodes to be shown and edited in place.</mark>
+- **Child nodes** are links, which behave exactly like items in the Outline. A type guide can ask for a list of nodes to be shown and edited in place instead. This suits small nodes such as beats, which are a sentence or two each.
 - **Type guides** can suggest the order of fields, groups, what starts collapsed, and which texts open only in a Text Editor. All of that is [a hint](type-guides.md#presentation-hints), and a node without a guide works too.
 - Without hints: the label, then short fields, then child nodes, and then any long text, which gets the space that is left. <mark>Is this a good default?</mark>
 
 ### Text Editor
-Edits one text and nothing else, for immersive writing. Any text in a Node Editor can be opened in one. <mark>Is this also what clicking a long text does, or only a separate button?</mark>
+Edits one text and nothing else, for immersive writing.
+
+- In a Node Editor, clicking a text edits it in place. Clicking the field's name opens it in a Text Editor. This is the same for every text.
+- A type guide can turn off editing in place for a field, for example a novel's chapter. Then the Node Editor shows the start of the text, and clicking that opens the Text Editor too.
+- The client does not decide this by length. Otherwise a text would start to behave differently while someone writes it.
 
 Both editors use the same component for text. So a text can be open in both at once, and everything here works in both:
 - Can edit markdown or text. Uses CodeMirror decorators to make markdown editing look and feel closer to WYSIWYG.

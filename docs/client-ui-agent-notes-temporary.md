@@ -8,19 +8,19 @@ every wave is done.
 - [x] **Wave 1: names and preamble.** VS Code's names are used throughout, and the preamble
   is in. Left for later waves: what authors see on screen, and anything that changes the
   design.
-- [ ] **Wave 2: what opens, and where.**
+- [x] **Wave 2: what opens, and where.**
   - [x] An editor opens one node. Its children are links that behave like items in the
-    Outline (Clarity 1).
-  - [x] Two kinds of editor: the Node Editor, and a Text Editor for one text.
+    Outline (Clarity 1). A type guide can ask for a list to be edited in place, such as beats.
+  - [x] Two kinds of editor: the Node Editor, and a Text Editor for one text. Clicking a text
+    edits it in place, and clicking its name opens the Text Editor.
   - [x] Type guides suggest how to show fields, including which one is the label
     (Clarity 2). Started [type-guides.md](type-guides.md).
   - [x] Renaming means editing the label. Editing it in the Outline comes much later
     (Clarity 5).
   - [x] Explorer is called the Outline, in code and on screen.
-  - [ ] Small nodes such as beats: links, or edited in place?
-  - [ ] Is the outer layout fixed, with docking only in the Editor Area (Clarity 3)?
-  - [ ] The core refuses anything that its built-in schema does not describe. When do we
-    [change that](type-guides.md#what-has-to-change-in-the-core)?
+  - [x] The outer layout is fixed, with docking only in the Editor Area (Clarity 3).
+- [ ] **Now: loosen the core,** before wave 3, in case it changes our minds. The
+  [proposal](type-guides.md#proposal) is written. It needs answers before we build it.
 - [ ] **Wave 3: foundations.** Who owns each piece of state and where it lives, addresses,
   commands, and accessibility.
 - [ ] **Wave 4: other people and agents.** What a diff compares (Clarity 4), shared chat,

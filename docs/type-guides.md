@@ -1,8 +1,9 @@
 # Type guides
 
-**Status: draft principles. Nothing here is built.** It collects what we have decided, and
-what we still need to. Highlighted text is an open question. Where this differs from section 6 of
-[design.md](design.md#6-type-guides), this is right.
+**Status: draft principles, and a proposal for the core. Nothing here is built.** It
+collects what we have decided, and what we still need to. Highlighted text is an open
+question. Where this differs from section 6 of [design.md](design.md#6-type-guides), this is
+right.
 
 ## What a type guide is
 
@@ -20,14 +21,35 @@ mostly a style guide for agents, and partly a set of hints for the client.
    at once, with no guide for any of it.
 3. **Agents look after guides.** Authors ask for changes in Chat. There is no editor for
    guides.
-4. **Agents follow guides, and can check.** A tool reports where the project differs from
+4. **Guides say what is expected.** For example: "A beat is one to three sentences. It says
+   what changes, for whom, and why it matters." This is their most important use. An agent
+   reads the guide before it writes that kind of node.
+5. **Agents follow guides, and can check.** A tool reports where the project differs from
    its guides. It is advice: an agent may leave a difference alone, and the author decides.
-5. **Changing a guide changes no content.** Whether to update older nodes to match is a
-   separate choice.
-6. **Everything works without a guide.** A node with no guide, or with fields that its guide
+6. **Changing a guide does not require changing the tree,** but an agent normally brings the
+   tree into line in the same turn.
+7. **Nothing that someone wrote is lost that way.** If a guide drops a concept, its content
+   stays or moves, and the agent says where. Agents delete content only when an author asks
+   for that.
+8. **Everything works without a guide.** A node with no guide, or with fields that its guide
    does not mention, can be shown, edited, searched, moved, and merged like any other.
-7. **Presentation is a hint.** The client has a sensible default for everything, and ignores
+9. **Presentation is a hint.** The client has a sensible default for everything, and ignores
    hints that it does not know.
+
+## An example
+
+Any design has to make this easy:
+
+| | The author | The agent |
+| --- | --- | --- |
+| Day 1 | Starts a play. It has only a title. | |
+| | "Today I'd like to focus on story beats", and says what a beat is. | Adds a guide for beats |
+| | Brainstorms. Both add and edit beats. | Adds a list of beats to the play |
+| | Wants to discuss which beats matter most. | Adds `priority` to the guide, and to the beats |
+| Day 2 | Introduces scenes, and asks for a first attempt at grouping the beats. | Adds a guide for scenes, adds scenes to the play, and moves the beats into them |
+
+On day 2, someone may be editing a beat while the agent groups them. The beat must end up in
+its scene, with their edit.
 
 ## Presentation hints
 
@@ -38,7 +60,8 @@ These are suggestions, to show what we mean:
 | Which field is the **label**: the one that names the node | `title` for a scene, `name` for a character |
 | The order of the fields, and how they are grouped | Name and description first, notes last |
 | Whether a field or group starts collapsed | Notes start collapsed |
-| Whether a text is edited in place, or only in an editor of its own | A novel's chapter opens in its own |
+| Whether a text can be edited in place, or only in an editor of its own | A novel's chapter opens in its own |
+| Whether a list of nodes is shown as links, or edited in place | A scene's beats, in place |
 
 - **The label is the most useful.** The Outline, tabs, the top of the Node Editor, search
   results, and the agent's `outline` tool all need to know what to call a node. Today the
@@ -59,33 +82,72 @@ Some rules protect the data, and have nothing to do with guides:
 
 ## What has to change in the core
 
-[project.ts](../core/project.ts) has one built-in schema for plays, and enforces it:
+[project.ts](../core/project.ts) has one built-in schema for plays, and enforces it. It
+refuses a `research` folder, a `mood` on a scene, and a scene without beats. It
+refuses even the first step of the example above: a play with only a title.
 
-| An author or agent tries to | Today |
+### Proposal
+
+**1. A field's form says what it is.** No schema is needed to read a project:
+
+| Form | Is |
 | --- | --- |
-| Add a `research` folder to the project, or among the acts | Refused |
-| Give a scene a `mood` | Refused |
-| Add a scene without beats, or without text | Refused |
-| Put notes in an act called "Research" | Accepted, but only as scenes |
+| Words | A text, which several people can edit live |
+| A number, or yes or no | A value |
+| A list of nodes | Child nodes, in order |
+| One node | A child node that is always there, such as the script |
 
-Two things cause this:
+Every other form is refused, such as a list of words. That is easy to allow later, and hard
+to take back. We walked *Earnest* this way, and found the same 405 nodes and texts at the
+same addresses.
 
-- **The core needs a schema to walk the tree.** It does not have to. A text, a node, and a
-  list of nodes can be told apart by their form, and the [merge](../core/merge.ts) already
-  works that way.
-- **A node does not say what type it is.** The core infers it from where the node is:
-  whatever is in `scenes` is a scene. So a new kind of node has no type, and moving a node
-  can change its type. **Proposal:** a node may name its guide, and does not have to.
+**2. A node may say what type it is,** in `$type`, for example `"$type": "scene"`. It is the
+name of a guide, and it is fine if there is none. A scene stays a scene wherever it is
+moved. A list can hold nodes of different types.
 
-The structural edits in stage 4 of [service.md](service.md#stages) depend on this, and so
-does everything in the client that shows nodes. <mark>Do we do it before those?</mark>
+**3. Lists keep their names.** Children stay in named fields, such as `acts` or `beats`, and
+a plain folder uses `children`. So addresses stay as they are, and a node can have several
+lists. *The alternative* is one unnamed list for each node, as folders have. That is
+simpler, but every address would change, and characters and acts would be mixed together.
+
+**4. New fields are added on purpose.** New edits `addField`, `removeField`, and
+`renameField` change which fields a node has. Every other edit still refuses a field that
+does not exist, and suggests the nearest name, so that a typing mistake cannot create a
+second list called `scene`. Renaming keeps the text and its notes.
+
+**5. Nodes can be added and moved anywhere,** except among annotations.
+
+**6. Guides decide the order of fields,** for the client and for agents. Fields that a guide
+does not mention follow, by name.
+
+**7. The merge has to handle new lists.** It loses them today. If one side adds a list that
+was not there before, everything in it disappears, and nothing is reported. In our test of
+day 2 above, every beat was lost. This cannot happen yet, because the schema gives every node
+all of its lists from the start. It must be fixed first, and its random test must add and
+remove fields and lists.
+
+### In what order
+
+1. **Merge.** Fix it, and extend its tests.
+2. **Structure.** Types on nodes, reading by form, and the new edits. The guides for plays
+   stay in the code for now. *Earnest* gets a `$type` on each node, which changes the
+   fixture and the version of the file format.
+3. **Guides in the project,** with the tool that checks, and new instructions for the agent.
+   The example above becomes an evaluation with a real model.
+
+Stage 4 of [service.md](service.md#stages) and the client need the first two. The third can
+come with the agent, in step 6 of the [next steps](collaboration.md#next-steps).
 
 ## Open questions
 
-- <mark>Where are guides kept? If they are part of the project's tree, then versions,
-  merges, undo, and agents' edits all work on them already.</mark>
-- <mark>How much of a guide is structured, and how much is prose? The label and the order of
-  fields must be structured. Style can be prose.</mark>
+- <mark>Where are guides kept? **Proposal:** as ordinary nodes in the project, in a list
+  called `guides`. Then versions, merges, undo, and agents' edits all work on them already. A
+  guide would have a text that says what is expected, and a list of its fields. Each field
+  would have a description, and hints as yes or no.</mark>
+- <mark>Is `$type` the guide's name, or its ID? **Proposal:** its name. It can be read, and it
+  works before there is a guide. But renaming a guide then has to change its nodes.</mark>
+- <mark>How does an author see what an agent took away? A turn's summary could say how many
+  words it removed, and from where.</mark>
 - <mark>When an author adds a node by hand, what does it start with? Perhaps the fields that
   its guide or its siblings usually have.</mark>
 - <mark>How do documents from outside come in: as text only, or with the original file kept
