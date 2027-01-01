@@ -16,7 +16,7 @@ jobs:
   # Copilot looks for this name.
   copilot-setup-steps:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 59 # Also limits the time that the agent has to work. This is the most allowed.
     permissions:
       contents: read
     steps:
