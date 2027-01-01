@@ -1,9 +1,9 @@
 import { Conversation, runTurn } from '../../agent/loop.ts';
 import type { LoopEvent, ModelClient, Totals } from '../../agent/loop.ts';
 import { compareProjects } from '../../core/changes.ts';
+import { merge } from '../../core/merge.ts';
+import type { Conflict, Merged, Snapshot } from '../../core/merge.ts';
 import { defaultSchema } from '../../core/project.ts';
-import { merge } from './merge.ts';
-import type { Conflict, Merged, Snapshot } from './merge.ts';
 import type { DraftServer } from './server.ts';
 import type { DraftStore, Landing } from './store.ts';
 import { indexTree } from './tree.ts';

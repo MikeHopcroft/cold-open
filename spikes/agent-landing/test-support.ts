@@ -5,8 +5,8 @@ import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { mapAnchor } from '../../core/annotations.ts';
 import { loadProject } from '../../core/files.ts';
+import type { Merged, PlacedAnnotation, Snapshot } from '../../core/merge.ts';
 import { textsWithin } from '../../core/project.ts';
-import type { Merged, PlacedAnnotation, Snapshot } from './merge.ts';
 import type { DraftStore } from './store.ts';
 import { decide } from './structure.ts';
 import type { Change } from './structure.ts';
@@ -99,7 +99,7 @@ export function replace(snapshot: Snapshot, text: string, find: string, insert: 
 export function annotate(snapshot: Snapshot, text: string, find: string, note: string, id: string = crypto.randomUUID()): Snapshot {
   const from = snapshot.texts.get(text)!.indexOf(find);
   const annotation: PlacedAnnotation = {
-    id, author: 'Ana', text, range: { from, to: from + find.length }, quote: find, body: `note-${id}`, resolved: false,
+    id, author: 'Ana', text, range: { from, to: from + find.length }, quote: find, body: crypto.randomUUID(), resolved: false,
   };
   return { ...snapshot, texts: new Map(snapshot.texts).set(annotation.body, note), annotations: [...snapshot.annotations, annotation] };
 }
@@ -184,7 +184,10 @@ function reported(merged: Merged, from: Snapshot, incoming: Snapshot): { words: 
   };
   for (const conflict of merged.conflicts) {
     if (conflict.kind === 'text') conflict.parts.forEach((part) => [part.base, part.incoming].forEach((text) => wordsOf(text).forEach((word) => words.add(word))));
-    if (conflict.kind === 'note') [from, incoming].forEach((side) => all(`note-${conflict.annotation}`, side));
+    if (conflict.kind === 'note') {
+      const { body } = [...from.annotations, ...incoming.annotations].find(({ id }) => id === conflict.annotation)!;
+      [from, incoming].forEach((side) => all(body, side));
+    }
     if (conflict.kind === 'field') textsWithin(now.get(conflict.node)?.node[conflict.field]).forEach((text) => all(text, incoming));
     if (conflict.kind === 'moved' || conflict.kind === 'deleted' || conflict.kind === 'kept') {
       const places = [[old, from], [now, incoming], [indexTree(merged.tree), merged]] as const;

@@ -1,5 +1,5 @@
 import { diff } from '@codemirror/merge';
-import type { TextChange } from '../../core/annotations.ts';
+import type { TextChange } from './annotations.ts';
 
 /**
  * Merges two sets of changes to one text. It compares whole words, so that two

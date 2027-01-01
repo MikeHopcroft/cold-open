@@ -1,11 +1,10 @@
+import type { Node, Tree } from '../../core/merge.ts';
 import { assertValidProject, defaultSchema, textsWithin, typeFields } from '../../core/project.ts';
 import type { ProjectModel } from '../../core/project.ts';
 
 /** A draft's tree is the core's document, apart from its notes, which are kept beside it. */
 
-export type Tree = Readonly<Record<string, unknown>>;
-
-export type Node = Record<string, unknown> & { readonly $id: string; $slug?: string };
+export type { Node, Tree };
 
 /** Where a collection member is. */
 export interface Position {

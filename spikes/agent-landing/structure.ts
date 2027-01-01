@@ -1,5 +1,5 @@
 import { applyBatch, restoreNode } from '../../core/edit.ts';
-import { defaultSchema, deriveSlug, isValidSlug, maxSegmentLength, ProjectError, textsWithin, typeFields } from '../../core/project.ts';
+import { defaultSchema, deriveSlug, freeSlug, ProjectError, textsWithin, typeFields } from '../../core/project.ts';
 import { indexTree, nodesWithin, toModel } from './tree.ts';
 import type { Entry, Node, Tree } from './tree.ts';
 
@@ -160,7 +160,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
     case 'insert': {
       const { address, type, members } = collection(change.to);
       const texts = change.texts ?? {};
-      const value: Record<string, unknown> = { $slug: freeSlug(slugFor(texts.title ?? texts.name ?? '', `new-${type}`), members) };
+      const value: Record<string, unknown> = { $slug: freeSlug(slugFor(texts.title ?? texts.name ?? '', `new-${type}`), slugs(members)) };
       for (const [field, spec] of Object.entries(typeFields(defaultSchema, type))) {
         if (spec.kind === 'text' && (!spec.optional || texts[field] !== undefined)) value[field] = '';
         if (spec.kind === 'collection') value[field] = [];
@@ -181,7 +181,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       if (moved) refuse('moved', `${moved.author} just moved this.`, { by: moved.author });
       const to = collection(change.to);
       const others = to.members.filter((member) => member.$id !== change.node);
-      const slug = freeSlug(node.$slug!, others);
+      const slug = freeSlug(node.$slug!, slugs(others));
       return { node: change.node, tree: batch([
         { op: 'move', node: `#${change.node}`, toCollection: to.address, ...placement(change.to, to.members) },
         ...(slug !== node.$slug && position ? [{ op: 'setSlug', node: `#${change.node}`, slug }] : []),
@@ -220,7 +220,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       const { address, members } = collection(place);
       const after = members.some((member) => member.$id === place.after) ? { after: `#${place.after}` } : {};
       return { node: change.node, tree: restoreNode(toModel(tree), defaultSchema, {
-        node: { ...item.subtree, $slug: freeSlug(item.subtree.$slug!, members) },
+        node: { ...item.subtree, $slug: freeSlug(item.subtree.$slug!, slugs(members)) },
         texts: new Map([...textsWithin(item.subtree)].map((id) => [id, ''])),
         collection: address, ...(place.after === null ? { atStart: true } : after),
       }).document };
@@ -237,14 +237,4 @@ function slugFor(title: string, fallback: string): string {
 }
 
 /** Authors never see slugs, so a clash is ours to resolve, not a reason to refuse. */
-export function freeSlug(wanted: string, siblings: readonly Node[]): string {
-  const taken = new Set(siblings.map((sibling) => sibling.$slug));
-  let slug = wanted;
-  for (let number = 2; taken.has(slug); number++) {
-    const ending = `-${number}`;
-    let base = wanted.slice(0, maxSegmentLength - ending.length).replace(/-+$/, '');
-    if (!isValidSlug(base + ending)) base = 'item';
-    slug = base + ending;
-  }
-  return slug;
-}
+const slugs = (members: readonly Node[]): string[] => members.map((member) => member.$slug!);

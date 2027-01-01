@@ -1,7 +1,7 @@
 import type * as Y from 'yjs';
+import type { PlacedAnnotation } from '../../core/merge.ts';
 import { locate } from './anchors.ts';
 import type { Anchor } from './anchors.ts';
-import type { PlacedAnnotation } from './merge.ts';
 
 /** An annotation in a live draft. */
 export interface Annotation extends Anchor {

@@ -201,6 +201,19 @@ export function deriveSlug(source: string, maxWords = Number.POSITIVE_INFINITY):
   return slug;
 }
 
+/** The wanted slug, or the first free one with a number after it: `tea`, `tea-2`, `tea-3`. */
+export function freeSlug(wanted: string, others: Iterable<string>): string {
+  const taken = new Set(others);
+  let slug = wanted;
+  for (let number = 2; taken.has(slug); number++) {
+    const ending = `-${number}`;
+    let base = wanted.slice(0, maxSegmentLength - ending.length).replace(/-+$/, '');
+    if (!isValidSlug(base + ending)) base = 'item';
+    slug = base + ending;
+  }
+  return slug;
+}
+
 export function parseAddress(address: string): string[] {
   if (address === '') return [];
   const segments = address.split('/');

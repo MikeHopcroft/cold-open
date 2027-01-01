@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { textsWithin } from '../../core/project.ts';
-import { merge } from './merge.ts';
-import type { Conflict, Merged, Snapshot } from './merge.ts';
-import { mergeText } from './text.ts';
-import { annotate, check, earnest, randomEdit, randomFrom, replace, restructure, slips, withUniqueWords } from './test-support.ts';
-import { assertValidDraft } from './tree.ts';
-import type { Node } from './tree.ts';
+import { annotate, assertValidDraft, check, earnest, randomEdit, randomFrom, replace, restructure, slips, withUniqueWords } from '../tests/support/merge.ts';
+import { merge, treeChanges } from './merge.ts';
+import type { Conflict, Merged, Node, Snapshot } from './merge.ts';
+import { textsWithin } from './project.ts';
+import { mergeText } from './textmerge.ts';
 
 const base = await earnest();
 const rounds = Number(process.env.ROUNDS ?? 300);
@@ -137,7 +135,7 @@ test('notes stay on their words, whoever wrote them and whoever edits', () => {
   assert.equal(wordsAt(reworded), 'proper to listen');
   const removed = mergeChecked(noted, noted, { ...noted, annotations: [] });
   assert.deepEqual([removed.annotations, removed.conflicts], [[], []]);
-  const answered = { ...noted, texts: new Map(noted.texts).set('note-a', 'Too stiff? No.') };
+  const answered = { ...noted, texts: new Map(noted.texts).set(noted.annotations[0]!.body, 'Too stiff? No.') };
   assert.deepEqual(mergeChecked(noted, answered, { ...noted, annotations: [] }).conflicts, [{ kind: 'note', annotation: 'a' }]);
 });
 
@@ -162,6 +160,7 @@ test('a note goes where the side that edited its words put it, unless the draft 
   // Deleting a word and then typing another leaves the new one outside the note, and it stays so.
   const [cut, typed] = [replace(wide, lines, 'polite', ''), replace(wide, lines, 'polite', 'proper')];
   assert.equal(wordsAt(mergeChecked(wide, { ...typed, annotations: cut.annotations }, wide)), 'it ');
+  assert.equal(wordsAt(mergeChecked(wide, wide, { ...typed, annotations: cut.annotations })), 'it ');
   const retyped: Snapshot = { ...noted, annotations: [{ ...noted.annotations[0]!, range: null }] };
   assert.equal(wordsAt(mergeChecked(noted, retyped, replace(noted, lines, 'luxuriously', 'sparsely'))), null);
 });
@@ -258,6 +257,14 @@ test('a scene that both put back with different words keeps the draft\'s', () =>
   assert.deepEqual(kinds(merged), ['text']);
 });
 
+test('a text that both created keeps only the draft\'s words, even if it ends in a line break', () => {
+  const without = restructure(base, { op: 'remove', node: scene.$id });
+  const [draft, incoming] = ['A dog barks.\n', 'Lane sighs.'].map((words): Snapshot => ({ ...base, texts: new Map(base.texts).set(lines, words) })) as [Snapshot, Snapshot];
+  const merged = mergeChecked(without, draft, incoming);
+  assert.equal(merged.texts.get(lines), 'A dog barks.\n');
+  assert.deepEqual(kinds(merged), ['text']);
+});
+
 test('a scene that both added, in different places, stays where the draft has it', () => {
   const move = (act_: number) => restructure(base, { op: 'move', node: scene.$id, to: { parent: act(act_).$id, field: 'scenes', after: null } });
   const without = restructure(base, { op: 'remove', node: scene.$id });
@@ -273,6 +280,39 @@ test('two moves that would put nodes inside each other', () => {
   const merged = merge(snapshot(node('a'), node('b')), snapshot(node('b', node('a'))), snapshot(node('a', node('b'))));
   assert.deepEqual(merged.tree, node('root', node('b', node('a'))));
   assert.deepEqual(merged.conflicts, [{ kind: 'moved', node: 'b' }]);
+});
+
+test('tree changes name each node that was added, moved, renamed, or edited', () => {
+  const to = { parent: act(0).$id, field: 'scenes', after: null };
+  const changes = (after: Snapshot) => treeChanges(base.tree, after.tree);
+  assert.deepEqual(changes(base), []);
+  assert.deepEqual(changes(replace(base, lines, 'luxuriously', 'sparsely')), [], 'the tree holds no text');
+  const inserted = restructure(base, { op: 'insert', to, texts: { title: 'Tea' } });
+  assert.deepEqual(changes(inserted), [{ op: 'insert', node: order(inserted, 0)[0] }]);
+  // Moving the first scene to the end moves one scene, not all of the others.
+  const last = restructure(base, { op: 'move', node: scene.$id, to: { ...to, after: order(base, 0).at(-1)! } });
+  assert.deepEqual(changes(last), [{ op: 'move', node: scene.$id }]);
+
+  const changed = structuredClone(restructure(base, { op: 'move', node: scene.$id, to: { ...to, parent: act(1).$id } }));
+  Object.assign(act(1, changed).scenes[0], { $slug: 'tea' });
+  const lane = script(changed).characters.find((node: Json) => node.$slug === 'lane');
+  delete lane.description;
+  const found = changes(changed);
+  assert.deepEqual(found.filter(({ node }) => node === scene.$id).map(({ op }) => op), ['move', 'rename']);
+  assert.deepEqual(found.filter(({ node }) => node !== scene.$id), [{ op: 'edit', node: lane.$id }]);
+});
+
+test('tree changes name only the outermost node that was added or removed', () => {
+  const removed = restructure(base, { op: 'remove', node: next.$id });
+  const place = { parent: act(0).$id, field: 'scenes', after: scene.$id };
+  assert.deepEqual(treeChanges(base.tree, removed.tree), [{ op: 'remove', node: next.$id, place, subtree: next }]);
+  assert(next.beats.length > 0);
+  assert.deepEqual(treeChanges(removed.tree, base.tree), [{ op: 'insert', node: next.$id }]);
+  // What was moved out first is not gone.
+  const [beat, ...beats] = next.beats as Node[];
+  const out = restructure(base, { op: 'move', node: beat!.$id, to: { parent: scene.$id, field: 'beats', after: null } });
+  const changes = treeChanges(base.tree, restructure(out, { op: 'remove', node: next.$id }).tree);
+  assert.deepEqual(changes, [{ op: 'move', node: beat!.$id }, { op: 'remove', node: next.$id, place, subtree: { ...next, beats } }]);
 });
 
 test('merging with no changes on one side gives the other side', () => {
