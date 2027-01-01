@@ -1,0 +1,37 @@
+# Only for changes to the spike itself: a change to the core never has to fix a
+# spike (see spikes/README.md). Delete this when the spike is frozen.
+name: agent-landing spike
+
+on:
+  pull_request:
+    paths:
+      - spikes/agent-landing/**
+      - .github/workflows/agent-landing.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The spike imports the core, which needs the root's packages.
+      - run: npm install --no-audit --no-fund
+      - run: npm install --no-audit --no-fund
+        working-directory: spikes/agent-landing
+      - run: npx playwright install chromium --no-shell --with-deps
+        working-directory: spikes/agent-landing
+      - run: npm test
+        working-directory: spikes/agent-landing
+      - run: npm run test:page
+        working-directory: spikes/agent-landing

@@ -14,7 +14,8 @@ npx playwright install chromium --no-shell
 ```
 
 The second command installs full Chromium for the end-to-end tests, without
-the separate headless shell.
+the separate headless shell. Run it again after Playwright is updated, because
+each version needs its own Chromium. On Linux, add `--with-deps`.
 
 ## Commands
 
@@ -30,6 +31,13 @@ the separate headless shell.
   stops the server automatically.
 - `npm run test:browser`: run the core in Chromium, in a Web Worker on
   LightningFS, through a harness page that Playwright serves with Vite.
+
+GitHub Actions runs all of these except `dev` on each pull request, and on each
+push to `main`, with the oldest Node.js version that we support
+([ci.yml](.github/workflows/ci.yml)). There is no lockfile, so it can install newer
+packages than you have.
+
+Coding agents follow [AGENTS.md](AGENTS.md).
 
 ## Where things go
 

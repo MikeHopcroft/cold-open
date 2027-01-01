@@ -12,6 +12,8 @@ check enforces the boundaries.
 
 ```text
 cold-open/
+├─ .github/         Checks for pull requests, and the setup for Copilot cloud
+│                   agent, which also follows AGENTS.md.
 ├─ core/            Browser and Node. The project model, edits, annotations,
 │                   changes, the write-ahead journal, Git history, and
 │                   ProjectSession (session.ts), the API that the UI, scripts,

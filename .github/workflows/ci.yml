@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22 # The oldest version that we support.
+      # There is no lockfile to install from or to cache by; see README.md.
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install chromium --no-shell --with-deps
+      - run: npm test
+      - run: npm run test:browser
+      - run: npm run test:e2e

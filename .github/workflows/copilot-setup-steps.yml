@@ -1,0 +1,33 @@
+# Prepares the machine that Copilot cloud agent works on, when it runs on GitHub
+# Actions. Keep it in step with "Set up" in AGENTS.md.
+name: Copilot Setup Steps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+
+jobs:
+  # Copilot looks for this name.
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install chromium --no-shell --with-deps
+      # The spike can have another version of Playwright, which needs its own Chromium.
+      - run: npm install --no-audit --no-fund
+        working-directory: spikes/agent-landing
+      - run: npx playwright install chromium --no-shell
+        working-directory: spikes/agent-landing
