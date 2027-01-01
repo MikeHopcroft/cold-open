@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { merge } from '../../core/merge.ts';
+import type { Snapshot } from '../../core/merge.ts';
 import { assertValidProject } from '../../core/project.ts';
-import { merge } from './merge.ts';
-import type { Snapshot } from './merge.ts';
 import { annotate, earnest, randomEdit, randomFrom, replace } from './test-support.ts';
 import { fromProject, toProject, Workspace } from './workspace.ts';
 
@@ -32,8 +32,8 @@ test('a version becomes a valid project, and comes back the same', () => {
     const ids = new Map(snapshot.annotations.map(({ id }) => [id, crypto.randomUUID() as string]));
     const texts = new Map([...snapshot.texts].filter(([id]) => JSON.stringify(snapshot.tree).includes(id)));
     const annotations = snapshot.annotations.map((note) => {
-      texts.set(`note-${ids.get(note.id)}`, snapshot.texts.get(note.body)!);
-      return { ...note, id: ids.get(note.id)!, body: `note-${ids.get(note.id)}` };
+      texts.set(note.body, snapshot.texts.get(note.body)!);
+      return { ...note, id: ids.get(note.id)! };
     });
     snapshot = { tree: snapshot.tree, texts, annotations };
     const project = toProject(snapshot);

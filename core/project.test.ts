@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { memfs } from 'memfs';
 import { fromFiles, isTextFilePath, loadProject, projectFiles, readProjectFiles, textFilePath } from './files.ts';
 import type { ProjectFiles } from './files.ts';
-import { deriveSlug, parseAddress, ProjectError, resolveAddress, textsWithin, textVersion, validateProject } from './project.ts';
+import { deriveSlug, freeSlug, parseAddress, ProjectError, resolveAddress, textsWithin, textVersion, validateProject } from './project.ts';
 import type { ProjectModel, ValidationIssue } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 
@@ -62,6 +62,17 @@ test('slugs derive from whole words of the normalized title, never truncating or
   for (const [source, derived] of [['1999', '1999'], ['Con', 'con'], ['— …', ''], ['x'.repeat(65), 'x'.repeat(65)]]) {
     assert.throws(() => deriveSlug(source!), (error: ProjectError) => error.code === 'invalid_slug' && error.details.derived === derived, source);
   }
+});
+
+test('a slug that is taken gets the first free number, within the length limit', () => {
+  assert.equal(freeSlug('tea', ['cake']), 'tea');
+  assert.equal(freeSlug('tea', ['tea', 'tea-3']), 'tea-2');
+  assert.equal(freeSlug('tea', new Set(['tea', 'tea-2', 'tea-3'])), 'tea-4');
+  const long = 'x'.repeat(64);
+  assert.equal(freeSlug(long, [long]), `${'x'.repeat(62)}-2`);
+  const cut = `${'x'.repeat(61)}-yz`;
+  assert.equal(freeSlug(cut, [cut]), `${'x'.repeat(61)}-2`, 'no double hyphen where it is cut');
+  assert.equal(freeSlug('1999', ['1999']), 'item-2', 'not a valid slug, even with a number');
 });
 
 test('text files resolve from their owner identity and field path, not the logical address', () => {

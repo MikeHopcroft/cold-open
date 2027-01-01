@@ -31,7 +31,7 @@ here, and then:
 npm test
 ```
 
-To make the random tests longer, set `ROUNDS` (merges), `LANDINGS`, or `KILLS`. On a Mac,
+To make the random tests longer, set `ROUNDS` (undoing), `LANDINGS`, or `KILLS`. On a Mac,
 use `caffeinate -i npm test` for long runs. The tests start Postgres in its own process,
 with its data in a temporary folder, and remove both afterwards.
 
@@ -42,9 +42,9 @@ Transcripts go into the folder.
 
 | File | Purpose |
 | --- | --- |
-| [text.ts](text.ts) | Merges two sets of changes to one text |
-| [merge.ts](merge.ts) | Merges two sets of changes to a whole project |
-| [merge.test.ts](merge.test.ts) | Stage 1 |
+| [core/textmerge.ts](../../core/textmerge.ts) | Merges two sets of changes to one text |
+| [core/merge.ts](../../core/merge.ts) | Merges two sets of changes to a whole project |
+| [core/merge.test.ts](../../core/merge.test.ts) | Stage 1. Runs with the core's tests, in the repository root |
 | [store.ts](store.ts) | Drafts, versions, landing, and undo in Postgres |
 | [server.ts](server.ts) | The live draft, and landing for everyone connected |
 | [land.test.ts](land.test.ts) | Stage 2: landing while people type |

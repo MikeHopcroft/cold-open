@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { TestContext } from 'node:test';
+import type { Snapshot } from '../../core/merge.ts';
 import { anchorAt, locate } from './anchors.ts';
 import { DraftClient } from './client.ts';
 import { Database } from './database.ts';
-import type { Snapshot } from './merge.ts';
 import { startServer } from './server.ts';
 import { DraftStore } from './store.ts';
 import type { StoreOptions } from './store.ts';

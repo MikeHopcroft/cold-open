@@ -1,10 +1,8 @@
-import { mapAnchor } from '../../core/annotations.ts';
-import type { TextChange, TextRange } from '../../core/annotations.ts';
-import { textsWithin } from '../../core/project.ts';
-import { freeSlug } from './structure.ts';
-import { mergeText } from './text.ts';
-import type { MergedText, TextConflict } from './text.ts';
-import type { Node, Tree } from './tree.ts';
+import { mapAnchor } from './annotations.ts';
+import type { TextChange, TextRange } from './annotations.ts';
+import { freeSlug, textsWithin } from './project.ts';
+import { mergeText } from './textmerge.ts';
+import type { MergedText, TextConflict } from './textmerge.ts';
 
 /**
  * Merges two sets of changes to a project: those already in the draft, and those
@@ -15,6 +13,11 @@ import type { Node, Tree } from './tree.ts';
  * change is either in the result or in a conflict, except for slugs, which authors
  * never see. It works on any tree of nodes, whatever their types.
  */
+
+/** The root node, with every other node inside it. Notes are kept beside it, not in it. */
+export type Tree = Readonly<Record<string, unknown>>;
+
+export type Node = Record<string, unknown> & { readonly $id: string; $slug?: string };
 
 /** A note, in a version, where offsets are exact because the text never changes. */
 export interface PlacedAnnotation {
@@ -287,7 +290,7 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
     for (const id of list) {
       const others = list.filter((other) => other !== id);
       if (slug(id) === undefined || original(id) || !others.some((other) => slug(other) === slug(id))) continue;
-      result.items.get(id)!.values.$slug = freeSlug(slug(id)!, others.map((other) => ({ $id: other, $slug: slug(other)! })));
+      result.items.get(id)!.values.$slug = freeSlug(slug(id)!, others.map((other) => slug(other)!));
     }
   }
 

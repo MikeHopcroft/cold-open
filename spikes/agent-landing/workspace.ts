@@ -1,11 +1,10 @@
 import { AgentTools } from '../../agent/adapter.ts';
 import { toolDefinitions } from '../../agent/tools.ts';
 import type { FunctionTool } from '../../agent/tools.ts';
-import { defaultSchema, deriveSlug, textsWithin, textVersion } from '../../core/project.ts';
+import type { PlacedAnnotation, Snapshot } from '../../core/merge.ts';
+import { defaultSchema, deriveSlug, freeSlug, textsWithin, textVersion } from '../../core/project.ts';
 import type { ProjectModel } from '../../core/project.ts';
 import { ProjectSession } from '../../core/session.ts';
-import type { PlacedAnnotation, Snapshot } from './merge.ts';
-import { freeSlug } from './structure.ts';
 import { indexTree } from './tree.ts';
 import type { Node, Tree } from './tree.ts';
 
@@ -45,7 +44,7 @@ export function toProject({ tree, texts, annotations }: Snapshot): ProjectModel 
     const note = texts.get(body)!;
     words.set(body, note).set(`quote-${id}`, quote);
     notes.push({
-      $id: id, $slug: freeSlug(slugOf(note), notes),
+      $id: id, $slug: freeSlug(slugOf(note), notes.map(({ $slug }) => $slug)),
       target: { $ref: { nodeId: node, field, path: address } },
       body: { $text: body },
       resolved, range: range && { ...range }, touched: (range ? texts.get(text)!.slice(range.from, range.to) : '') !== quote,

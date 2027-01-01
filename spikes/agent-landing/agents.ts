@@ -1,11 +1,11 @@
 import type { ModelClient } from '../../agent/loop.ts';
-import { treeChanges } from './merge.ts';
-import type { Conflict, Snapshot } from './merge.ts';
+import { treeChanges } from '../../core/merge.ts';
+import type { Conflict, Snapshot } from '../../core/merge.ts';
+import { visibleChanges } from '../../core/textmerge.ts';
+import type { VisibleChange } from '../../core/textmerge.ts';
 import { runAgent } from './run.ts';
 import type { DraftServer } from './server.ts';
 import type { DraftStore, Landing } from './store.ts';
-import { visibleChanges } from './text.ts';
-import type { VisibleChange } from './text.ts';
 import { indexTree } from './tree.ts';
 import { textFields } from './workspace.ts';
 

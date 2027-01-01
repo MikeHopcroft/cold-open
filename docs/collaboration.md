@@ -3,8 +3,8 @@
 **Status: working design, not yet built.** This describes how authors and
 agents edit a project together, and how their work is saved. The
 [`live-draft` spike](../spikes/live-draft/README.md) tested live editing and saving,
-and they hold. The `agent-landing` spike, one of the [next steps](#next-steps), will
-test agent work, and may change it.
+and they hold. The [`agent-landing` spike](../spikes/agent-landing/README.md) tested
+landing and undoing agent work, and that holds too. We are still trying its page by hand.
 [alternatives.md](alternatives.md) records the options we considered and why we
 chose these. Where this document and [design.md](design.md) differ, this one is
 current.
@@ -394,9 +394,11 @@ Agent changes are accepted by default.
 ## Merging
 
 Landing agent work, undoing it, and merging one draft into another share the same
-three-way merge. It matches nodes and annotations by `$id`, and texts by text ID. It is planned as
-`core/merge.ts`: a function from three versions to a merged project and a list of
-conflicts, with no storage of its own.
+three-way merge. It matches nodes and annotations by `$id`, and texts by text ID. It is
+in [merge.ts](../core/merge.ts): a function from three versions to a merged one and a
+list of conflicts, with no storage of its own. It also says which texts both sides
+changed, and how to change the draft's texts into the merged ones. In each version,
+annotations are a list beside the tree, not part of it.
 
 Authors meet a merge as something they already know: going through marked-up
 copies and deciding what to keep. Where two versions overlap, they can keep one,
@@ -462,7 +464,7 @@ commits later if that becomes useful.
 | [history.ts](../core/history.ts) reads and writes Git commits | Read and write versions |
 | [journal.ts](../core/journal.ts) makes file writes atomic | Database transactions do this |
 | [annotations.ts](../core/annotations.ts) maps offsets through every edit | Still used in agent workspaces. Live drafts use relative positions. |
-| No merge | Add `core/merge.ts` |
+| [merge.ts](../core/merge.ts) merges three versions | Nothing in the app uses it yet. Landing, undo, and merging drafts will. |
 
 For the agent, reading, searching, and editing stay the same. Four tools in
 [tools.ts](../agent/tools.ts) are affected:
@@ -509,7 +511,9 @@ Each step leaves the tests passing and can be committed separately.
 3. **Extend the model.** Done: each text has an ID, edits can name nodes by `$id`, and
    the service can put back a removed node with its original IDs. The last is a
    function in [edit.ts](../core/edit.ts), not an edit that agents can make.
-4. **Move the merge into the core**, as `core/merge.ts`, with its tests.
+4. **Move the merge into the core.** Done: it is in [merge.ts](../core/merge.ts) and
+   [textmerge.ts](../core/textmerge.ts), with its tests, and the spike uses it from there.
+   What it does has not changed.
 5. **Build the service.** Rewrite the `live-draft` spike's storage, live editing, and
    crash tests to production standard. Add import and export, sign-in, and checks on
    the messages that browsers send.

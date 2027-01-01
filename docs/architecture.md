@@ -15,14 +15,17 @@ cold-open/
 ├─ .github/         Checks for pull requests, and the setup for Copilot cloud
 │                   agent, which also follows AGENTS.md.
 ├─ core/            Browser and Node. The project model, edits, annotations,
-│                   changes, the write-ahead journal, Git history, and
-│                   ProjectSession (session.ts), the API that the UI, scripts,
-│                   and agents share.
+│                   changes, merging, the write-ahead journal, Git history,
+│                   and ProjectSession (session.ts), the API that the UI,
+│                   scripts, and agents share.
 │  ├─ project.ts    The model: a tree, whose text fields hold only text IDs,
 │  │                and the words of each text by ID.
 │  ├─ files.ts      Converts a project to and from project.json and files/,
 │  │                for import, export, and Git. Nothing else in the core
 │  │                knows which texts are in files.
+│  ├─ merge.ts      Merges two sets of changes to a project, and reports what
+│  │                conflicts. It knows nothing about storage. textmerge.ts
+│  │                does this for one text, comparing whole words.
 │  ├─ storage.ts    ProjectStorage: how a session saves edits and looks at
 │  │                history. The tools know nothing else about storage.
 │  ├─ git-storage.ts  Provides it for a Git repository, with journal.ts and
@@ -59,7 +62,8 @@ cold-open/
 │  │                       (harness/) that run it on LightningFS, driven by
 │  │                       Playwright (core.spec.ts); see browser-storage.md
 │  └─ support/             Node-only helpers for tests: workspace.ts creates
-│                          disposable fixture repositories with guarded cleanup
+│                          disposable fixture repositories with guarded cleanup,
+│                          and merge.ts makes random edits and checks merges
 ├─ docs/            Design notes and this document.
 └─ spikes/          Frozen experiments. Not part of the application.
 ```
