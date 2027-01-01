@@ -40,7 +40,7 @@
     reproduces missing/duplicate native diff rows with a redundant commit filter
     on Dolt 2.8.0. It matches upstream dolthub/dolt#12139; validation against the
     merged fix remains pending.
-- [Live draft](live-draft/README.md) (all stages built; still being tried by hand):
+- [Live draft](live-draft/README.md) (frozen at tag `spike/live-draft`):
   Test whether several people can edit one draft at once, with text in Yjs and a
   JSON tree, without losing any edit that was shown as saved.
 - [Agent landing](agent-landing/README.md) (stages 1 to 4 of 5 done, and stage 5

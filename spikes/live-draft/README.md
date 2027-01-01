@@ -1,7 +1,7 @@
 # Live draft
 
-**Status: finishing.** All five stages are built, and the design holds. We are still
-trying the page by hand for small problems. See the [findings](#findings).
+**Status: frozen at tag spike/live-draft.** All five stages are built, and the design
+holds. See the [findings](#findings).
 
 ## Question
 
@@ -189,6 +189,9 @@ To judge by hand, also in Safari, which the tests do not cover:
 - [ ] Is the saved indicator calm enough? "Show every save" gives the other kind.
 - [ ] Is it clear what happened when someone deletes your scene?
 - [ ] What is it like when the database is slow or down? The page can pretend.
+
+Nobody answered these three before the freeze, and nobody has reported trying Safari.
+They are left for the real client.
 
 **Decided:** collaborative editing looks good by hand, so keep the CRDT, and let
 several people type in the same passage.
@@ -468,6 +471,10 @@ is only on this computer.
 
 Between clicking "Add beat" and the server's reply, anything typed is lost. That is
 a few milliseconds here, but would be noticeable with a slow connection.
+
+**Not fixed:** a new beat in a short scene pushes down the text below, even if someone is
+writing in it. [`agent-landing`](../agent-landing/README.md) found this in its copy of
+the page, and gives the beats a fixed height instead.
 
 **Undo** reverses only your own typing, so other people's edits never block it. The
 result can read oddly. If Ana types "The bell rings twice" and Ben adds "gong" before
