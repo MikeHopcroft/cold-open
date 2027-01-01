@@ -143,6 +143,21 @@ test('search finds a letter with an accent however it is stored, but not the let
   assert.deepEqual([findAll('I ❤️ tea', '❤').length, findAll('I ❤ tea', '❤️').length], [1, 1]);
 });
 
+test('search finds every character that Unicode can store in two ways, in either form', () => {
+  let count = 0;
+  for (let code = 0; code <= 0x10FFFF; code++) {
+    const joined = String.fromCodePoint(code);
+    const apart = joined.normalize('NFD');
+    if (apart === joined) continue;
+    count++;
+    for (const [text, query] of [[joined, apart], [apart, joined]] as const) {
+      assert.deepEqual(findAll(`x${text}y`, `x${query}y`), [{ from: 0, to: text.length + 2 }], `U+${code.toString(16)}`);
+    }
+  }
+  assert(count > 13_000);
+  assert.equal(findAll('a\u0323\u0302', 'a\u0302\u0323').length, 1, 'whichever accent comes first');
+});
+
 test('a replacement is exactly what was asked for, whatever it is made of', () => {
   for (const a of short) for (const b of short) {
     const [find, replace] = [`${a}x${a}`, `${a}x${b}`];

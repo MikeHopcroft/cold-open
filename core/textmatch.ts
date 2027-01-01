@@ -95,7 +95,7 @@ export function fold(source: string, ignoreCase = false): Folded {
       if (!ellipses.some((spelling) => spelled(spelling, i))) emit(' ', start, at);
       continue;
     }
-    const folded = canonical.get(part) ?? (literal.includes(part) ? part : part.normalize('NFKC'));
+    const folded = canonical.get(part.normalize('NFC')) ?? (literal.includes(part) ? part : part.normalize('NFKC'));
     emit(ignoreCase ? folded.toLowerCase() : folded, start, at);
   }
   return { text, starts, ends, first, last };

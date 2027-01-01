@@ -161,6 +161,7 @@ function applyChanges(text: string, changes: readonly TextChange[], from: number
 }
 
 const startsWithWord = (text: string): boolean => /^[\p{L}\p{N}\p{M}]/u.test(text);
+// Not /[…]$/u: in Node 26.12 (V8 14.6), that misses a letter that is a surrogate pair, such as 𠮷.
 const endsWithWord = (text: string): boolean => startsWithWord(text.slice(splitsPair(text, text.length - 1) ? -2 : -1));
 const wordList = (text: string): string[] => text.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) ?? [];
 
