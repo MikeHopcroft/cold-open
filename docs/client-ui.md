@@ -19,8 +19,10 @@ Some words have one meaning here:
 | --- | --- |
 | **Author** | A person who uses the client. Not "user". |
 | **Region** | One of the main parts of the window, such as the Status Bar or the Editor Area. |
-| **View** | Something shown in a side bar, such as Explorer or Chat. |
-| **Editor** | Something shown in a tab of the Editor Area. |
+| **View** | Something shown in a side bar, such as the Outline or Chat. |
+| **Editor** | Something shown in a tab of the Editor Area: a Node Editor or a Text Editor. |
+| **Label** | What a node is called on screen, from one of its fields: a scene's `title`, or a character's `name`. See [type-guides.md](type-guides.md#presentation-hints). |
+| **Outline** | The project's tree. VS Code calls its tree of files Explorer, and uses "Outline" for what is inside one file. We use "Outline" for the whole project, in code and on screen, as the agents' `outline` tool does. |
 | **Panel** | Not used. In VS Code, it is the region below the editors. |
 | **Mode** | Not used, except in the name Zen Mode. Say "view" or "toggle". |
 
@@ -43,10 +45,19 @@ Has UI with draft info and save status and online vs offline status.
 A fixed width bar of icons on the left, one for each view in the Primary Side Bar. Exactly one view is selected at any given time, and its icon uses a visual treatment to show this. The bar provides a means to show or hide the Primary Side Bar.
 
 ### Primary Side Bar
-To the right of the Activity Bar. Shows the selected view, such as Explorer or Search. Can be collapsed.
+To the right of the Activity Bar. Shows the selected view, such as the Outline or Search. Can be collapsed.
 
-### Explorer View
-Similar to VS Code's Explorer. Shows the project tree. Includes expand/collapse UI per node. Collapsing an interior node does not change the expand/collapse status of its descendent nodes. Expand/collapse states are persisted in browser local storage. Includes some provision for displaying a small amount of text in the tree - say titles and truncated first sentences. These should be directly editable in the tree or the author can choose to edit them in an editor. Includes UI (either buttons or gestures or both) for adding/removing/moving/copying/pasting/renaming nodes. Selecting a node makes its editor active in the Editor Area. Making an editor active selects its node in Explorer. Works on a generic project tree, even in the absence of a type guide. Can display diffs relative to a baseline draft if [Show Diffs](#show-diffs) is on. Can display a marker for other authors' active nodes. <mark>Can the author add a new type of node to the tree, like a `research` folder to store research material? Can this be done in the tree or only in the type guide editor?</mark>
+### Outline View
+Shows the project tree, as VS Code's Explorer shows files.
+
+- Includes expand/collapse UI per node. Collapsing an interior node does not change the expand/collapse status of its descendent nodes. Expand/collapse states are persisted in browser local storage.
+- Shows each node's label, or the start of its text if it has none.
+- Selecting a node makes its editor active in the Editor Area. Making an editor active selects its node in the Outline.
+- Includes UI (either buttons or gestures or both) for adding/removing/moving/copying/pasting/renaming nodes. Renaming a node means editing its label.
+- Works on any project tree, with or without [type guides](type-guides.md). Authors can add folders and nodes of any kind, such as a `research` folder.
+- Can display diffs relative to a baseline draft if [Show Diffs](#show-diffs) is on.
+- Can display a marker for other authors' active nodes.
+- **Much later:** editing a label in place. It is cut off with an ellipsis, and becomes a narrow one-line editor when the author starts to edit it. This suits short text such as titles. Until then, labels are edited in the Node Editor.
 
 ### Search View
 Has a search box with options at the top and a list of search results at the bottom. Clicking on a result opens it in a [preview tab](#preview-tab), scrolls into position, and highlights the result.
@@ -63,11 +74,18 @@ Has filtering UI at the top to filter by active editor and by annotation status.
 ### Editor Area
 Holds one or more Editor Groups. Each has tabs at the top and its active editor below. Like with VS Code, a tab can be a [preview tab](#preview-tab) or kept open. Includes UI to rearrange, resize, split and close editors and Editor Groups. Needs to handle the case where no editor is open. <mark>Should it then show a Welcome page?</mark>
 
-### Editor
-Analogous to an editor in VS Code. Edits an entire subtree rooted at the selected node in Explorer. The editor has some conventions/heuristics, such as
-- If the node has a `title` property, a fixed-height editable region for the title will appear at the top.
-- Properties other than `title` and `text` are stacked below, possibly in a region that can toggle between hidden and revealed.
-- If the node has a `text` property, it consumes all available vertical space below.
+### Node Editor
+Edits one node, not the nodes inside it. An act's editor shows the act's own fields, and lists its scenes as links.
+
+- **Fields** are edited in place. The label comes first, in larger type.
+- **Child nodes** are links, which behave exactly like items in the Outline. <mark>Is that right for very small nodes, such as beats? Each is one sentence, so a scene would show a list of links to single sentences. A type guide could ask for such nodes to be shown and edited in place.</mark>
+- **Type guides** can suggest the order of fields, groups, what starts collapsed, and which texts open only in a Text Editor. All of that is [a hint](type-guides.md#presentation-hints), and a node without a guide works too.
+- Without hints: the label, then short fields, then child nodes, and then any long text, which gets the space that is left. <mark>Is this a good default?</mark>
+
+### Text Editor
+Edits one text and nothing else, for immersive writing. Any text in a Node Editor can be opened in one. <mark>Is this also what clicking a long text does, or only a separate button?</mark>
+
+Both editors use the same component for text. So a text can be open in both at once, and everything here works in both:
 - Can edit markdown or text. Uses CodeMirror decorators to make markdown editing look and feel closer to WYSIWYG.
 - Can display live diffs relative to a baseline draft, if [Show Diffs](#show-diffs) is on.
 - Can display other authors' cursors in color.
@@ -99,11 +117,11 @@ Specifies which draft is currently being edited.
 
 | State | Applies to | Meaning |
 | --- | --- | --- |
-| **Selected** | A node in Explorer, or an item in another list | The highlighted one. Since the project could be empty, there must be some way to show that nothing is selected. |
+| **Selected** | A node in the Outline, or an item in another list | The highlighted one. Since the project could be empty, there must be some way to show that nothing is selected. |
 | **Active** | An editor or an Editor Group | The one used last. It stays active while the author works in a view. |
 | **Focused** | Anything | Receives the keyboard. Only one thing has the focus. |
 
-So an editor can be active, and its node selected in Explorer, while the focus is in the search box.
+So an editor can be active, and its node selected in the Outline, while the focus is in the search box.
 
 ### Preview Tab
 A tab that is reused for the next node that is opened, and so does not stay. Its title is in italics. Editing it or double clicking its tab keeps it open. (A *pinned* tab is something else in VS Code: one that stays at the front.)
@@ -112,7 +130,7 @@ A tab that is reused for the next node that is opened, and so does not stay. Its
 Used to drive diff engine. Baseline may be named in the Title Bar when it is set. It seems like we should be able to handle the case where the baseline has not been set. Either that or require it to be set, but allow it to be the same as the current draft.
 
 ### Show Diffs
-A toggle that determines whether to show live diffs in editors and Explorer.
+A toggle that determines whether to show live diffs in editors and the Outline.
 
 ### Expanded vs Collapsed Project Node
 
@@ -123,7 +141,7 @@ A toggle that determines whether to show live diffs in editors and Explorer.
   - Layout: the sizes of side bars and Editor Groups
   - The open editors in each Editor Group
   - Which tabs are preview tabs
-  - Which nodes are expanded in Explorer
+  - Which nodes are expanded in the Outline
   - The selected node, the active editor, and what has the focus
 
 ## Special UI and Workflows

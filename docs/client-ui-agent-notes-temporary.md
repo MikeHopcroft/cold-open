@@ -8,21 +8,29 @@ every wave is done.
 - [x] **Wave 1: names and preamble.** VS Code's names are used throughout, and the preamble
   is in. Left for later waves: what authors see on screen, and anything that changes the
   design.
-- [ ] **Wave 2: what opens, and where.** One node or a whole subtree (Clarity 1), which
-  fields an editor shows (Clarity 2), what can be docked (Clarity 3), and renaming
-  (Clarity 5).
+- [ ] **Wave 2: what opens, and where.**
+  - [x] An editor opens one node. Its children are links that behave like items in the
+    Outline (Clarity 1).
+  - [x] Two kinds of editor: the Node Editor, and a Text Editor for one text.
+  - [x] Type guides suggest how to show fields, including which one is the label
+    (Clarity 2). Started [type-guides.md](type-guides.md).
+  - [x] Renaming means editing the label. Editing it in the Outline comes much later
+    (Clarity 5).
+  - [x] Explorer is called the Outline, in code and on screen.
+  - [ ] Small nodes such as beats: links, or edited in place?
+  - [ ] Is the outer layout fixed, with docking only in the Editor Area (Clarity 3)?
+  - [ ] The core refuses anything that its built-in schema does not describe. When do we
+    [change that](type-guides.md#what-has-to-change-in-the-core)?
 - [ ] **Wave 3: foundations.** Who owns each piece of state and where it lives, addresses,
   commands, and accessibility.
 - [ ] **Wave 4: other people and agents.** What a diff compares (Clarity 4), shared chat,
   steering, reviewing and undoing agent work, history, and being offline or signed out.
-- [ ] **Wave 5: the remaining features.** What is missing, fragments, export, a `research`
-  folder and type guides, and labels on screen.
+- [ ] **Wave 5: the remaining features.** What is missing, fragments, export, the open
+  questions in [type-guides.md](type-guides.md), and labels on screen.
 - [ ] **Wave 6: finish.** Reorganize the document, absorb
   [author-client.md](author-client.md), and decide on the implementation plan.
 
-**Correction to the comments below:** they suggest showing Explorer to authors as
-"Outline". VS Code already has an Outline view, which shows what is inside the active
-editor, so that label needs more thought in wave 5.
+The comments below are as first written. Later decisions are in the list above.
 
 # The comments
 
