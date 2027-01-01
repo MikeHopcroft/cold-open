@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as Y from 'yjs';
 import { edit, newDraft, pause, rebuiltDocument, scene, storedDocument, storedText } from '../tests/support/drafts.ts';
-import { TestPostgres } from '../tests/support/postgres.ts';
+import { LocalPostgres } from '../dev/postgres.ts';
 import type { Command, Reply } from '../tests/support/storage-process.ts';
 import { Database } from './database.ts';
 import { loadDraft } from './drafts.ts';
@@ -15,10 +15,10 @@ import { listVersions, readVersion } from './versions.ts';
 
 /** No edit that was confirmed is lost, whenever the server or the database is killed. */
 
-let postgres: TestPostgres;
+let postgres: LocalPostgres;
 let database: Database;
 before(async () => {
-  postgres = await TestPostgres.create();
+  postgres = await LocalPostgres.create();
   database = new Database(postgres.url);
   await database.migrate();
 });

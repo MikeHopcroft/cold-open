@@ -10,14 +10,15 @@ import { loadProject } from '../core/files.ts';
 import type { PlacedAnnotation, Snapshot } from '../core/merge.ts';
 import { locate } from '../live/anchors.ts';
 import { edit, newDraft, pause, rebuiltDocument, save, scene, small, storedDocument, storedText, wordsOf } from '../tests/support/drafts.ts';
-import { TestPostgres } from '../tests/support/postgres.ts';
+import { LocalPostgres } from '../dev/postgres.ts';
 import { Database } from './database.ts';
 import type { DatabaseOptions } from './database.ts';
+import { personNamed } from './projects.ts';
 import { foldEdits, insertEdit, loadDraft, lockDraft } from './drafts.ts';
 import { anchored, createVersion, insertAnnotations, listVersions, readVersion, restoreVersion } from './versions.ts';
 
-let postgres: TestPostgres;
-before(async () => { postgres = await TestPostgres.create(); });
+let postgres: LocalPostgres;
+before(async () => { postgres = await LocalPostgres.create(); });
 after(async () => { await postgres.remove(); });
 
 async function open(t: TestContext, options?: DatabaseOptions): Promise<Database> {
@@ -45,6 +46,15 @@ test('tables are made once, even by several servers at the same time', async (t)
   await database.pool.query('insert into schema_change (number) values (1000)');
   await assert.rejects(database.migrate(), /newer version of cold-open/);
   await database.pool.query('delete from schema_change where number = 1000');
+});
+
+test('a person is added once, even by several connections at the same time', async (t) => {
+  const database = await open(t);
+  await Promise.all(Array.from({ length: 8 }, () => database.pool.query('select pg_sleep(0.05)'))); // Opens the connections first.
+  for (const name of ['Ana', 'Ben', 'Cy']) {
+    const ids = await Promise.all(Array.from({ length: 8 }, () => personNamed(database, name)));
+    assert.equal(new Set(ids).size, 1);
+  }
 });
 
 test('a whole play comes back as it was, from its draft, its first version, and its edits alone', async (t) => {

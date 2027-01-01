@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
-import { createAppServer } from './server.ts';
+import { builtPages, createHttpServer } from './http.ts';
 
-const server = createAppServer(new URL('../dist/client/', import.meta.url));
+const server = createHttpServer(builtPages(new URL('../dist/client/', import.meta.url)), async () => undefined);
 let baseURL: string;
 
 before(async () => {

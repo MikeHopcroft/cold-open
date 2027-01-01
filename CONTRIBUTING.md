@@ -19,7 +19,10 @@ each version needs its own Chromium. On Linux, add `--with-deps`.
 
 ## Commands
 
-- `npm run dev`: start Vite with React hot reload for client development.
+- `npm run dev`: start Postgres, the server, and the client with hot reload, all on
+  <http://127.0.0.1:3000>. The first time, it adds *Earnest*, to have something to
+  open. The data stays in `.data/`; delete that to start again. Restart it after
+  changing the server.
 - `npm run build`: typecheck and build the server and client into `dist/`.
 - `npm run typecheck`: check application, configuration, and test types,
   including the core's browser-and-Node configuration.
@@ -39,13 +42,14 @@ packages than you have.
 
 Coding agents follow [AGENTS.md](AGENTS.md).
 
-The storage tests start a temporary Postgres from the npm package
+Many tests start a temporary Postgres from the npm package
 `embedded-postgres`. To use another copy, set `POSTGRES_BIN` to the folder that
 holds `initdb` and `postgres`. Some of them kill the server at every step, and at
-random. After changing the storage code, run more of those:
+random. After changing how the server stores or confirms anything, run more of those:
 
 ```sh
-KILLS=200 node --test server/crash.test.ts   # about 4 minutes
+KILLS=200 node --test server/crash.test.ts        # the storage code alone: about 4 minutes
+KILLS=200 node --test server/live-crash.test.ts   # the whole server: about 2 minutes
 ```
 
 On a Mac, put `caffeinate -i` in front, because sleep makes them fail.
@@ -59,9 +63,9 @@ browser tests in `tests/e2e/` and the package smoke test in
 `tests/package.test.ts`. See the [architecture](docs/architecture.md) for
 the full layout.
 
-The server currently serves static frontend assets only. The storage code beside it
-is used only by the [import and export](docs/service.md#import-and-export) commands, and there is no API or AI integration. React is bundled at
-build time. Add a library as a regular dependency only when compiled server code imports it;
+The server serves the page, a small API, and live editing, as
+[service.md](docs/service.md) describes. The page does not use them yet, and there is no
+AI integration. React is bundled at build time. Add a library as a regular dependency only when compiled server code imports it;
 see [dependencies](docs/architecture.md#dependencies).
 
 ## Running the agent

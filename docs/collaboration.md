@@ -444,8 +444,8 @@ commits later if that becomes useful.
   Postgres, so the server needs no persistent disk.
 - They share one port, which keeps sign-in cookies and hosting simple. Hocuspocus
   handles only live editing: the server passes it the WebSocket connections for one
-  path, such as `/live`. The spike has not tried this. It uses two ports, one for
-  Hocuspocus and one for Vite, which is only a development and build tool.
+  path, `/live`. Vite is only a development and build tool, and shares the port in
+  development.
 - Agent tools are ordinary functions in the same server, called by the agent loop as
   in [loop.ts](../agent/loop.ts). An agent that runs elsewhere would get the same
   tools through MCP, on another path such as `/mcp`, with its own sign-in and access
@@ -525,7 +525,7 @@ Each step leaves the tests passing and can be committed separately.
    [textmerge.ts](../core/textmerge.ts), with its tests, and the spike uses it from there.
    What it does has not changed.
 5. **Build the service**, as [service.md](service.md) describes. Storage, import,
-   and export are done. Rewrite the `live-draft` spike's storage, live editing, and
+   export, and live editing are done. Rewrite the `live-draft` spike's storage, live editing, and
    crash tests to production standard. Add import and export, sign-in, and checks on
    the messages that browsers send.
 6. **Connect the agent.** Add workspaces, landing, undo, and conversations.

@@ -1,6 +1,6 @@
 # The service
 
-**Status: stages 1 and 2 are built. The [open decisions](#open-decisions) come later.** This is the
+**Status: stages 1 to 3 are built. The [open decisions](#open-decisions) come later.** This is the
 design for step 5 of the
 [next steps](collaboration.md#next-steps): how we build the service that
 [collaboration.md](collaboration.md) describes. It covers what that document leaves open
@@ -23,7 +23,6 @@ and what the spikes did not need.
 
 | Decision | Recommendation | Needed before |
 | --- | --- | --- |
-| Whether the published package needs a separate Postgres | [Yes, for now](#running-it) | Stage 3 |
 | Who may do what in a project | [Members edit everything, and owners manage it](#people-and-access) | Stage 5 |
 | How people sign in, and where it is hosted | None yet. See [below](#people-and-access). | Stage 5 |
 
@@ -36,7 +35,9 @@ live/               Browser and Node: how they talk to each other.
 └─ connection.ts    A browser's live copy of a draft, and what "Saved" means.
 server/             Node only.
 ├─ cli.ts           Starts it.
-├─ http.ts          The page, the API, and passing /live to live editing.
+├─ app.ts           Puts it together on one port, while this is the only server.
+├─ http.ts          Serves the page, and passes requests to the API.
+├─ lock.ts          Lets only one server at a time open drafts.
 ├─ database.ts      Connections, transactions, and the tables.
 ├─ drafts.ts        A live draft: loading and locking it, and folding.
 ├─ edits.ts         Saving what people type.
@@ -193,16 +194,29 @@ us, not for authors.
 This is ported from the spikes: an edit is stored before anyone else sees it, and "Saved"
 is shown only when the database has it.
 
-**One port.** We tried this, and it works. The page, the API, Hocuspocus, and Vite's hot
-reload shared one port, and the sign-in cookie reached the server's check. We use
+**One port.** The page, the API, live editing, and Vite's hot reload share one. We use
 Hocuspocus without its own web server.
 
 **One server at a time.** Two servers would each have their own copy of an open draft, and
 people on one would not see what people on the other type. This would happen at every
-deployment, when the old and new servers overlap. So a server takes a lock in Postgres
-before it opens any draft, and holds it until it stops. The next one waits for it. If a
-server loses the lock, it exits. During a deployment, people can go on typing, and their
-edits are saved when they reconnect a few seconds later. This is not tested yet.
+deployment, when the old and new servers overlap. So:
+
+- A server takes a lock in Postgres before it changes the tables or opens any draft, and
+  holds it until it stops.
+- The next one waits. Meanwhile it serves the page, and answers `/api/health` with
+  `{"ready": false}`. So a hosting platform can see that it runs, and stop the old one. Do
+  not make the platform wait for `ready`, or both would wait forever.
+- If a server loses the lock, for example because the database restarted, it closes every
+  draft and waits to get the lock back.
+- If a server's computer vanishes, Postgres should give up its lock after about 30
+  seconds. This is not tested.
+
+In a test, two people typed while one server replaced another. The new one was ready 0.2
+seconds after the old one was told to stop, and nothing was lost.
+
+**Tests** kill the whole server at seven places and at random, kill the database, drop
+connections, and make saves fail, all while people type. Every word is stored once, and
+nobody is told "Saved" too early.
 
 ## Checking what browsers send
 
@@ -243,9 +257,12 @@ Logs record IDs, sizes, and times, but never anyone's words.
   can use agents. **Owners** can also invite and remove people, and delete the project.
   A read-only role can be added later.
 - Removing someone closes their connections at once.
-- Until stage 5, a person is chosen by name, and the server accepts connections only from
-  the same computer. One function answers "who is this?", and sign-in later replaces only
-  that.
+- Until stage 5, the address says who someone is, as in `/live?person=Ana`, and the server
+  accepts connections only from the same computer. One function answers "who is this?",
+  and sign-in later replaces only that.
+- Other websites cannot use the server through someone's browser, even now. It accepts
+  requests only from its own page, and only under the names `localhost` and `127.0.0.1`.
+  With sign-in, that becomes its public address.
 
 **Sign-in is still open.** The [Azure hosting spike](../spikes/azure-hosting-auth/README.md)
 is planned but not done. It proposes email codes through Microsoft Entra External ID. Two
@@ -275,7 +292,7 @@ Each stage leaves the tests passing, and can be one or two commits.
 | --- | --- | --- |
 | 1 | **Storage** (done): tables, text edits, versions, folding, restoring, the policy, and the report | No edit that was confirmed is lost, wherever the server is killed. A snapshot can be rebuilt from the edits alone. |
 | 2 | **Import and export** (done) of a folder, from the command line | *Earnest* comes back out exactly as it went in |
-| 3 | **Live editing** on the app's own server, with `npm run dev` | The spike's tests of "Saved", reconnecting, and crashes pass. A second server waits for the first. |
+| 3 | **Live editing** (done) on the app's own server, with `npm run dev` | The spike's tests of "Saved", reconnecting, and crashes pass. A second server waits for the first. |
 | 4 | **Structural edits, deleting and restoring, and annotations** | The spike's tests pass, including the random ones |
 | 5 | **Sign-in, membership, and checks on messages** | Someone who is not a member gets nothing, and made-up messages change nothing |
 

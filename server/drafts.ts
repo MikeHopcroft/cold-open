@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import * as Y from 'yjs';
 import type { Tree } from '../core/merge.ts';
 import type { Annotation } from '../live/anchors.ts';
+import { NotFound } from './database.ts';
 import type { Database } from './database.ts';
 import type { EditSize } from './policy.ts';
 
@@ -54,6 +55,7 @@ export async function insertEdit(
 
 /** One statement, so that a fold cannot move edits into the snapshot between two reads. */
 export async function loadDraft(database: Database, draft: string): Promise<LiveDraft> {
+  await database.step('draft:loading');
   const { rows: [row] } = await database.timings.time('load', () => database.pool.query<{
     tree: string; revision: number; annotation_revision: number; annotations: Annotation[]; snapshot: Buffer | null; edits: Buffer[];
   }>(`
@@ -61,7 +63,7 @@ export async function loadDraft(database: Database, draft: string): Promise<Live
       array(select data from text_edit where draft = $1 and not folded order by id) as edits,
       (select coalesce(json_agg(to_jsonb(a) - 'draft' order by id), '[]') from annotation a where draft = $1) as annotations
     from draft where id = $1`, [draft]));
-  if (!row) throw new Error(`No draft ${draft}.`);
+  if (!row) throw new NotFound(`No draft ${draft}.`);
   return {
     tree: JSON.parse(row.tree) as Tree, revision: row.revision,
     annotations: row.annotations, annotationRevision: row.annotation_revision,
@@ -73,7 +75,7 @@ export async function loadDraft(database: Database, draft: string): Promise<Live
 export async function lockDraft(database: Database, client: PoolClient, draft: string): Promise<DraftState> {
   const { rows: [row] } = await client.query<Pick<DraftState, 'project' | 'tree' | 'revision' | 'head'> & { snapshot: Buffer | null }>(
     'select project, tree, revision, head, snapshot from draft where id = $1 for no key update', [draft]);
-  if (!row) throw new Error(`No draft ${draft}.`);
+  if (!row) throw new NotFound(`No draft ${draft}.`);
   await database.step('draft:locked');
   const { rows: annotations } = await client.query<Annotation>(
     'select id, author, text, "start", "end", quote, body, resolved from annotation where draft = $1 order by id', [draft]);
@@ -102,7 +104,7 @@ export async function lockDraft(database: Database, client: PoolClient, draft: s
 export async function foldEdits(database: Database, draft: string): Promise<number> {
   const count = await database.timings.time('fold', () => database.transaction(async (client) => {
     const { rows: [row] } = await client.query<{ snapshot: Buffer | null }>('select snapshot from draft where id = $1 for no key update', [draft]);
-    if (!row) throw new Error(`No draft ${draft}.`);
+    if (!row) throw new NotFound(`No draft ${draft}.`);
     await database.step('fold:locked');
     const { rows } = await client.query<{ id: string; data: Buffer }>(
       'select id, data from text_edit where draft = $1 and not folded and version is not null order by id', [draft]);

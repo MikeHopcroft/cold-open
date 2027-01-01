@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { createAppServer } from './server.ts';
+import { startApp } from './app.ts';
+import type { App } from './app.ts';
+import { builtPages } from './http.ts';
 
 async function main() {
   const { values } = parseArgs({
@@ -15,7 +17,8 @@ async function main() {
   if (values.help) {
     console.log(`Usage: cold-open [--port <number>]
 
-Serve the cold-open introductory page on http://127.0.0.1:3000.
+Serve cold-open on http://127.0.0.1:3000. Set DATABASE_URL to the address of a
+Postgres database, for example postgres://user:password@localhost:5432/coldopen.
 
 Options:
   --port <number>  Listen on this port (0 selects an available port)
@@ -46,33 +49,21 @@ Press Ctrl+C to stop the server.`);
     throw new Error('--port must be an integer between 0 and 65535.');
   }
 
-  const server = createAppServer();
-  server.on('error', (error: NodeJS.ErrnoException) => {
-    console.error(
-      error.code === 'EADDRINUSE'
-        ? `Port ${values.port} is already in use. Choose another with --port.`
-        : `Unable to start server: ${error.message}`,
-    );
-    process.exitCode = 1;
-  });
-  server.listen(Number(values.port), '127.0.0.1', () => {
-    const address = server.address();
-    if (address && typeof address !== 'string') {
-      console.log(`cold-open is running at http://127.0.0.1:${address.port}`);
-      console.log('Press Ctrl+C to stop.');
-    }
-  });
+  const { DATABASE_URL } = process.env;
+  if (!DATABASE_URL) throw new Error('Set DATABASE_URL to the address of a Postgres database. See --help.');
 
-  const stop = () => {
-    server.close((error) => {
-      if (error) {
-        console.error(`Unable to stop server: ${error.message}`);
-        process.exitCode = 1;
-      }
-    });
-  };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  let app: App;
+  try {
+    app = await startApp({ database: DATABASE_URL, port: Number(values.port), pages: () => builtPages(), log: (message) => console.log(message) });
+  } catch (error) {
+    throw (error as NodeJS.ErrnoException).code === 'EADDRINUSE'
+      ? new Error(`Port ${values.port} is already in use. Choose another with --port.`) : error;
+  }
+  console.log(`cold-open is running at ${app.url}`);
+  console.log('Press Ctrl+C to stop.');
+  process.once('SIGINT', () => void app.stop());
+  process.once('SIGTERM', () => void app.stop());
+  await app.stopped;
 }
 
 main().catch((error: unknown) => {

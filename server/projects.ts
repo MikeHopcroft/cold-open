@@ -13,8 +13,14 @@ export async function createPerson(database: Database, name: string): Promise<st
 
 /** Until people sign in, a name is all that we know of them. */
 export async function personNamed(database: Database, name: string): Promise<string> {
-  const { rows: [row] } = await database.pool.query<{ id: string }>('select id from person where name = $1 order by created_at limit 1', [name]);
-  return row?.id ?? createPerson(database, name);
+  return database.transaction(async (client) => {
+    // Otherwise two connections at once could each add the same person.
+    await client.query('lock table person in share row exclusive mode');
+    const { rows: [row] } = await client.query<{ id: string }>('select id from person where name = $1 order by created_at limit 1', [name]);
+    if (row) return row.id;
+    const { rows: [added] } = await client.query<{ id: string }>('insert into person (name) values ($1) returning id', [name]);
+    return added!.id;
+  });
 }
 
 /** Every draft, with the name of its project, newest first. */

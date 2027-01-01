@@ -55,9 +55,17 @@ cold-open/
 │                   project worker and the agent.
 ├─ live/            Browser and Node: what the browser and the server share for
 │                   live editing. Separate from the core because it needs Yjs.
+│  ├─ connection.ts  A browser's live copy of a draft, and what "Saved" means.
+│  ├─ messages.ts   What browsers and the server tell each other beside Yjs.
 │  └─ anchors.ts    Where an annotation is attached, as Yjs positions.
-├─ server/          Node only: the CLI, the HTTP server, and storage in Postgres,
-│  │                as service.md describes. The CLI does not use storage yet.
+├─ server/          Node only: the server, and storage in Postgres, as
+│  │                service.md describes.
+│  ├─ cli.ts        Starts it.
+│  ├─ app.ts        Puts it together: the page, the API, and live editing on one
+│  │                port, while this is the only server.
+│  ├─ http.ts       Serves the built page, and passes requests to the API.
+│  ├─ live.ts       Live editing, through Hocuspocus.
+│  ├─ lock.ts       Lets only one server at a time open drafts.
 │  ├─ database.ts   Connections, transactions, and the tables.
 │  ├─ drafts.ts     A live draft: loading and locking it, and folding.
 │  ├─ edits.ts      Saving what people type.
@@ -70,6 +78,8 @@ cold-open/
 │  ├─ model.ts      Converts between a version and the core's model, which
 │  │                keeps annotations in the tree.
 │  └─ transfer.ts   Import and export, from the command line.
+├─ dev/             Only for development and tests: start.ts is `npm run dev`, and
+│                   postgres.ts runs a Postgres from an npm package.
 ├─ tests/           Tests that span the app, rather than one module.
 │  ├─ boundaries.test.ts   checks that core code cannot use Node or the DOM,
 │  │                       and that the agent tools do not reach Git
@@ -81,7 +91,7 @@ cold-open/
 │  └─ support/             Node-only helpers for tests: workspace.ts creates
 │                          disposable fixture repositories with guarded cleanup,
 │                          merge.ts makes random edits and checks merges, and
-│                          postgres.ts runs a temporary Postgres
+│                          live.ts pretends to be a browser
 ├─ docs/            Design notes and this document.
 └─ spikes/          Frozen experiments. Not part of the application.
 ```
@@ -91,7 +101,7 @@ cold-open/
 | Configuration | Checks | Types available |
 | --- | --- | --- |
 | [tsconfig.core.json](../tsconfig.core.json) | `core/`, `live/`, and `agent/`, except tests and `agent/node/` | ES2023 and [core/env.d.ts](../core/env.d.ts) only |
-| [tsconfig.json](../tsconfig.json) | `server/`, `tests/`, `eval/`, `agent/`, `fixtures/`, core tests, tool configs | ES2023 and Node |
+| [tsconfig.json](../tsconfig.json) | `server/`, `dev/`, `tests/`, `eval/`, `agent/`, `fixtures/`, core tests, tool configs | ES2023 and Node |
 | [tsconfig.client.json](../tsconfig.client.json) | `client/src/` | ES2023, DOM, Vite |
 | [tests/browser/tsconfig.json](../tests/browser/tsconfig.json) | the browser harness page and worker | as tsconfig.client.json |
 | [tsconfig.server.json](../tsconfig.server.json) | `server/`, compiled to `dist/` with what it uses of `core/` and `live/` | as tsconfig.json |

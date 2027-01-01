@@ -49,6 +49,9 @@ jspm_packages/
 # Temporarily ignore local editor settings, including SQLTools connections
 /.vscode/settings.json
 
+# The database that `npm run dev` uses
+/.data/
+
 # Local SQL scratch session
 /Dolt.session.sql
 

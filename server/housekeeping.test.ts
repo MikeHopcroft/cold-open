@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import * as Y from 'yjs';
 import { edit, newDraft, pause, save, scene, small, storedDocument, storedText } from '../tests/support/drafts.ts';
-import { TestPostgres } from '../tests/support/postgres.ts';
+import { LocalPostgres } from '../dev/postgres.ts';
 import { Database } from './database.ts';
 import type { Queryable } from './database.ts';
 import { loadDraft } from './drafts.ts';
@@ -16,8 +16,8 @@ import { report } from './stats.ts';
 import { Timings } from './timings.ts';
 import { listVersions, readVersion, restoreVersion } from './versions.ts';
 
-let postgres: TestPostgres;
-before(async () => { postgres = await TestPostgres.create(); });
+let postgres: LocalPostgres;
+before(async () => { postgres = await LocalPostgres.create(); });
 after(async () => { await postgres.remove(); });
 
 async function setUp(t: TestContext, words = '') {

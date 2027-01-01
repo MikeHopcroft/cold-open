@@ -5,8 +5,9 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { LocalPostgres } from '../dev/postgres.ts';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 
@@ -41,6 +42,11 @@ function run(command: string, args: string[], cwd: string) {
   return result.stdout.trim();
 }
 
+/** The server needs a database, which is not part of the package. */
+let postgres: LocalPostgres;
+before(async () => { postgres = await LocalPostgres.create(); });
+after(async () => { await postgres.remove(); });
+
 test('the packed package installs and runs outside the repository', { timeout: 120_000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'cold-open-package-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -72,8 +78,14 @@ test('the packed package installs and runs outside the repository', { timeout: 1
     assert.match(invalid.stderr, /--port must be an integer/);
   }
 
+  const { DATABASE_URL: _, ...without } = process.env;
+  const undecided = spawnSync(process.execPath, [cli, '--port', '0'], { cwd: directory, encoding: 'utf8', timeout: 10_000, env: without });
+  assert.equal(undecided.status, 1);
+  assert.match(undecided.stderr, /Set DATABASE_URL/);
+
+  const env = { ...process.env, DATABASE_URL: postgres.url };
   const child = spawn(process.execPath, [cli, '--port', '0'], {
-    cwd: directory,
+    cwd: directory, env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const exited = once(child, 'exit');
@@ -116,8 +128,11 @@ test('the packed package installs and runs outside the repository', { timeout: 1
   assert.equal(javascript.status, 200);
   assert.match(await javascript.text(), /not ready for writing projects/);
 
+  for (let tries = 0; tries < 100 && (await fetch(`${url}/api/projects`)).status !== 200; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(await (await fetch(`${url}/api/projects`)).json(), []);
+
   const occupied = spawnSync(process.execPath, [cli, '--port', new URL(url).port], {
-    cwd: directory, encoding: 'utf8', timeout: 10_000,
+    cwd: directory, encoding: 'utf8', timeout: 10_000, env,
   });
   assert.equal(occupied.status, 1);
   assert.match(occupied.stderr, /already in use/);

@@ -121,6 +121,21 @@ const changes: readonly string[] = [`
 /** Any number, as long as it is always the same. */
 const migrationLock = 7_301_945;
 
+/** What was asked for does not exist, so asking again would not help. */
+export class NotFound extends Error {}
+
+const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const isId = (value: string): boolean => idPattern.test(value);
+
+/**
+ * Whether a failure may have been a lost connection or a busy database. Then the
+ * work may even have been stored. Any other error would only happen again.
+ */
+export function mayPass(error: unknown): boolean {
+  if (error instanceof NotFound) return false;
+  return !(error instanceof pg.DatabaseError) || /^(08|40|53|55|57|58)/.test(error.code ?? '');
+}
+
 export type Queryable = Pick<pg.Pool, 'query'>;
 
 export interface DatabaseOptions {

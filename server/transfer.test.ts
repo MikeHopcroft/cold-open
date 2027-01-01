@@ -13,7 +13,7 @@ import { loadProject, projectFiles } from '../core/files.ts';
 import { defaultSchema, ProjectError, resolveAddress } from '../core/project.ts';
 import type { ProjectModel } from '../core/project.ts';
 import { edit, save, storedDocument } from '../tests/support/drafts.ts';
-import { TestPostgres } from '../tests/support/postgres.ts';
+import { LocalPostgres } from '../dev/postgres.ts';
 import { Database } from './database.ts';
 import { loadDraft } from './drafts.ts';
 import { createPerson, listProjects } from './projects.ts';
@@ -25,10 +25,10 @@ const program = fileURLToPath(new URL('transfer.ts', import.meta.url));
 const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
 const polite = 'I didn’t think it polite to listen, sir.';
 
-let postgres: TestPostgres;
+let postgres: LocalPostgres;
 let database: Database;
 before(async () => {
-  postgres = await TestPostgres.create();
+  postgres = await LocalPostgres.create();
   database = new Database(postgres.url);
   await database.migrate();
 });

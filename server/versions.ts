@@ -6,6 +6,7 @@ import { textsWithin } from '../core/project.ts';
 import { wordChanges } from '../core/textmerge.ts';
 import { anchorAt, locate } from '../live/anchors.ts';
 import type { Annotation } from '../live/anchors.ts';
+import { NotFound } from './database.ts';
 import type { Database } from './database.ts';
 import { insertEdit, lockDraft } from './drafts.ts';
 import type { DraftState } from './drafts.ts';
@@ -108,7 +109,7 @@ export async function readVersion(client: Pick<PoolClient, 'query'>, draft: stri
   const { rows: [row] } = await client.query<VersionInfo & { project: string; tree: string; texts: string; annotations: string }>(`
     select id, project, parents, author, reason, created_at as "createdAt", tree, texts, annotations
     from version where draft = $1 and id = $2`, [draft, id]);
-  if (!row) throw new Error(`Draft ${draft} has no version ${id}.`);
+  if (!row) throw new NotFound(`Draft ${draft} has no version ${id}.`);
   const { project, tree, texts: list, annotations, ...info } = row;
   const texts = JSON.parse(list) as [string, string][];
   const { rows: contents } = await client.query<{ hash: string; body: Buffer }>(
