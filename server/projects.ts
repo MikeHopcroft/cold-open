@@ -11,6 +11,20 @@ export async function createPerson(database: Database, name: string): Promise<st
   return row!.id;
 }
 
+/** Until people sign in, a name is all that we know of them. */
+export async function personNamed(database: Database, name: string): Promise<string> {
+  const { rows: [row] } = await database.pool.query<{ id: string }>('select id from person where name = $1 order by created_at limit 1', [name]);
+  return row?.id ?? createPerson(database, name);
+}
+
+/** Every draft, with the name of its project, newest first. */
+export async function listProjects(database: Database): Promise<{ readonly draft: string; readonly project: string; readonly createdAt: Date }[]> {
+  const { rows } = await database.pool.query<{ draft: string; project: string; createdAt: Date }>(`
+    select d.id as draft, p.name as project, d.created_at as "createdAt"
+    from draft d join project p on p.id = d.project order by d.created_at desc`);
+  return rows;
+}
+
 /** A new project with one draft, which starts with a version. */
 export async function createProject(
   database: Database, owner: string, name: string, contents: Snapshot,

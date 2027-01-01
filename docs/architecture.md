@@ -66,7 +66,10 @@ cold-open/
 │  │                does it.
 │  ├─ stats.ts      A report on what is stored. timings.ts records how long
 │  │                work takes.
-│  └─ projects.ts   Projects and people.
+│  ├─ projects.ts   Projects and people.
+│  ├─ model.ts      Converts between a version and the core's model, which
+│  │                keeps annotations in the tree.
+│  └─ transfer.ts   Import and export, from the command line.
 ├─ tests/           Tests that span the app, rather than one module.
 │  ├─ boundaries.test.ts   checks that core code cannot use Node or the DOM,
 │  │                       and that the agent tools do not reach Git

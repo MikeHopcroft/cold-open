@@ -422,6 +422,8 @@ it needs before the author accepts it.
 
 ## Import, export, and backup
 
+These work now, [from the command line](service.md#import-and-export).
+
 - **Export** writes one version in today's layout: `project.json` and `files/`,
   with short text and annotations inside `project.json`. Anyone who wants Git can
   commit that folder. Text IDs are left out.
@@ -522,8 +524,8 @@ Each step leaves the tests passing and can be committed separately.
 4. **Move the merge into the core.** Done: it is in [merge.ts](../core/merge.ts) and
    [textmerge.ts](../core/textmerge.ts), with its tests, and the spike uses it from there.
    What it does has not changed.
-5. **Build the service**, as [service.md](service.md) describes. Its first stage, storage,
-   is done. Rewrite the `live-draft` spike's storage, live editing, and
+5. **Build the service**, as [service.md](service.md) describes. Storage, import,
+   and export are done. Rewrite the `live-draft` spike's storage, live editing, and
    crash tests to production standard. Add import and export, sign-in, and checks on
    the messages that browsers send.
 6. **Connect the agent.** Add workspaces, landing, undo, and conversations.

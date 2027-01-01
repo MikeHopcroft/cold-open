@@ -26,7 +26,9 @@ export type Reason =
   /** Just before a large deletion. */
   | 'deleting'
   /** Just before a version was restored. */
-  | 'restoring';
+  | 'restoring'
+  /** To have something exact to export. */
+  | 'exporting';
 
 export interface VersionInfo {
   readonly id: string;

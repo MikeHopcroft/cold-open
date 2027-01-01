@@ -60,7 +60,7 @@ browser tests in `tests/e2e/` and the package smoke test in
 the full layout.
 
 The server currently serves static frontend assets only. The storage code beside it
-is not connected yet, and there is no API or AI integration. React is bundled at
+is used only by the [import and export](docs/service.md#import-and-export) commands, and there is no API or AI integration. React is bundled at
 build time. Add a library as a regular dependency only when compiled server code imports it;
 see [dependencies](docs/architecture.md#dependencies).
 

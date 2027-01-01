@@ -1,6 +1,6 @@
 # The service
 
-**Status: stage 1 is built. The [open decisions](#open-decisions) come later.** This is the
+**Status: stages 1 and 2 are built. The [open decisions](#open-decisions) come later.** This is the
 design for step 5 of the
 [next steps](collaboration.md#next-steps): how we build the service that
 [collaboration.md](collaboration.md) describes. It covers what that document leaves open
@@ -47,7 +47,9 @@ server/             Node only.
 ├─ stats.ts         A report on what is stored, and how fast it is.
 ├─ live.ts          Live editing, through Hocuspocus.
 ├─ structure.ts     Which structural edits are allowed.
-├─ projects.ts      Projects, import, and export.
+├─ projects.ts      Projects and the people in them.
+├─ model.ts         Converts between a version and the core's model.
+├─ transfer.ts      Import and export.
 └─ people.ts        Who someone is, and what they may do.
 ```
 
@@ -161,6 +163,31 @@ Most of this is already in the tables, which need no extra code to record it. Th
 adds only the times, as one row an hour for each kind of work. The report never
 includes anyone's words, or the names of projects.
 
+## Import and export
+
+```sh
+node server/transfer.ts list
+node server/transfer.ts import <folder> --owner <name> [--name <project name>]
+node server/transfer.ts export <draft ID> <new folder> [--version <version ID>]
+```
+
+- **Import always makes a new project,** and checks it first, so one that is not valid
+  leaves nothing behind.
+- **Export writes one version.** By default it saves the draft as it is now as a version,
+  if anything has changed. It writes only to a new or empty folder. `project.json` comes
+  last, so a folder that was not finished cannot be imported by mistake.
+- *Earnest* comes back byte for byte. A project with notes changes the first time, and
+  after that stays the same:
+  - A note keeps only the words that it was attached to, not the whole text around them as
+    it once was.
+  - Its slug is made again from its first words.
+  - Its author is not in the files. After an import, it is the person who imported it.
+- **A note whose text is gone cannot be imported,** because a draft has no place for it.
+  The command prints each one, so that nothing disappears without a word.
+
+These commands read the database directly, and do not check who is asking. They are for
+us, not for authors.
+
 ## Live editing
 
 This is ported from the spikes: an edit is stored before anyone else sees it, and "Saved"
@@ -247,16 +274,13 @@ Each stage leaves the tests passing, and can be one or two commits.
 | | Build | Done when |
 | --- | --- | --- |
 | 1 | **Storage** (done): tables, text edits, versions, folding, restoring, the policy, and the report | No edit that was confirmed is lost, wherever the server is killed. A snapshot can be rebuilt from the edits alone. |
-| 2 | **Import and export** of a folder, from the command line | *Earnest* comes back out exactly as it went in |
+| 2 | **Import and export** (done) of a folder, from the command line | *Earnest* comes back out exactly as it went in |
 | 3 | **Live editing** on the app's own server, with `npm run dev` | The spike's tests of "Saved", reconnecting, and crashes pass. A second server waits for the first. |
 | 4 | **Structural edits, deleting and restoring, and annotations** | The spike's tests pass, including the random ones |
 | 5 | **Sign-in, membership, and checks on messages** | Someone who is not a member gets nothing, and made-up messages change nothing |
 
 - A thin client, with the outline and one live editor, can start after stage 3.
 - Zip files wait until the client can upload and download them.
-- Importing keeps only the words that each annotation was attached to, not the whole text
-  around them as it once was. The importer becomes its author, because files do not say
-  who wrote it.
 - The crash tests need Postgres, so `npm test` takes longer: about 20 seconds in all.
 
 ## Not covered
