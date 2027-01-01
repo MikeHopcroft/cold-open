@@ -9,7 +9,9 @@ import { memfs } from 'memfs';
 import { openRepository } from './git-storage.ts';
 import { ProjectSession } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
-import { loadProject, ProjectError } from './project.ts';
+import { fileContents, readProjectFiles } from './files.ts';
+import { diffFiles } from './journal.ts';
+import { ProjectError } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
 
@@ -28,7 +30,16 @@ async function workspace(t: TestContext, backend: 'disk' | 'memory' = 'memory') 
   const open = (options: object = {}) =>
     openRepository(filesystem, dir, { journal: { ...journal, ...options } });
   const sceneText = () => filesystem.promises.readFile(join(dir, ...sceneFile), 'utf8');
-  return { fs: filesystem, dir, open, sceneText, cleanup: () => cleanupWorkspace(workspace) };
+  const contents = async () => fileContents(await readProjectFiles(filesystem.promises, dir));
+  let last = await contents();
+  /** The files written or deleted since this was last called. */
+  const changedFiles = async () => {
+    const now = await contents();
+    const changes = diffFiles(last, now);
+    last = now;
+    return changes.map((change) => ('delete' in change ? `deleted ${change.path}` : change.path));
+  };
+  return { fs: filesystem, dir, open, sceneText, changedFiles, cleanup: () => cleanupWorkspace(workspace) };
 }
 
 async function rejectsWith(code: string, run: () => Promise<unknown>, details: Record<string, unknown> = {}) {
@@ -42,7 +53,7 @@ async function rejectsWith(code: string, run: () => Promise<unknown>, details: R
 
 for (const backend of ['disk', 'memory'] as const) {
   test(`${backend}: replaceText edits a scene file, advances the revision, and survives reopening`, async (t) => {
-    const { fs: filesystem, dir, open, sceneText, cleanup } = await workspace(t, backend);
+    const { fs: filesystem, dir, open, sceneText, changedFiles, cleanup } = await workspace(t, backend);
     const session = await open();
     const before = session.revision;
     const result: any = await session.edit({
@@ -58,7 +69,7 @@ for (const backend of ['disk', 'memory'] as const) {
     assert.deepEqual(change.words.map(({ removed, added }: any) => [removed, added]), [['polite', 'proper']]);
     assert.match(change.diff, /^-I didn’t think it polite to listen, sir\.$/m);
     assert.match(change.diff, /^\+I didn’t think it proper to listen, sir\.$/m);
-    assert.deepEqual(result.files, { written: [sceneFile.join('/')] });
+    assert.deepEqual(await changedFiles(), [sceneFile.join('/')]);
     assert.equal(result.notes, undefined, 'empty notes are omitted');
     assert.match(await sceneText(), /I didn’t think it proper to listen, sir\./);
     const reread: any = session.read({ address: `${scene}/text`, lines: { from: 12, to: 12 } });
@@ -205,8 +216,8 @@ test('setField replaces text and values, and schema violations write nothing', a
   await cleanup();
 });
 
-test('dryRun reports changes and files without writing', async (t) => {
-  const { open, sceneText, cleanup } = await workspace(t);
+test('dryRun reports changes without writing', async (t) => {
+  const { open, sceneText, changedFiles, cleanup } = await workspace(t);
   const session = await open();
   const original = await sceneText();
   const revision = session.revision;
@@ -218,7 +229,8 @@ test('dryRun reports changes and files without writing', async (t) => {
   });
   assert.equal(result.dryRun, true);
   assert.equal(result.revision, revision);
-  assert.deepEqual(result.files.written, ['files/ca/ca642216-9ee6-4630-a237-3ca195bffe10/text.txt']);
+  assert.deepEqual(result.changes.map((change: any) => change.address), ['script/acts/act-i/scenes/i-5-an-engagement-overruled/text']);
+  assert.deepEqual(await changedFiles(), []);
   assert.deepEqual(result.notes, ['Operation 0: the match spanned a line break that the replacement does not keep.']);
   assert.equal(await sceneText(), original);
   assert.equal(session.revision, revision);
@@ -235,7 +247,7 @@ test('unknown operations and read-only sessions are refused', async (t) => {
 });
 
 test('remove deletes a subtree and its files, detaches annotations on it, and deletes annotations', async (t) => {
-  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const { fs: filesystem, dir, open, changedFiles, cleanup } = await workspace(t);
   const session = await open();
   const beat = `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing`;
   const kept = 'script/acts/act-i/scenes/i-5-an-engagement-overruled/text';
@@ -250,13 +262,14 @@ test('remove deletes a subtree and its files, detaches annotations on it, and de
   const beats = (session.outline({ address: `${scene}/beats`, ids: true }) as any).entries;
   const sceneId = (session.read({ address: scene }) as any).$id;
 
+  await changedFiles();
   const result: any = await session.edit({ revision: session.revision, operations: [{ op: 'remove', node: scene }] });
   assert.deepEqual(result.changes.filter((change: any) => change.kind === 'removed').map((change: any) => change.$id).sort(),
     [sceneId, ...beats.map((entry: any) => entry.$id)].sort());
   assert.deepEqual(result.changes.filter((change: any) => change.kind === 'annotation')
     .map(({ address, effect, range }: any) => [address, effect, range]),
   [['annotations/reply', 'detached', null], ['annotations/beat', 'detached', null]]);
-  assert.deepEqual(result.files.deleted, [sceneFile.join('/')]);
+  assert.deepEqual(await changedFiles(), ['project.json', `deleted ${sceneFile.join('/')}`]);
   assert.deepEqual(result.notes, [`Operation 0: removed ${scene} and ${beats.length} node(s) inside it; 2 annotation(s) on its text are now detached.`]);
   await rejectsWith('not_found', async () => session.read({ address: scene }));
   const reply: any = session.read({ address: 'annotations/reply' });
@@ -376,9 +389,11 @@ test('annotate covers a whole field, a quote, a span, or lines, and stores sourc
   ]);
   const stored: any = session.read({ address: 'annotations/lane-reply' });
   assert.deepEqual(stored.fields.source.from, 313);
-  assert.equal(stored.fields.source.text.storage, 'file');
-  assert.equal((session.read({ address: 'annotations/beat-note/source/text' }) as any).storage, 'inline');
-  assert.equal((session.read({ address: 'annotations/opening-exchange/body' }) as any).format, 'md');
+  const { document, files } = await readProjectFiles(filesystem.promises, dir) as any;
+  const [, , exchange, beatNote] = document.annotations;
+  assert.deepEqual([exchange.source.text, exchange.body], [{ $file: 'text.txt' }, { $file: 'body.md' }]);
+  assert(files.has(`files/${exchange.$id.slice(0, 2)}/${exchange.$id}/body.md`));
+  assert.equal(typeof beatNote.source.text, 'string');
   const reopened = await ProjectSession.open(filesystem.promises, dir);
   assert.equal((reopened.outline({ address: 'annotations' }) as any).entries.length, 4);
 
@@ -423,13 +438,14 @@ test('annotate rejects bad slugs, collisions, annotations of annotations, and un
 });
 
 test('setSlug and freshenSlug rename a node: descendants follow, no files move, annotation paths follow', async (t) => {
-  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const { fs: filesystem, dir, open, changedFiles, cleanup } = await workspace(t);
   const session = await open();
   await session.edit({
     revision: session.revision,
     operations: [{ op: 'annotate', field: `${scene}/text`, slug: 'reply', body: 'Check.', find: polite }],
   });
   const renamed = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches';
+  await changedFiles();
   const result: any = await session.edit({
     revision: session.revision,
     operations: [
@@ -437,8 +453,8 @@ test('setSlug and freshenSlug rename a node: descendants follow, no files move, 
       { op: 'freshenSlug', node: scene },
     ],
   });
-  assert.deepEqual(result.files, { written: ['project.json'] }, 'text is stored by identity, so no files move');
-  assert.equal(result.notes[1], `Operation 1: ${scene} is now ${renamed}; its descendants' addresses follow, and no files move.`);
+  assert.deepEqual(await changedFiles(), ['project.json'], 'text is stored by identity, so no files move');
+  assert.equal(result.notes[1], `Operation 1: ${scene} is now ${renamed}; its descendants' addresses follow.`);
   assert.deepEqual(result.changes.find((change: any) => change.kind === 'slugChanged'),
     { kind: 'slugChanged', $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', from: scene, to: renamed });
   assert.equal(result.changes.some((change: any) => change.address?.startsWith('annotations/')), false,
@@ -496,7 +512,7 @@ test('slug swaps succeed in one batch; final collisions, invalid slugs, and node
 });
 
 test('the api.md restructuring example: move a run, retitle by base address, insert with a label, fill it', async (t) => {
-  const { fs: filesystem, dir, open, cleanup } = await workspace(t);
+  const { fs: filesystem, dir, open, changedFiles, cleanup } = await workspace(t);
   const session = await open();
   const nine = 'script/acts/act-i/scenes/i-9-packing-for-bunbury';
   const ten = 'script/acts/act-i/scenes/i-10-the-shirt-cuff-secret';
@@ -504,6 +520,7 @@ test('the api.md restructuring example: move a run, retitle by base address, ins
   await session.edit({
     revision: session.revision, operations: [{ op: 'annotate', field: `${ten}/text`, slug: 'cuff', body: 'Check.', lines: { from: 1, to: 2 } }],
   });
+  await changedFiles();
   const result: any = await session.edit({
     revision: session.revision,
     operations: [
@@ -516,7 +533,7 @@ test('the api.md restructuring example: move a run, retitle by base address, ins
   });
   const dinner = 'script/acts/act-i/scenes/i-1a-after-dinner';
   assert.equal(result.notes.at(-1), `@dinner is ${dinner} ($id ${(session.read({ address: dinner }) as any).$id}).`);
-  assert.deepEqual(result.files, { written: ['project.json'] }, 'moves keep text files in place');
+  assert.deepEqual(await changedFiles(), ['project.json'], 'moves keep text files in place');
   const kinds = result.changes.map((change: any) => [change.kind, change.to ?? change.address]);
   assert.deepEqual(kinds.filter(([kind]: any) => kind === 'moved'), [
     ['moved', `${dinner}/beats/algernon-dismisses-lane-then-blames-the-lower-orders`],
@@ -543,7 +560,7 @@ test('the api.md restructuring example: move a run, retitle by base address, ins
 });
 
 test('insert gives new identities throughout and stores long text by identity', async (t) => {
-  const { open, cleanup } = await workspace(t);
+  const { open, changedFiles, cleanup } = await workspace(t);
   const session = await open();
   const result: any = await session.edit({
     revision: session.revision,
@@ -555,9 +572,7 @@ test('insert gives new identities throughout and stores long text by identity', 
   });
   const prologue: any = session.read({ address: 'script/acts/act-i/scenes/prologue' });
   assert.equal(prologue.position, 1);
-  assert.equal(prologue.fields.text.storage, 'file');
-  assert.deepEqual(result.files.written.filter((path: string) => path !== 'project.json'),
-    [`files/${prologue.$id.slice(0, 2)}/${prologue.$id}/text.txt`]);
+  assert.deepEqual(await changedFiles(), ['project.json', `files/${prologue.$id.slice(0, 2)}/${prologue.$id}/text.txt`]);
   const beats = (session.outline({ address: 'script/acts/act-i/scenes/prologue/beats', ids: true }) as any).entries;
   assert.deepEqual(beats.map((entry: any) => entry.address.split('/').pop()), ['greeting', 'farewell']);
   assert.equal(new Set([prologue.$id, ...beats.map((entry: any) => entry.$id)]).size, 3);
@@ -602,7 +617,7 @@ test('a crash after the journal is published is completed when the session reope
   const reopened = await open();
   assert.match(await sceneText(), /Recovered\./);
   assert.equal((reopened.search({ query: 'Recovered.' }) as any).matches.length, 1);
-  assert.deepEqual(await loadProject(filesystem.promises, dir).then((model) => model.files.size), 31);
+  assert.equal((await readProjectFiles(filesystem.promises, dir)).files.size, 31);
   await cleanup();
 });
 

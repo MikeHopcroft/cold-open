@@ -8,6 +8,9 @@ import type { TestContext } from 'node:test';
 import git from 'isomorphic-git';
 import { memfs } from 'memfs';
 import { openRepository, spikeAuthor } from './git-storage.ts';
+import { projectFormat, sameProject } from './project.ts';
+import type { Schema } from './project.ts';
+import { serializeProject } from './serialize.ts';
 import { ProjectSession } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
@@ -79,6 +82,38 @@ for (const backend of ['disk', 'memory'] as const) {
     await cleanup();
   });
 }
+
+test('a project with its own schema is opened, saved, and compared with its history by that schema', async (t) => {
+  const { fs: filesystem, dir: fixture, cleanup } = await workspace(t);
+  const dir = join(fixture, '..', 'beats');
+  const schema: Schema = {
+    root: 'draft',
+    types: { draft: { beats: { kind: 'collection', type: 'beat' } }, beat: { text: { kind: 'text' } } },
+  };
+  const options = { schema, journal: { unlinkBeforeReplace: true } };
+  const beat = (slug: string, text: unknown) => ({ $id: randomUUID(), $slug: slug, text });
+  const long = beat('arrival', { $file: 'text.txt' });
+  const folder = join(dir, 'files', long.$id.slice(0, 2), long.$id);
+  await filesystem.promises.mkdir(folder, { recursive: true });
+  await filesystem.promises.writeFile(join(folder, 'text.txt'), 'Jack arrives.\nHe is Ernest.');
+  await filesystem.promises.writeFile(join(dir, 'project.json'), serializeProject({
+    $format: projectFormat, $id: randomUUID(), beats: [beat('opening', 'Lane arranges tea.'), long],
+  }));
+  await git.init({ fs: filesystem, dir, defaultBranch: 'main' });
+  await git.add({ fs: filesystem, dir, filepath: '.' });
+  await git.commit({ fs: filesystem, dir, message: 'Start', author: spikeAuthor });
+  const session = await openRepository(filesystem, dir, options);
+
+  await edit(session, [
+    { op: 'replaceText', field: 'beats/opening/text', find: 'tea', replace: 'sandwiches' },
+    { op: 'replaceText', field: 'beats/arrival/text', find: 'Ernest', replace: 'Jack' },
+  ]);
+  const reopened = await openRepository(filesystem, dir, options);
+  assert(sameProject(reopened.model, session.model));
+  const { changes }: any = await reopened.invoke('changes', { from: 'HEAD' });
+  assert.deepEqual(changes.map((change: any) => change.address), ['beats/opening/text', 'beats/arrival/text']);
+  await cleanup();
+});
 
 test('history lists commits newest first and filters them by node or field, following renames', async (t) => {
   const { session, cleanup } = await workspace(t);

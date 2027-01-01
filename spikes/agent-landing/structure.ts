@@ -1,6 +1,6 @@
 import { applyBatch } from '../../core/edit.ts';
-import { assertValidProject, defaultSchema, deriveSlug, isValidSlug, maxSegmentLength, ProjectError, typeFields } from '../../core/project.ts';
-import { indexTree, nodesWithin, toModel, toTree } from './tree.ts';
+import { assertValidProject, defaultSchema, deriveSlug, isValidSlug, maxSegmentLength, ProjectError, textsWithin, typeFields } from '../../core/project.ts';
+import { indexTree, nodesWithin, toModel } from './tree.ts';
 import type { Entry, Node, Tree } from './tree.ts';
 
 /**
@@ -154,7 +154,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
     }
     return { after: entries.get(to.after)!.address };
   };
-  const batch = (operations: unknown[]) => toTree(applyBatch(toModel(tree), defaultSchema, operations).model, tree);
+  const batch = (operations: unknown[]): Tree => applyBatch(toModel(tree), defaultSchema, operations).model.document;
 
   switch (change.op) {
     case 'insert': {
@@ -165,13 +165,15 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
         if (spec.kind === 'text' && (!spec.optional || texts[field] !== undefined)) value[field] = '';
         if (spec.kind === 'collection') value[field] = [];
       }
-      const result = batch([{ op: 'insert', collection: address, value, ...placement(change.to, members) }]);
-      const [node, entry] = [...indexTree(result.tree)].find(([id]) => !entries.has(id))!;
-      const contents = new Map(Object.entries(texts).map(([field, text]) => {
+      const next = batch([{ op: 'insert', collection: address, value, ...placement(change.to, members) }]);
+      const [node, entry] = [...indexTree(next)].find(([id]) => !entries.has(id))!;
+      const contents = new Map([...textsWithin(entry.node)].map((id) => [id, '']));
+      for (const [field, text] of Object.entries(texts)) {
         const reference = entry.node[field] as { $text?: string } | undefined;
-        return reference?.$text ? [reference.$text, text] : refuse('invalid', `A ${type} has no text ${field}.`);
-      }));
-      return { node, tree: result.tree, texts: new Map([...result.texts, ...contents]) };
+        if (reference?.$text) contents.set(reference.$text, text);
+        else refuse('invalid', `A ${type} has no text ${field}.`);
+      }
+      return { node, tree: next, texts: contents };
     }
     case 'move': {
       const { address, position, node } = find(change.node);
@@ -183,13 +185,13 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       return { node: change.node, tree: batch([
         { op: 'move', node: address, toCollection: to.address, ...placement(change.to, to.members) },
         ...(slug !== node.$slug && position ? [{ op: 'setSlug', node: address, slug }] : []),
-      ]).tree };
+      ]) };
     }
     case 'rename': {
       const { address } = find(change.node);
       const renamed = latest(change.node, 'rename');
       if (renamed) refuse('renamed', `${renamed.author} just renamed this.`, { by: renamed.author });
-      return { node: change.node, tree: batch([{ op: 'setSlug', node: address, slug: change.slug }]).tree };
+      return { node: change.node, tree: batch([{ op: 'setSlug', node: address, slug: change.slug }]) };
     }
     case 'remove': {
       const { address, node, position } = find(change.node);
@@ -202,7 +204,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       }
       const siblings = entries.get(position.parent)!.node[position.field] as Node[];
       return {
-        node: change.node, tree: batch([{ op: 'remove', node: address }]).tree,
+        node: change.node, tree: batch([{ op: 'remove', node: address }]),
         removed: { node: change.node, subtree: node, place: { parent: position.parent, field: position.field, after: siblings[position.index - 1]?.$id ?? null } },
       };
     }
@@ -225,15 +227,6 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       return { node: change.node, tree: next };
     }
   }
-}
-
-export function textsWithin(value: unknown, found = new Set<string>()): Set<string> {
-  if (value !== null && typeof value === 'object') {
-    const { $text } = value as { $text?: unknown };
-    if (typeof $text === 'string') found.add($text);
-    else Object.values(value).forEach((item) => textsWithin(item, found));
-  }
-  return found;
 }
 
 function slugFor(title: string, fallback: string): string {

@@ -1,8 +1,7 @@
 import git from 'isomorphic-git';
+import { isTextFilePath } from './files.ts';
 import type { ProjectFilesystem } from './fs.ts';
 import { isAbsolute, join } from './paths.ts';
-import { isTextFilePath } from './project.ts';
-import type { FileChange } from './storage.ts';
 
 /**
  * Write-ahead journal for batches that change project.json and text files.
@@ -17,6 +16,10 @@ export interface JournalFilesystem extends ProjectFilesystem {
     rename(from: string, to: string): Promise<void>;
   };
 }
+
+export type FileChange =
+  | { readonly path: string; readonly content: string }
+  | { readonly path: string; readonly delete: true };
 
 type JournalEntry =
   | { readonly path: string; readonly oid: string }
@@ -133,6 +136,14 @@ export async function renameWithRetry(
       await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
     }
   }
+}
+
+/** Changes that turn one set of project files into another, deletions last. */
+export function diffFiles(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): FileChange[] {
+  const writes: FileChange[] = [];
+  for (const [path, content] of after) if (before.get(path) !== content) writes.push({ path, content });
+  const deletes: FileChange[] = [...before.keys()].filter((path) => !after.has(path)).map((path) => ({ path, delete: true }));
+  return [...writes, ...deletes];
 }
 
 function parseJournal(text: string): Journal {

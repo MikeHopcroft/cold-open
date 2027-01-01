@@ -1,14 +1,15 @@
 import { compareProjects, nodeAddress } from './changes.ts';
 import type { Change } from './changes.ts';
 import { applyBatch } from './edit.ts';
+import { loadProject } from './files.ts';
+import type { ProjectReader } from './files.ts';
 import {
-  assertValidProject, defaultSchema, loadProject, maxAddressLength, maxSegmentLength, ProjectError, projectFiles,
-  resolveAddress, textValue, typeFields, walkProject,
+  assertValidProject, defaultSchema, maxAddressLength, maxSegmentLength, ProjectError, resolveAddress, sameProject,
+  textValue, typeFields, walkProject,
 } from './project.ts';
 import type {
-  ErrorCode, FieldSpec, NodeType, ProjectModel, ProjectReader, Schema, TextStorage, WalkItem,
+  ErrorCode, FieldSpec, NodeType, ProjectModel, Schema, WalkItem,
 } from './project.ts';
-import { diffFiles } from './storage.ts';
 import type { ProjectHistory, ProjectStorage } from './storage.ts';
 import { excerpt, findAll, isBlankQuery, lineOf } from './textmatch.ts';
 
@@ -123,12 +124,6 @@ function isShort(text: string): boolean {
   return !text.includes('\n') && text.length <= defaults.inlineChars;
 }
 
-function format(location: TextStorage): { storage: 'inline' | 'file'; format: 'txt' | 'md' | null } {
-  return location.storage === 'file'
-    ? { storage: 'file', format: location.format }
-    : { storage: 'inline', format: null };
-}
-
 function child(address: string, segment: string): string {
   return address ? `${address}/${segment}` : segment;
 }
@@ -175,7 +170,7 @@ export class ProjectSession {
 
   /** Opens a session that can only read. */
   static async open(fs: ProjectReader, dir: string, schema: Schema = defaultSchema): Promise<ProjectSession> {
-    return new ProjectSession(await loadProject(fs, dir), schema);
+    return new ProjectSession(await loadProject(fs, dir, schema), schema);
   }
 
   /** The project as it is now, after every edit so far. */
@@ -234,23 +229,17 @@ export class ProjectSession {
     const dryRun = optionalBoolean('dryRun', args.dryRun);
     const result = applyBatch(this.#model, this.#schema, args.operations);
     const changes = compareProjects(this.#model, result.model, this.#schema);
-    const files = diffFiles(projectFiles(this.#model), projectFiles(result.model));
-    const removedFiles = files.filter((change) => 'delete' in change).map((change) => change.path);
-    const effect = {
-      written: files.filter((change) => !('delete' in change)).map((change) => change.path),
-      ...(removedFiles.length ? { deleted: removedFiles } : {}),
-    };
     const notes = result.notes.length ? { notes: result.notes } : {};
     if (dryRun) {
-      return { revision: this.revision, dryRun: true, changes, ...notes, files: effect };
+      return { revision: this.revision, dryRun: true, changes, ...notes };
     }
-    if (!files.length) {
+    if (sameProject(this.#model, result.model)) {
       return { revision: this.revision, changes: [], notes: [...result.notes, 'No changes: the project is unchanged.'] };
     }
-    await this.#storage.save(result.model, files);
+    await this.#storage.save(this.#model, result.model);
     this.#model = result.model;
     this.#counter++;
-    return { revision: this.revision, changes, ...notes, files: effect };
+    return { revision: this.revision, changes, ...notes };
   }
 
   /**
@@ -416,7 +405,7 @@ export class ProjectSession {
       case 'node': {
         const fields: Args = {};
         const children: Args = {};
-        this.#summarize(target.value, typeFields(this.#schema, target.type), target.id, address, [], fields, children);
+        this.#summarize(target.value, typeFields(this.#schema, target.type), address, fields, children);
         const annotations = this.#annotations(target.id);
         return {
           revision: this.revision, address, $id: target.id, type: target.type,
@@ -447,7 +436,7 @@ export class ProjectSession {
           : { truncated: false, returned: selected.length, total: all.length };
         const annotations = this.#annotations(target.owner.id, target.fieldPath.join('/'), target.text);
         return {
-          revision: this.revision, address, ...format(target.location), lineCount: all.length, lines: selected,
+          revision: this.revision, address, lineCount: all.length, lines: selected,
           ...(annotations.length ? { annotations } : {}),
           truncation,
         };
@@ -585,8 +574,8 @@ export class ProjectSession {
     return { truncated: true, reason, returned, total, ...position, next: this.#cursor(tool, query, end) };
   }
 
-  #text(id: string, fieldPath: readonly string[], value: unknown, address: string): { text: string; location: TextStorage } {
-    return textValue(this.#model, id, fieldPath, value, address);
+  #text(value: unknown, address: string): string {
+    return textValue(this.#model, value, address).text;
   }
 
   #entry(
@@ -604,9 +593,9 @@ export class ProjectSession {
       if (fieldValue === undefined) continue;
       if (spec.kind === 'collection') childCount[field] = (fieldValue as unknown[]).length;
       if (spec.kind !== 'text') continue;
-      const { text, location } = this.#text(id, [field], fieldValue, child(address, field));
+      const text = this.#text(fieldValue, child(address, field));
       textChars[field] = text.length;
-      const whole = location.storage === 'inline' && !text.includes('\n') && text.length <= defaults.shortTextChars;
+      const whole = !text.includes('\n') && text.length <= defaults.shortTextChars;
       if ((field === 'title' || field === 'name') && title === undefined) title = whole ? text : preview(text);
       else if (whole) shown[field] = text;
       else first ??= text;
@@ -622,8 +611,7 @@ export class ProjectSession {
   }
 
   #summarize(
-    container: Record<string, unknown>, fields: Readonly<Record<string, FieldSpec>>, id: string, address: string,
-    fieldPath: readonly string[], output: Args, children: Args,
+    container: Record<string, unknown>, fields: Readonly<Record<string, FieldSpec>>, address: string, output: Args, children: Args,
   ): void {
     for (const [field, spec] of Object.entries(fields)) {
       const value = container[field];
@@ -631,10 +619,10 @@ export class ProjectSession {
       const fieldAddress = child(address, field);
       switch (spec.kind) {
         case 'text': {
-          const { text, location } = this.#text(id, [...fieldPath, field], value, fieldAddress);
-          output[field] = isShort(text) && location.storage === 'inline'
+          const text = this.#text(value, fieldAddress);
+          output[field] = isShort(text)
             ? text
-            : { address: fieldAddress, ...format(location), lineCount: lines(text).length, preview: preview(text) };
+            : { address: fieldAddress, lineCount: lines(text).length, preview: preview(text) };
           break;
         }
         case 'value':
@@ -642,7 +630,7 @@ export class ProjectSession {
           break;
         case 'record': {
           const nested: Args = {};
-          this.#summarize(value as Record<string, unknown>, spec.fields, id, fieldAddress, [...fieldPath, field], nested, children);
+          this.#summarize(value as Record<string, unknown>, spec.fields, fieldAddress, nested, children);
           output[field] = nested;
           break;
         }
@@ -667,7 +655,7 @@ export class ProjectSession {
       .map((annotation) => {
         const address = `annotations/${annotation.$slug}`;
         const range = annotation.range as { from: number; to: number } | null;
-        const body = this.#text(annotation.$id, ['body'], annotation.body, `${address}/body`).text;
+        const body = this.#text(annotation.body, `${address}/body`);
         return {
           address, field: annotation.target.$ref.field, range, resolved: annotation.resolved,
           touched: annotation.touched, bodyPreview: preview(body),

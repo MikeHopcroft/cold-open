@@ -6,11 +6,10 @@ import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { memfs } from 'memfs';
-import {
-  loadProject, parseAddress, projectFiles, ProjectError, resolveAddress, textFilePath, isTextFilePath, textVersion, validateProject,
-  deriveSlug,
-} from './project.ts';
-import type { ProjectModel } from './project.ts';
+import { fromFiles, isTextFilePath, loadProject, projectFiles, readProjectFiles, textFilePath } from './files.ts';
+import type { ProjectFiles } from './files.ts';
+import { deriveSlug, parseAddress, ProjectError, resolveAddress, textsWithin, textVersion, validateProject } from './project.ts';
+import type { ProjectModel, ValidationIssue } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 
 const fixture = fileURLToPath(new URL('../fixtures/earnest', import.meta.url));
@@ -27,8 +26,18 @@ async function diskFiles(dir: string, base = dir): Promise<Map<string, Buffer>> 
   return files;
 }
 
-function clone(model: ProjectModel): { document: any; files: Map<string, string> } {
-  return { document: structuredClone(model.document), files: new Map(model.files) };
+function clone({ document, files }: ProjectFiles): { document: any; files: Map<string, string> } {
+  return { document: structuredClone(document), files: new Map(files) };
+}
+
+/** What is wrong with a project's files, whether loading them or validating the result finds it. */
+function issuesIn(files: ProjectFiles): readonly ValidationIssue[] {
+  try {
+    return validateProject(fromFiles(files));
+  } catch (error) {
+    assert(error instanceof ProjectError && error.code === 'schema_violation', String(error));
+    return error.details.issues as ValidationIssue[];
+  }
 }
 
 function rejectsWith(code: string, run: () => unknown): void {
@@ -81,7 +90,7 @@ test('text references reject arbitrary paths, mismatched fields, unsupported ext
 test('the fixture loads, validates, and serializes back to identical files', async () => {
   const model = await loadProject(fs.promises, fixture);
   assert.deepEqual(validateProject(model), []);
-  assert.equal(model.files.size, 31);
+  assert.equal(model.texts.size, 223);
   const written = projectFiles(model);
   const original = await diskFiles(fixture);
   assert.deepEqual([...written.keys()].sort(), [...original.keys()].sort());
@@ -137,12 +146,12 @@ test('addresses resolve to nodes, collections, text fields, and value fields', a
   const text = resolveAddress(model, `${scene}/text`);
   assert(text.kind === 'textField');
   assert.equal(text.owner.id, sceneId);
-  assert.deepEqual(text.location, { storage: 'file', format: 'txt', path: `files/25/${sceneId}/text.txt` });
+  assert.equal(text.textId, `${sceneId}/text`);
   assert.equal(text.text.split('\n')[11], 'I didn’t think it polite to listen, sir.');
 
   const title = resolveAddress(model, `${scene}/title`);
   assert(title.kind === 'textField');
-  assert.deepEqual([title.text, title.location], ['I.1 - Cucumber Sandwiches and Marriage', { storage: 'inline' }]);
+  assert.deepEqual([title.text, title.textId], ['I.1 - Cucumber Sandwiches and Marriage', `${sceneId}/title`]);
 
   const beat = resolveAddress(model, `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing/text`);
   assert(beat.kind === 'textField');
@@ -164,16 +173,16 @@ test('addresses reject invalid syntax, over-limit lengths, and missing targets',
 });
 
 test('validation accepts an annotation on scene text but not on another annotation', async () => {
-  const model = clone(await loadProject(fs.promises, fixture));
+  const model = clone(await readProjectFiles(fs.promises, fixture));
   model.document.annotations.push(annotation(`${scene}/text`));
-  assert.deepEqual(validateProject(model), []);
+  assert.deepEqual(issuesIn(model), []);
   model.document.annotations[0].target.$ref.path = 'annotations/other/body';
-  assert.deepEqual(validateProject(model).map((issue) => [issue.rule, issue.address]),
+  assert.deepEqual(issuesIn(model).map((issue) => [issue.rule, issue.address]),
     [['type', 'annotations/note/target']]);
 });
 
 test('validation checks annotation ranges, versions, and targets against the text', async () => {
-  const base = await loadProject(fs.promises, fixture);
+  const base = await readProjectFiles(fs.promises, fixture);
   const attached = (model: ReturnType<typeof clone>) => {
     const note = annotation(`${scene}/text`) as any;
     Object.assign(note, { range: { from: 313, to: 353 }, touched: false });
@@ -182,7 +191,7 @@ test('validation checks annotation ranges, versions, and targets against the tex
   };
   const valid = clone(base);
   attached(valid);
-  assert.deepEqual(validateProject(valid), []);
+  assert.deepEqual(issuesIn(valid), []);
   const cases: [string, (note: any, model: ReturnType<typeof clone>) => void, string][] = [
     ['annotation-version', (note) => { note.source.version = textVersion('y'); }, 'annotations/note/source/version'],
     ['annotation-range', (note) => { note.source.to = 2; }, 'annotations/note/source'],
@@ -201,13 +210,13 @@ test('validation checks annotation ranges, versions, and targets against the tex
   for (const [rule, mutate, address] of cases) {
     const model = clone(base);
     mutate(attached(model), model);
-    const issues = validateProject(model);
+    const issues = issuesIn(model);
     assert(issues.some((issue) => issue.rule === rule && issue.address === address), `${rule}: ${JSON.stringify(issues)}`);
   }
 });
 
 test('validation reports each broken rule with the offending address', async () => {
-  const base = await loadProject(fs.promises, fixture);
+  const base = await readProjectFiles(fs.promises, fixture);
   const at = (document: any) => document.script.acts[0].scenes[0];
   const textFile = `files/25/${sceneId}/text.txt`;
   const cases: [string, (model: ReturnType<typeof clone>) => void, string][] = [
@@ -231,8 +240,49 @@ test('validation reports each broken rule with the offending address', async () 
   for (const [rule, mutate, address] of cases) {
     const model = clone(base);
     mutate(model);
-    const issues = validateProject(model);
+    const issues = issuesIn(model);
     assert(issues.some((issue) => issue.rule === rule && issue.address === address),
       `${rule}: ${JSON.stringify(issues)}`);
   }
+});
+
+test('text IDs come from the node and field, so that two copies of a project have the same ones', async () => {
+  const [one, two] = [await loadProject(fs.promises, fixture), await loadProject(fs.promises, fixture)];
+  assert.deepEqual(one, two);
+  assert.equal(textsWithin(one.document).size, one.texts.size, 'each text belongs to one field');
+  assert(one.texts.has(`${sceneId}/title`));
+});
+
+test('validation reports texts that are missing, shared, or unused', async () => {
+  const base = await loadProject(fs.promises, fixture);
+  const cases: [string, (model: { document: any; texts: Map<string, string> }) => void, string][] = [
+    ['missing-text', (m) => { m.texts.delete(`${sceneId}/text`); }, `${scene}/text`],
+    ['duplicate-text', (m) => { const [at] = m.document.script.acts[0].scenes; at.text = { ...at.title }; }, `${scene}/text`],
+    ['orphan-text', (m) => { m.texts.set('unused', 'x'); }, ''],
+    ['type', (m) => { m.document.script.acts[0].scenes[0].title = 'A plain string'; }, `${scene}/title`],
+  ];
+  for (const [rule, mutate, address] of cases) {
+    const model = { document: structuredClone(base.document), texts: new Map(base.texts) } satisfies ProjectModel;
+    mutate(model);
+    assert(validateProject(model).some((issue) => issue.rule === rule && issue.address === address), rule);
+  }
+});
+
+test('files cannot name text IDs', async () => {
+  const files = clone(await readProjectFiles(fs.promises, fixture));
+  const [at] = files.document.script.acts[0].scenes;
+  at.title = { $text: `${sceneId}/text` };
+  assert.deepEqual(issuesIn(files).map(({ rule, address }) => [rule, address]), [['duplicate-text', `${scene}/text`]]);
+});
+
+test('a text is written to a file when it is long or has line breaks, and in place when it is not', async () => {
+  const base = await loadProject(fs.promises, fixture);
+  const path = `files/25/${sceneId}/title.txt`;
+  const written = (title: string) => {
+    const files = projectFiles({ ...base, texts: new Map(base.texts).set(`${sceneId}/title`, title) });
+    return [JSON.parse(files.get('project.json')!).script.acts[0].scenes[0].title, files.get(path)];
+  };
+  assert.deepEqual(written('x'.repeat(200)), ['x'.repeat(200), undefined]);
+  assert.deepEqual(written('x'.repeat(201)), [{ $file: 'title.txt' }, 'x'.repeat(201)]);
+  assert.deepEqual(written('Two\nlines'), [{ $file: 'title.txt' }, 'Two\nlines']);
 });

@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { textFilePath } from '../core/project.ts';
+import { textFilePath } from '../core/files.ts';
 import { serializeProject } from '../core/serialize.ts';
 
 const directory = dirname(fileURLToPath(import.meta.url));

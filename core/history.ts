@@ -1,7 +1,8 @@
 import git from 'isomorphic-git';
 import type { JournalFilesystem } from './journal.ts';
-import { ProjectError } from './project.ts';
-import type { ProjectModel } from './project.ts';
+import { fromFiles, parseDocument } from './files.ts';
+import { defaultSchema, ProjectError } from './project.ts';
+import type { ProjectModel, Schema } from './project.ts';
 import type { HistoryEntry } from './storage.ts';
 
 /**
@@ -34,14 +35,14 @@ export async function resolveCommit(fs: JournalFilesystem, dir: string, ref: str
 }
 
 /** Loads project.json and the text files under files/ from a commit. */
-export async function loadSnapshot(fs: JournalFilesystem, dir: string, oid: string): Promise<ProjectModel> {
+export async function loadSnapshot(fs: JournalFilesystem, dir: string, oid: string, schema: Schema = defaultSchema): Promise<ProjectModel> {
   const read = async (filepath: string) => decoder.decode((await git.readBlob({ fs, dir, oid, filepath })).blob);
-  const document = JSON.parse(await read('project.json')) as Record<string, unknown>;
+  const document = parseDocument(await read('project.json'));
   const files = new Map<string, string>();
   for (const path of await git.listFiles({ fs, dir, ref: oid })) {
     if (path.startsWith('files/')) files.set(path, await read(path));
   }
-  return { document, files };
+  return fromFiles({ document, files }, schema);
 }
 
 /** Stages every change to the files `include` accepts and commits them; returns null when nothing changed. */

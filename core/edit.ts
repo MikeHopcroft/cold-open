@@ -1,7 +1,7 @@
 import { mapAnchor } from './annotations.ts';
 import type { TextChange } from './annotations.ts';
 import {
-  assertValidProject, deriveSlug, isValidSlug, ProjectError, resolveAddress, textFilePath, textVersion, typeFields,
+  assertValidProject, deriveSlug, isValidSlug, ProjectError, resolveAddress, textsWithin, textValue, textVersion, typeFields,
   validateProject, walkProject,
 } from './project.ts';
 import type { ProjectModel, Resolved, Schema, TypeFields } from './project.ts';
@@ -76,14 +76,14 @@ function findInCollection(value: unknown, id: string): { array: unknown[]; index
 
 class Draft {
   readonly document: Record<string, unknown>;
-  readonly files: Map<string, string>;
+  readonly texts: Map<string, string>;
   readonly #nodes: Map<string, Record<string, unknown>>;
   /** Identities removed earlier in the batch, with their whole subtrees. */
   readonly #removed = new Set<string>();
 
   constructor(base: ProjectModel) {
     this.document = structuredClone(base.document);
-    this.files = new Map(base.files);
+    this.texts = new Map(base.texts);
     this.#nodes = indexNodes(this.document);
   }
 
@@ -115,14 +115,13 @@ class Draft {
     found.array.splice(found.index, 1);
   }
 
-  /** Removes a collection member and its subtree, with their text files; returns the removed identities. */
+  /** Removes a collection member and its subtree, with their texts; returns the removed identities. */
   remove(id: string): Set<string> {
-    const subtree = new Set(indexNodes(this.#live(id)).keys());
+    const node = this.#live(id);
+    const subtree = new Set(indexNodes(node).keys());
     this.detach(id);
     for (const removed of subtree) this.#removed.add(removed);
-    for (const path of [...this.files.keys()]) {
-      if (subtree.has(path.split('/')[2]!)) this.files.delete(path);
-    }
+    for (const text of textsWithin(node)) this.texts.delete(text);
     return subtree;
   }
 
@@ -137,16 +136,19 @@ class Draft {
 
   getText(target: FieldLocation): string {
     const { container, key } = this.#slot(target);
-    const value = container[key];
-    if (typeof value === 'string') return value;
-    return this.files.get(textFilePath(target.owner.id, target.fieldPath, (value as { $file: string }).$file))!;
+    return textValue(this, container[key], key).text;
   }
 
   setText(target: FieldTarget, text: string): void {
     const { container, key } = this.#slot(target);
-    const value = container[key];
-    if (typeof value === 'string') container[key] = text;
-    else this.files.set(textFilePath(target.owner.id, target.fieldPath, (value as { $file: string }).$file), text);
+    this.texts.set(textValue(this, container[key], key).textId, text);
+  }
+
+  /** The value of a text field that does not exist yet. */
+  addText(text: string): { readonly $text: string } {
+    const id = crypto.randomUUID();
+    this.texts.set(id, text);
+    return { $text: id };
   }
 
   getValue(target: FieldTarget): unknown {
@@ -319,16 +321,6 @@ function retitle(base: ProjectModel, schema: Schema, draft: Draft, op: Args, not
   return target;
 }
 
-const inlineTextLimit = 200;
-
-/** Stores new text inline when it is one short line, otherwise by identity as <field>.<extension>. */
-function storeText(draft: Draft, ownerId: string, fieldPath: readonly string[], value: string, extension = 'txt'): unknown {
-  if (!value.includes('\n') && value.length <= inlineTextLimit) return value;
-  const filename = `${fieldPath.at(-1)!}.${extension}`;
-  draft.files.set(textFilePath(ownerId, fieldPath, filename), value);
-  return { $file: filename };
-}
-
 function lineOf(text: string, offset: number): number {
   return text.slice(0, offset).split('\n').length;
 }
@@ -382,11 +374,11 @@ function annotate(base: ProjectModel, schema: Schema, draft: Draft, op: Args, no
   annotations.push({
     $id: id, $slug: slug,
     target: { $ref: { nodeId: target.owner.id, field: target.fieldPath.join('/'), path: target.address } },
-    body: storeText(draft, id, ['body'], body, 'md'),
+    body: draft.addText(body),
     resolved: false,
     range,
     touched: false,
-    source: { version: textVersion(text), text: storeText(draft, id, ['source', 'text'], text), from: range.from, to: range.to },
+    source: { version: textVersion(text), text: draft.addText(text), from: range.from, to: range.to },
   });
   const [first, last] = [lineOf(text, range.from), lineOf(text, range.to - 1)];
   notes.push(`Operation ${index}: annotations/${slug} covers ${first === last ? `line ${first}` : `lines ${first}-${last}`} of ${target.address}.`);
@@ -423,7 +415,7 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
       throw error;
     }
   }
-  const model: ProjectModel = { document: draft.document, files: draft.files };
+  const model: ProjectModel = { document: draft.document, texts: draft.texts };
   const addresses = nodeAddresses(model, schema);
   refreshAnnotationPaths(model, addresses);
   assertNoCollisions(model, schema, placements, addresses);
@@ -475,7 +467,7 @@ function resolveTarget(context: Context, address: string): Resolved {
       { address, labels: [...context.labels.keys()] });
   }
   context.draft.node(entry.id);
-  const model = { document: context.draft.document, files: context.draft.files };
+  const model = { document: context.draft.document, texts: context.draft.texts };
   const current = nodeAddresses(model, context.schema).get(entry.id)!;
   return resolveAddress(model, [current, ...rest].filter(Boolean).join('/'), context.schema);
 }
@@ -492,7 +484,7 @@ function member(context: Context, address: string, operation: string): Extract<R
 }
 
 /**
- * remove deletes a collection member with its subtree and their text files.
+ * remove deletes a collection member with its subtree and their texts.
  * Removing annotations/<slug> deletes that annotation. Other annotations on
  * removed text are detached, not deleted (range null, touched), keeping their
  * last known path as evidence, as the annotation contract requires.
@@ -518,8 +510,7 @@ function remove(context: Context, op: Args): void {
 
 /**
  * setSlug and freshenSlug change a collection member's own slug; its
- * descendants' addresses follow, and no files move because text is stored by
- * identity. Collisions are checked on the batch's final state, so two
+ * descendants' addresses follow. Collisions are checked on the batch's final state, so two
  * operations can swap sibling slugs.
  */
 function rename(context: Context, op: Args): Placement {
@@ -543,7 +534,7 @@ function rename(context: Context, op: Args): Placement {
     notes.push(`Operation ${index}: ${address} already has the slug ${slug}.`);
   } else {
     target.$slug = slug;
-    notes.push(`Operation ${index}: ${address} is now ${collection}/${slug}; its descendants' addresses follow, and no files move.`);
+    notes.push(`Operation ${index}: ${address} is now ${collection}/${slug}; its descendants' addresses follow.`);
   }
   return { id: node.id, index, ...(op.op === 'freshenSlug' ? { derived: slug } : {}) };
 }
@@ -617,7 +608,7 @@ function insertionIndex(context: Context, op: Args, array: readonly Record<strin
   return at + 1;
 }
 
-/** Gives a new node and every node inside it a fresh identity, and stores its text inline or by identity. */
+/** Gives a new node and every node inside it a fresh identity, and each of its texts an ID. */
 function materialize(context: Context, value: Record<string, unknown>, type: string): Record<string, unknown> {
   if ('$id' in value) throw invalid('New nodes get their $id from the API; leave it out of value.');
   const node: Record<string, unknown> = { $id: crypto.randomUUID(), ...structuredClone(value) };
@@ -627,7 +618,7 @@ function materialize(context: Context, value: Record<string, unknown>, type: str
       if (item === undefined) continue;
       if (spec.kind === 'text') {
         if (typeof item !== 'string') throw invalid(`Text fields of a new node must be strings: ${[...path, name].join('/')}.`);
-        container[name] = storeText(context.draft, node.$id as string, [...path, name], item);
+        container[name] = context.draft.addText(item);
       } else if (spec.kind === 'node' && isObject(item)) {
         container[name] = materialize(context, item, spec.type);
       } else if (spec.kind === 'collection' && Array.isArray(item)) {
@@ -674,8 +665,8 @@ function insert(context: Context, op: Args): Placement {
 
 /**
  * move places a collection member, or with through the run of its siblings
- * from node to through in base order, into a collection. Identities, text
- * files, and annotations stay with the nodes; only project.json changes.
+ * from node to through in base order, into a collection. Identities, texts, and
+ * annotations stay with the nodes.
  */
 function move(context: Context, op: Args): Placement[] {
   allowOnly(op, ['node', 'through', 'toCollection', 'after', 'atStart']);

@@ -7,11 +7,10 @@ import type { ProjectModel } from './project.ts';
  */
 export interface ProjectStorage {
   /**
-   * Saves one edit, completely or not at all: `model` is the project after it, and
-   * `files` is what it changed. If this throws, the session keeps the project as
-   * it was before.
+   * Saves one edit, completely or not at all. If this throws, the session keeps the
+   * project as it was before.
    */
-  save(model: ProjectModel, files: readonly FileChange[]): Promise<void>;
+  save(before: ProjectModel, after: ProjectModel): Promise<void>;
   /** Absent if this storage keeps only the current project. */
   readonly history?: ProjectHistory;
 }
@@ -33,15 +32,3 @@ export type HistoryEntry = {
   readonly author: string;
   readonly time: string;
 };
-
-export type FileChange =
-  | { readonly path: string; readonly content: string }
-  | { readonly path: string; readonly delete: true };
-
-/** Changes that turn one set of project files into another, deletions last. */
-export function diffFiles(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): FileChange[] {
-  const writes: FileChange[] = [];
-  for (const [path, content] of after) if (before.get(path) !== content) writes.push({ path, content });
-  const deletes: FileChange[] = [...before.keys()].filter((path) => !after.has(path)).map((path) => ({ path, delete: true }));
-  return [...writes, ...deletes];
-}

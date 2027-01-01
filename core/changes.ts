@@ -173,7 +173,7 @@ function fieldValues(model: ProjectModel, node: NodeInfo, fields: TypeFields): M
       if (value === undefined) continue;
       const fieldPath = [...path, field];
       if (spec.kind === 'text') {
-        values.set(fieldPath.join('/'), { kind: 'text', text: textValue(model, node.id, fieldPath, value, node.address).text });
+        values.set(fieldPath.join('/'), { kind: 'text', text: textValue(model, value, node.address).text });
       } else if (spec.kind === 'value') {
         values.set(fieldPath.join('/'), { kind: 'value', value });
       } else if (spec.kind === 'record') {

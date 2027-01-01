@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadProject, projectFiles } from '../core/project.ts';
-import type { ProjectModel } from '../core/project.ts';
+import { fileContents, readProjectFiles } from '../core/files.ts';
+import type { ProjectFiles } from '../core/files.ts';
 
 /**
  * Checks edit-card results: applies each card's expected change to the fixture
@@ -17,7 +17,7 @@ const i5 = 'files/ca/ca642216-9ee6-4630-a237-3ca195bffe10/text.txt';
 const curlyLine = 'I didn’t think it polite to listen, sir.';
 
 /** Applies a card's expected change to a copy of the fixture; ctual supplies what the agent chose freely, such as a new node's slug. */
-type Expected = (model: { document: any; files: Map<string, string> }, actual: ProjectModel) => void;
+type Expected = (model: { document: any; files: Map<string, string> }, actual: ProjectFiles) => void;
 
 function replaceOnce(files: Map<string, string>, path: string, from: string, to: string): void {
   const text = files.get(path)!;
@@ -120,7 +120,7 @@ const i5Id = 'ca642216-9ee6-4630-a237-3ca195bffe10';
 const i3Id = '914f8acd-2a2a-4863-b2d8-47f765642fc9';
 
 /** Cards whose result is one new annotation; its slug is the agent's choice and its ID is random. */
-const annotationCards: Record<string, (base: ProjectModel) => AnnotationExpectation> = {
+const annotationCards: Record<string, (base: ProjectFiles) => AnnotationExpectation> = {
   H2: (base) => {
     // All of I.5 except Gwendolen's final reply: through line 33, or the blank line 34 after it.
     const end = base.files.get(i5)!.indexOf('Gwendolen, the carriage!') + 'Gwendolen, the carriage!'.length;
@@ -136,12 +136,12 @@ const annotationCards: Record<string, (base: ProjectModel) => AnnotationExpectat
 };
 
 /** Lane's reply on line 12 of I.1, with or without its LANE. heading. */
-function laneLine(base: ProjectModel): { from: number; to: number }[] {
+function laneLine(base: ProjectFiles): { from: number; to: number }[] {
   const from = base.files.get(i1)!.indexOf(curlyLine);
   return [{ from, to: from + curlyLine.length }, { from: from - 'LANE.\n'.length, to: from + curlyLine.length }];
 }
 
-function checkAnnotation(model: ProjectModel, expected: AnnotationExpectation): string[] {
+function checkAnnotation(model: ProjectFiles, expected: AnnotationExpectation): string[] {
   const annotations = model.document.annotations as any[];
   if (annotations.length !== 1) return [`expected one annotation, found ${annotations.length}`];
   const [annotation] = annotations;
@@ -165,7 +165,7 @@ function normalizeBody(text: unknown): string {
 }
 
 /** The model without annotations or their files, for comparing everything else. */
-function withoutAnnotations(model: ProjectModel): ProjectModel {
+function withoutAnnotations(model: ProjectFiles): ProjectFiles {
   const ids = new Set((model.document.annotations as any[]).map((annotation) => annotation.$id as string));
   return {
     document: { ...model.document, annotations: [] },
@@ -184,15 +184,15 @@ export const editCardIds = Object.keys(cards);
 export async function checkEdit(card: string, repository: string): Promise<{ passed: boolean; name: string; diff: string[] }> {
   const alternatives = cards[card];
   if (!alternatives) throw new Error(`Unknown edit card ${card}`);
-  const base: ProjectModel = await loadProject(fs.promises, fixture);
-  const model = await loadProject(fs.promises, repository);
+  const base: ProjectFiles = await readProjectFiles(fs.promises, fixture);
+  const model = await readProjectFiles(fs.promises, repository);
   const annotation = annotationCards[card];
-  const actual = projectFiles(annotation ? withoutAnnotations(model) : model);
+  const actual = fileContents(annotation ? withoutAnnotations(model) : model);
   let best: { name: string; diff: string[] } | undefined;
   for (const [name, apply] of Object.entries(alternatives)) {
     const expected = { document: structuredClone(base.document), files: new Map(base.files) };
     apply(expected, model);
-    const diff = differences(projectFiles(expected), actual);
+    const diff = differences(fileContents(expected), actual);
     if (!best || diff.length < best.diff.length) best = { name, diff };
   }
   const diff = [...best!.diff, ...(annotation ? checkAnnotation(model, annotation(base)) : [])];

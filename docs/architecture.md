@@ -16,6 +16,11 @@ cold-open/
 │                   changes, the write-ahead journal, Git history, and
 │                   ProjectSession (session.ts), the API that the UI, scripts,
 │                   and agents share.
+│  ├─ project.ts    The model: a tree, whose text fields hold only text IDs,
+│  │                and the words of each text by ID.
+│  ├─ files.ts      Converts a project to and from project.json and files/,
+│  │                for import, export, and Git. Nothing else in the core
+│  │                knows which texts are in files.
 │  ├─ storage.ts    ProjectStorage: how a session saves edits and looks at
 │  │                history. The tools know nothing else about storage.
 │  ├─ git-storage.ts  Provides it for a Git repository, with journal.ts and

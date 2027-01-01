@@ -67,8 +67,8 @@ can work much as they do now.
 
 ### Text IDs
 
-Each text has its own permanent UUID. The tree says which text belongs to which
-field:
+Each text has its own permanent ID. The tree says which text belongs to which
+field. The [core](../core/project.ts) uses this form too:
 
 ```json
 {
@@ -84,6 +84,10 @@ name is the text ID. These names cannot be changed, so a name that included the
 field would force us to copy text whenever a type guide renamed a field. With text IDs, renaming a field or moving
 a node changes only the tree.
 
+- An ID identifies a text, whatever its words are, so it stays the same when they
+  change. It is not a hash. Code should compare IDs, but never read meaning into them.
+- New texts get random UUIDs. A text imported from files gets the ID
+  `<node $id>/<field>`, so importing the same project twice gives the same IDs.
 - Each text ID appears exactly once in a draft, in its tree or as the body of an
   annotation.
 - Copying a node gives its texts new IDs.
@@ -92,7 +96,8 @@ a node changes only the tree.
 - Agents use addresses such as `script/acts/act-i/title` and never see text IDs.
 
 An annotation's saved copy of the words it was attached to is a fixed record,
-not an editable text, so it has no text ID.
+not an editable text, so it has no text ID in a draft. The core, which still keeps
+annotations in the tree, gives it one.
 
 ## Editing text
 
@@ -450,7 +455,8 @@ commits later if that becomes useful.
 
 | Now | Change |
 | --- | --- |
-| Texts are identified by node `$id` and field | Add text IDs, and match fields by them in [changes.ts](../core/changes.ts) |
+| [changes.ts](../core/changes.ts) matches texts by node `$id` and field | Match them by text ID, once type guides can rename fields. Until then the two give the same result. |
+| [files.ts](../core/files.ts) converts projects to and from files | Used only to import and export |
 | [session.ts](../core/session.ts) holds the agent tools, and uses a small [storage interface](../core/storage.ts) | Put Postgres behind it. [git-storage.ts](../core/git-storage.ts) is behind it now. Agent workspaces need only memory. |
 | It rejects an edit after any other change | Reject only real conflicts |
 | [history.ts](../core/history.ts) reads and writes Git commits | Read and write versions |
@@ -497,14 +503,13 @@ For the agent, reading, searching, and editing stay the same. Four tools in
 Each step leaves the tests passing and can be committed separately.
 
 1. **Finish the [`agent-landing` spike](../spikes/agent-landing/README.md).** Can agent
-   work be merged into a draft, and undone, while people type? Its first stage is the
-   merge, which works only in memory and is written. The spike does not need steps 2
-   or 3, because the agent can work on a copy in memory with today's tools.
+   work be merged into a draft, and undone, while people type? It can. All five stages are
+   built, and we are trying its page by hand.
 2. **Separate the tools from storage.** Done: `session.ts` holds only the tools, and
    [git-storage.ts](../core/git-storage.ts) keeps the Git code behind an interface.
    Behavior did not change.
-3. **Extend the model.** Add text IDs, edits by `$id`, and putting back a removed
-   node.
+3. **Extend the model.** Text IDs are done. Still to do: edits by `$id`, and putting
+   back a removed node.
 4. **Move the merge into the core**, as `core/merge.ts`, with its tests.
 5. **Build the service.** Rewrite the `live-draft` spike's storage, live editing, and
    crash tests to production standard. Add import and export, sign-in, and checks on

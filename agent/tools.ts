@@ -95,8 +95,8 @@ export const toolDefinitions: readonly FunctionTool[] = [
     + '@dinner/beats. Sibling slugs must be unique once the whole edit is applied, so one edit can swap two. '
     + 'Annotations follow the text they cover: replaceText keeps them attached, while setField and retitle replace a '
     + 'whole field and detach its annotations. To change only some occurrences of a repeated phrase, quote more context '
-    + 'or use lines; dryRun shows what would change. The result has changes (with a diff and changed words for text), '
-    + 'notes, and files; it shows exactly what changed, so there is no need to read again to check an edit. no_match '
+    + 'or use lines; dryRun shows what would change. The result has changes (with a diff and changed words for text) '
+    + 'and notes; it shows exactly what changed, so there is no need to read again to check an edit. no_match '
     + 'means find was not found; ambiguous_match lists candidates with context.', {
       operations: {
         type: 'array', description: 'Operations applied in order.',

@@ -1,6 +1,7 @@
 import { mapAnchor } from '../../core/annotations.ts';
 import type { TextChange, TextRange } from '../../core/annotations.ts';
-import { freeSlug, textsWithin } from './structure.ts';
+import { textsWithin } from '../../core/project.ts';
+import { freeSlug } from './structure.ts';
 import { mergeText } from './text.ts';
 import type { MergedText, TextConflict } from './text.ts';
 import type { Node, Tree } from './tree.ts';

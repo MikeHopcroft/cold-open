@@ -93,10 +93,9 @@ export async function authorTurn(session: ProjectSession): Promise<AuthorResult>
   await edit(session, { op: 'retitle', node: i9, title: 'I.9 - Off to the Country' });
   assert.equal((session.read({ address: i9 }) as Json).fields.title, 'I.9 - Off to the Country');
 
-  // 5. Freshen the slug: same identity, new address, only project.json written.
+  // 5. Freshen the slug: same identity, new address.
   const step5 = await edit(session, { op: 'freshenSlug', node: i9 });
   assert.deepEqual(step5.changes.map((change: Json) => [change.kind, change.from, change.to]), [['slugChanged', i9, i9Fresh]]);
-  assert.deepEqual(step5.files.written, ['project.json']);
   assert.equal(idAt(session, i9Fresh), sceneIds.i9);
 
   // 6. Swap two sibling slugs in one batch; a separate collision is refused and writes nothing.
@@ -110,8 +109,7 @@ export async function authorTurn(session: ProjectSession): Promise<AuthorResult>
   assert.equal(idAt(session, i10), sceneIds.i10);
 
   // 7. Move I.10 to the start of Act II: identity kept, both acts otherwise in their old order.
-  const step7 = await edit(session, { op: 'move', node: i10, toCollection: scenes.actII, atStart: true });
-  assert.deepEqual(step7.files.written, ['project.json']);
+  await edit(session, { op: 'move', node: i10, toCollection: scenes.actII, atStart: true });
   const order = { actI: ids(session, scenes.actI), actII: ids(session, scenes.actII) };
   assert.deepEqual(order.actI, act1Before.filter((id) => id !== sceneIds.i10));
   assert.deepEqual(order.actII, [sceneIds.i10, ...act2Before]);

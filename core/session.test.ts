@@ -4,9 +4,9 @@ import * as fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ProjectSession } from './session.ts';
-import { loadProject, ProjectError, projectFormat } from './project.ts';
+import { fromFiles, loadProject } from './files.ts';
+import { ProjectError, projectFormat } from './project.ts';
 import type { ProjectModel, Schema } from './project.ts';
-import type { FileChange } from './storage.ts';
 
 const fixture = fileURLToPath(new URL('../fixtures/earnest', import.meta.url));
 const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
@@ -68,7 +68,7 @@ test('read summarizes a node and returns numbered text lines with continuation',
   const summary: any = session.read({ address: scene });
   assert.equal(summary.fields.title, 'I.1 - Cucumber Sandwiches and Marriage');
   assert.deepEqual({ ...summary.fields.text, preview: undefined }, {
-    address: `${scene}/text`, storage: 'file', format: 'txt', lineCount: 73, preview: undefined,
+    address: `${scene}/text`, lineCount: 73, preview: undefined,
   });
   assert.match(summary.fields.text.preview, /^Morning-room in Algernon’s flat/);
   assert.deepEqual(summary.children.beats, { address: `${scene}/beats`, kind: 'collection', type: 'beat', count: 4 });
@@ -213,13 +213,14 @@ test('a session can use another schema, such as a flat list of beats', () => {
     types: { draft: { beats: { kind: 'collection', type: 'beat' } }, beat: { text: { kind: 'text' } } },
   };
   const beat = (slug: string, text: string) => ({ $id: randomUUID(), $slug: slug, text });
-  const model = {
+  const files = {
     document: {
       $format: projectFormat, $id: randomUUID(),
       beats: [beat('opening', 'Lane arranges tea.'), beat('arrival', 'Jack arrives as Ernest.')],
     },
     files: new Map<string, string>(),
   };
+  const model = fromFiles(files, schema);
   const session = new ProjectSession(model, schema);
   assert.deepEqual((session.describe() as any).types, ['draft', 'beat']);
   assert.deepEqual((session.outline({ address: 'beats' }) as any).entries.map((entry: any) => entry.fields.text),
@@ -269,16 +270,20 @@ test('invoke validates tools and arguments and returns the contract error shape'
 });
 
 test('a session can edit a project that is kept only in memory', async () => {
-  const saved: { model: ProjectModel; files: readonly FileChange[] }[] = [];
+  const saved: { before: ProjectModel; after: ProjectModel }[] = [];
   const session = new ProjectSession(await loadProject(fs.promises, fixture), undefined, {
-    save: async (model, files) => { saved.push({ model, files }); },
+    save: async (before, after) => { saved.push({ before, after }); },
   });
   const retitle = (title: string, dryRun = false) =>
     session.edit({ revision: session.revision, operations: [{ op: 'retitle', node: scene, title }], dryRun });
-  const result: any = await retitle('Tea');
-  assert.deepEqual(result.files, { written: ['project.json'] });
-  assert.deepEqual(saved.map(({ files }) => files.map(({ path }) => path)), [['project.json']]);
-  assert.equal(saved[0]!.model, session.model);
+  const start = session.model;
+  await retitle('Tea');
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]!.before, start);
+  assert.equal(saved[0]!.after, session.model);
+  const title = '25c96788-3df6-4aa7-a532-ccc5064303e8/title';
+  assert.equal(session.model.texts.get(title), 'Tea', 'the text keeps its ID');
+  assert.equal(start.texts.get(title), 'I.1 - Cucumber Sandwiches and Marriage', 'the old model is untouched');
   assert.equal((session.read({ address: scene }) as any).fields.title, 'Tea');
 
   await retitle('Tea');

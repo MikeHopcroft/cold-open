@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { textsWithin } from '../../core/project.ts';
 import { merge } from './merge.ts';
 import type { Conflict, Merged, Snapshot } from './merge.ts';
-import { textsWithin } from './structure.ts';
 import { mergeText } from './text.ts';
 import { annotate, check, earnest, randomEdit, randomFrom, replace, restructure, slips, withUniqueWords } from './test-support.ts';
 import { assertValidDraft } from './tree.ts';

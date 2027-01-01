@@ -4,12 +4,13 @@ import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { mapAnchor } from '../../core/annotations.ts';
-import { loadProject } from '../../core/project.ts';
+import { loadProject } from '../../core/files.ts';
+import { textsWithin } from '../../core/project.ts';
 import type { Merged, PlacedAnnotation, Snapshot } from './merge.ts';
 import type { DraftStore } from './store.ts';
-import { decide, textsWithin } from './structure.ts';
+import { decide } from './structure.ts';
 import type { Change } from './structure.ts';
-import { indexTree, nodesWithin, toTree } from './tree.ts';
+import { indexTree, nodesWithin } from './tree.ts';
 import type { Node } from './tree.ts';
 
 // Unlike the one in Node, this can drop a connection without a goodbye.
@@ -46,7 +47,8 @@ export async function work(store: DraftStore, draft: string, change: (snapshot: 
 
 /** The Earnest fixture as a new draft. */
 export async function earnest(): Promise<Snapshot> {
-  return { ...toTree(await loadProject(fs, fileURLToPath(new URL('../../fixtures/earnest', import.meta.url)))), annotations: [] };
+  const { document, texts } = await loadProject(fs, fileURLToPath(new URL('../../fixtures/earnest', import.meta.url)));
+  return { tree: document, texts, annotations: [] };
 }
 
 /** A small generator whose results can be repeated. */

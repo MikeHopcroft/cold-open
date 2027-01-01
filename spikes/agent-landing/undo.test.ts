@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { textsWithin } from '../../core/project.ts';
 import { DraftClient } from './client.ts';
 import { Database } from './database.ts';
 import { merge } from './merge.ts';
@@ -8,7 +9,6 @@ import type { Conflict, Snapshot } from './merge.ts';
 import { startServer } from './server.ts';
 import { DraftStore } from './store.ts';
 import type { StoreOptions } from './store.ts';
-import { textsWithin } from './structure.ts';
 import {
   annotate, check, earnest, pause, placeAt, randomEdit, randomFrom, replace, restructure, rewrite, slips, storedDocument, until, withUniqueWords, work, wordsOf,
 } from './test-support.ts';

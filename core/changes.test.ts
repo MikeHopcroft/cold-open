@@ -4,20 +4,21 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compareProjects, textDiff } from './changes.ts';
-import { defaultSchema, loadProject } from './project.ts';
+import { loadProject } from './files.ts';
+import { defaultSchema } from './project.ts';
 import type { ProjectModel } from './project.ts';
 
 const fixture = fileURLToPath(new URL('../fixtures/earnest', import.meta.url));
-const sceneFile = 'files/25/25c96788-3df6-4aa7-a532-ccc5064303e8/text.txt';
+const sceneText = '25c96788-3df6-4aa7-a532-ccc5064303e8/text';
 const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
 
-function copy(model: ProjectModel): { document: any; files: Map<string, string> } {
-  return { document: structuredClone(model.document), files: new Map(model.files) };
+function copy(model: ProjectModel): { document: any; texts: Map<string, string> } {
+  return { document: structuredClone(model.document), texts: new Map(model.texts) };
 }
 
 test('textDiff produces unified hunks with two context lines and word changes', async () => {
   const base = await loadProject(fs.promises, fixture);
-  const before = base.files.get(sceneFile)!;
+  const before = base.texts.get(sceneText)!;
   const after = before.replace('I didn’t think it polite', 'I didn’t think it proper');
   const result = textDiff(before, after);
   assert.equal(result.diff, [
@@ -65,14 +66,15 @@ test('compareProjects reports node identity changes and field changes', async ()
   const after = copy(before);
   const acts = after.document.script.acts;
   const [actI, actII] = acts;
-  actI.scenes[0].title = 'I.1 - Cucumber Sandwiches';
-  after.files.set(sceneFile, after.files.get(sceneFile)!.replace('polite', 'proper'));
+  after.texts.set(actI.scenes[0].title.$text, 'I.1 - Cucumber Sandwiches');
+  after.texts.set(sceneText, after.texts.get(sceneText)!.replace('polite', 'proper'));
   const moved = actI.scenes.splice(8, 1)[0];
   actII.scenes.unshift(moved);
   actI.scenes[1].$slug = 'i-2-the-cigarette-case';
   actI.scenes.splice(2, 2, actI.scenes[3], actI.scenes[2]);
   const removedBeat = actI.scenes[0].beats.pop();
-  actI.scenes[0].beats.push({ $id: randomUUID(), $slug: 'a-new-beat', text: 'A new beat.' });
+  actI.scenes[0].beats.push({ $id: randomUUID(), $slug: 'a-new-beat', text: { $text: 'new' } });
+  after.texts.set('new', 'A new beat.');
   const changes = compareProjects(before, after, defaultSchema);
   const summary = changes.map((change) => [change.kind, change.address ?? change.to]);
   assert.deepEqual(summary, [
