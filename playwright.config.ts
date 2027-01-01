@@ -13,7 +13,7 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'], channel: 'chromium' } },
   ],
   webServer: {
-    command: 'node dist/cli.js --port 4173',
+    command: 'node dist/server/cli.js --port 4173',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: false,
     timeout: 15_000,

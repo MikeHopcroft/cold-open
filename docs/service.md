@@ -1,7 +1,7 @@
 # The service
 
-**Status: agreed for stage 1. The [open decisions](#open-decisions) come later.** This is
-the design for step 5 of the
+**Status: stage 1 is built. The [open decisions](#open-decisions) come later.** This is the
+design for step 5 of the
 [next steps](collaboration.md#next-steps): how we build the service that
 [collaboration.md](collaboration.md) describes. It covers what that document leaves open
 and what the spikes did not need.
@@ -37,10 +37,13 @@ live/               Browser and Node: how they talk to each other.
 server/             Node only.
 ├─ cli.ts           Starts it.
 ├─ http.ts          The page, the API, and passing /live to live editing.
-├─ database.ts      Connections, transactions, and changes to the tables.
-├─ drafts.ts        A draft in Postgres: its text, tree, and annotations.
+├─ database.ts      Connections, transactions, and the tables.
+├─ drafts.ts        A live draft: loading and locking it, and folding.
+├─ edits.ts         Saving what people type.
 ├─ versions.ts      Saving, reading, and restoring versions.
 ├─ policy.ts        When to save a version, and when to fold edits.
+├─ housekeeping.ts  Does what the policy says, regularly.
+├─ timings.ts       Records how long work takes.
 ├─ stats.ts         A report on what is stored, and how fast it is.
 ├─ live.ts          Live editing, through Hocuspocus.
 ├─ structure.ts     Which structural edits are allowed.
@@ -69,6 +72,8 @@ The tables are those of the `agent-landing` spike, with these changes:
 | Each text edit records the first version that includes it | It says who wrote what in each version |
 | Each version records why it was saved | The history can say "before Ana deleted a scene" |
 | Mark folded edits, instead of deleting them | See [below](#keeping-every-edit) |
+| Store a draft's first text as an edit too | Otherwise the edits alone are not enough to build a snapshot again |
+| Each text edit records how many characters it added and deleted | The policy and the report need it |
 | Give an annotation's body a random text ID | The spike builds it from the annotation's ID |
 
 Runs, landings, and conversations come with step 6.
@@ -84,8 +89,8 @@ folded into the snapshot now and then. Folding marks them, and does not delete t
 - **A mistake in folding cannot lose anyone's writing.** The snapshot can be built again.
 - **Any moment can be recovered**, not only the saved versions. That suits our first
   priority, text that its author could never write again. At first this is done by hand.
-- **It costs little.** An hour of steady typing adds about 1.2 MB, so a thousand hours
-  is about 1.2 GB.
+- **It costs little.** An hour of steady typing takes about 1.4 MB on disk, so a thousand
+  hours is about 1.4 GB. Until Postgres cleans up after itself, it can briefly be more.
 - **It slows nothing down.** With 2 million folded edits in the table, loading 10,000
   others took 4.3 ms instead of 3.7 ms.
 
@@ -108,35 +113,28 @@ until we need it.
 | When someone asks an agent for something, and when its work lands | As in the spikes |
 
 **An idle draft gets no more versions.** If nothing has changed since the last one, none
-is saved. Steady writing makes four an hour, of about 25 KB each, which is less than the
-edits themselves take.
+is saved. Steady writing in *Earnest* makes four an hour, of about 40 KB each, which is much
+less than the edits themselves take.
 
-**One function decides.** It gets what is about to happen and a record of the draft's
-activity, and returns the reason to save a version now, or nothing:
+**One file decides.** `policy.ts` holds all the times and limits, and nothing else knows
+them. A new rule, such as "after 2,000 new characters", changes only that file. It answers
+three questions:
 
-```ts
-interface Activity {
-  readonly versionAt: Date;             // When the last version was saved.
-  readonly firstEditAt: Date | null;    // The first and last edits since then, if any.
-  readonly lastEditAt: Date | null;
-  readonly edits: number;
-  readonly added: number;               // Characters.
-  readonly deleted: number;
-}
+| Function | It gets | Asked |
+| --- | --- | --- |
+| `beforeEdit` | How many characters the edit adds and deletes | Before every edit |
+| `versionDue` | What happened since the last version: the times of the first and last edits, how many there were, and the characters added and deleted | Every 30 seconds, for each draft with edits that no version has |
+| `foldDue` | How many edits would be applied to load the draft, at first 10,000 | After saving a version |
 
-function versionDue(next: Event, activity: Activity, now: Date): Reason | undefined;
-```
-
-- It is asked before every edit and every risky change, and every 30 seconds for each
-  draft with edits that no version has. Asking costs almost nothing.
-- All the times and limits are in `policy.ts`, and nothing else knows them. A new rule,
-  such as "after 2,000 new characters", changes only that file.
-- The activity is passed in, not kept inside the function. Tests can then try any
-  situation without waiting, and after a restart the server can work it out again from
-  the edits in Postgres.
+- These functions remember nothing, so tests can try any situation without waiting.
+- **Nothing is kept in the server's memory either.** One query gets the activity of every
+  draft from the edits themselves. So a server that starts again carries on where the last
+  one stopped, and saves any version that was due meanwhile.
 - The reason is saved with the version, so we can see which rules are useful.
-
-The same file decides when to fold, at first after 10,000 edits.
+- Before restoring a version or deleting a node, a version is always saved, whatever the
+  policy says. Both happen in one transaction, so that nothing typed in between is lost.
+- Moving or renaming a node, or changing a note, does not count as activity yet. Stage 4
+  has to add that.
 
 **Large deletions** are measured before the edit is stored. We tried this on *Earnest*: it
 took under 0.2 ms for ordinary typing and about 2 ms when the longest scene was deleted. A
@@ -146,14 +144,12 @@ An earlier rule was to save when a text shrank by 30% from its peak, which was a
 to catch slow deletion. The 15-minute rule does that, except for words that were both
 written and slowly deleted between two versions. Those are still in the edits.
 
-If the server stops before a version was due, it saves one when it starts again.
-
 **How the history looks** is for the client. With versions this often, it will need to
 group them, for example by day and by person.
 
 ### Measuring
 
-`node server/stats.ts` prints a report, so that we can judge these choices on real use:
+`DATABASE_URL=… node server/stats.ts` prints a report, so that we can judge these choices on real use:
 
 | Question | What it shows | From |
 | --- | --- | --- |
@@ -163,7 +159,7 @@ group them, for example by day and by person.
 
 Most of this is already in the tables, which need no extra code to record it. The server
 adds only the times, as one row an hour for each kind of work. The report never
-includes anyone's words.
+includes anyone's words, or the names of projects.
 
 ## Live editing
 
@@ -250,7 +246,7 @@ Each stage leaves the tests passing, and can be one or two commits.
 
 | | Build | Done when |
 | --- | --- | --- |
-| 1 | **Storage:** tables, text edits, versions, folding, restoring, the policy, and the report | No edit that was confirmed is lost, wherever the server is killed. A snapshot can be rebuilt from the edits alone. |
+| 1 | **Storage** (done): tables, text edits, versions, folding, restoring, the policy, and the report | No edit that was confirmed is lost, wherever the server is killed. A snapshot can be rebuilt from the edits alone. |
 | 2 | **Import and export** of a folder, from the command line | *Earnest* comes back out exactly as it went in |
 | 3 | **Live editing** on the app's own server, with `npm run dev` | The spike's tests of "Saved", reconnecting, and crashes pass. A second server waits for the first. |
 | 4 | **Structural edits, deleting and restoring, and annotations** | The spike's tests pass, including the random ones |
@@ -261,7 +257,7 @@ Each stage leaves the tests passing, and can be one or two commits.
 - Importing keeps only the words that each annotation was attached to, not the whole text
   around them as it once was. The importer becomes its author, because files do not say
   who wrote it.
-- The crash tests need Postgres, so `npm test` will take longer, perhaps 20 seconds more.
+- The crash tests need Postgres, so `npm test` takes longer: about 20 seconds in all.
 
 ## Not covered
 

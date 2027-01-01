@@ -299,7 +299,7 @@ and the Yjs document about 140 KB. A draft that has been edited therefore adds
 about 170 KB. The Yjs document cannot be shared, because each draft's copy changes
 independently.
 
-An hour of steady typing by one author adds about 1.2 MB of text edits, which
+An hour of steady typing by one author adds about 1.4 MB of text edits, which
 we keep. While that draft is open, it takes about 0.8 MB of the server's memory.
 Deleted text leaves a small trace in the Yjs document, so an old draft grows slowly.
 The [spike](../spikes/live-draft/README.md#size-and-memory) has the measurements.
@@ -522,7 +522,8 @@ Each step leaves the tests passing and can be committed separately.
 4. **Move the merge into the core.** Done: it is in [merge.ts](../core/merge.ts) and
    [textmerge.ts](../core/textmerge.ts), with its tests, and the spike uses it from there.
    What it does has not changed.
-5. **Build the service**, as [service.md](service.md) describes. Rewrite the `live-draft` spike's storage, live editing, and
+5. **Build the service**, as [service.md](service.md) describes. Its first stage, storage,
+   is done. Rewrite the `live-draft` spike's storage, live editing, and
    crash tests to production standard. Add import and export, sign-in, and checks on
    the messages that browsers send.
 6. **Connect the agent.** Add workspaces, landing, undo, and conversations.

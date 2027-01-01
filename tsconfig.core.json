@@ -4,6 +4,6 @@
     "lib": ["ES2023"],
     "types": []
   },
-  "include": ["core/**/*.ts", "agent/**/*.ts"],
+  "include": ["core/**/*.ts", "agent/**/*.ts", "live/**/*.ts"],
   "exclude": ["**/*.test.ts", "agent/node/**"]
 }

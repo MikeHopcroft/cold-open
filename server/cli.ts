@@ -28,7 +28,7 @@ Press Ctrl+C to stop the server.`);
 
   if (values.version) {
     const metadata: unknown = JSON.parse(
-      await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+      await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
     );
     if (
       typeof metadata !== 'object' ||

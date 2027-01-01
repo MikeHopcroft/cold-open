@@ -40,6 +40,8 @@ addresses that only work on one network.
 | `npm run test:e2e` | If you changed `client/` or `server/` |
 | `npm test` and `npm run test:page`, in `spikes/agent-landing` | If you changed that spike, or something in `core/` that it uses |
 
+- If you changed how the server stores anything, also run the crash tests for longer. See
+  [CONTRIBUTING.md](CONTRIBUTING.md#commands).
 - `test:browser` prints a ✘ for its sixth test even when everything passes, because
   that test is expected to fail. Go by the summary line.
 - **Break your own code to check the tests.** For each rule that you add or move, break

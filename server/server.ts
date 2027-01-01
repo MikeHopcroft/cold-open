@@ -65,7 +65,7 @@ async function serve(
   response.end(request.method === 'HEAD' ? undefined : body);
 }
 
-export function createAppServer(assets = new URL('./client/', import.meta.url)) {
+export function createAppServer(assets = new URL('../client/', import.meta.url)) {
   const assetDirectory = resolve(fileURLToPath(assets));
   return createServer((request, response) => {
     serve(request, response, assetDirectory).catch((error: unknown) => {

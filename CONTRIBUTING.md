@@ -24,8 +24,8 @@ each version needs its own Chromium. On Linux, add `--with-deps`.
 - `npm run typecheck`: check application, configuration, and test types,
   including the core's browser-and-Node configuration.
 - `npm test`: build; run the core, agent, test-support, and fixture unit
-  tests; test HTTP serving and the core's type boundaries; and install and
-  launch a packed tarball from outside the repository.
+  tests; test HTTP serving, storage, and the core's type boundaries; and install
+  and launch a packed tarball from outside the repository.
 - `npm run test:e2e`: build and run Chromium tests against the packaged-style
   HTTP server. Tests use full Chromium in headless mode. Playwright starts and
   stops the server automatically.
@@ -39,6 +39,17 @@ packages than you have.
 
 Coding agents follow [AGENTS.md](AGENTS.md).
 
+The storage tests start a temporary Postgres from the npm package
+`embedded-postgres`. To use another copy, set `POSTGRES_BIN` to the folder that
+holds `initdb` and `postgres`. Some of them kill the server at every step, and at
+random. After changing the storage code, run more of those:
+
+```sh
+KILLS=200 node --test server/crash.test.ts   # about 4 minutes
+```
+
+On a Mac, put `caffeinate -i` in front, because sleep makes them fail.
+
 ## Where things go
 
 Client source lives in `client/src/`, the CLI and HTTP server in `server/`,
@@ -48,10 +59,9 @@ browser tests in `tests/e2e/` and the package smoke test in
 `tests/package.test.ts`. See the [architecture](docs/architecture.md) for
 the full layout.
 
-The server currently serves static frontend assets only; there is no
-application API, database, or AI integration. React is bundled at build time,
-and the server uses Node.js built-ins with no production dependencies. Add a
-library as a regular dependency only when compiled server code imports it;
+The server currently serves static frontend assets only. The storage code beside it
+is not connected yet, and there is no API or AI integration. React is bundled at
+build time. Add a library as a regular dependency only when compiled server code imports it;
 see [dependencies](docs/architecture.md#dependencies).
 
 ## Running the agent

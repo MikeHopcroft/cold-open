@@ -60,7 +60,7 @@ test('the packed package installs and runs outside the repository', { timeout: 1
   assert(!output.some((name) => name.includes('.test.')));
 
   const cli = process.platform === 'win32'
-    ? join(installed, 'dist', 'cli.js')
+    ? join(installed, 'dist', 'server', 'cli.js')
     : join(directory, 'node_modules', '.bin', 'cold-open');
   assert.match(run(process.execPath, [cli, '--help'], directory), /Usage: cold-open/);
   assert.equal(run(process.execPath, [cli, '--version'], directory), '0.0.1');

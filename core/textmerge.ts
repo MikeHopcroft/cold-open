@@ -101,8 +101,8 @@ function realign(a: Encoded, b: Encoded, changes: readonly Span[]): Span[] {
   });
 }
 
-/** The changed words, each change as small as it can be. */
-function wordChanges(before: string, after: string): TextChange[] {
+/** What turns one text into the other, in whole words. Each change is as small as it can be. */
+export function wordChanges(before: string, after: string): TextChange[] {
   if (before === after) return [];
   // Each distinct token becomes one character, so that a character diff compares words.
   const codes = new Map<string, string>();

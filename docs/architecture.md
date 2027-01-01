@@ -53,8 +53,20 @@ cold-open/
 │                   checks it against the original source in spikes/earnest.
 ├─ client/          The React web client, built with Vite. Later it hosts the
 │                   project worker and the agent.
-├─ server/          The CLI and HTTP server, Node only. Later it serves /git/
-│                   and forwards /model/.
+├─ live/            Browser and Node: what the browser and the server share for
+│                   live editing. Separate from the core because it needs Yjs.
+│  └─ anchors.ts    Where an annotation is attached, as Yjs positions.
+├─ server/          Node only: the CLI, the HTTP server, and storage in Postgres,
+│  │                as service.md describes. The CLI does not use storage yet.
+│  ├─ database.ts   Connections, transactions, and the tables.
+│  ├─ drafts.ts     A live draft: loading and locking it, and folding.
+│  ├─ edits.ts      Saving what people type.
+│  ├─ versions.ts   Saving, reading, and restoring versions.
+│  ├─ policy.ts     When to save a version and when to fold. housekeeping.ts
+│  │                does it.
+│  ├─ stats.ts      A report on what is stored. timings.ts records how long
+│  │                work takes.
+│  └─ projects.ts   Projects and people.
 ├─ tests/           Tests that span the app, rather than one module.
 │  ├─ boundaries.test.ts   checks that core code cannot use Node or the DOM,
 │  │                       and that the agent tools do not reach Git
@@ -65,7 +77,8 @@ cold-open/
 │  │                       Playwright (core.spec.ts); see browser-storage.md
 │  └─ support/             Node-only helpers for tests: workspace.ts creates
 │                          disposable fixture repositories with guarded cleanup,
-│                          and merge.ts makes random edits and checks merges
+│                          merge.ts makes random edits and checks merges, and
+│                          postgres.ts runs a temporary Postgres
 ├─ docs/            Design notes and this document.
 └─ spikes/          Frozen experiments. Not part of the application.
 ```
@@ -74,11 +87,11 @@ cold-open/
 
 | Configuration | Checks | Types available |
 | --- | --- | --- |
-| [tsconfig.core.json](../tsconfig.core.json) | `core/` and `agent/`, except tests and `agent/node/` | ES2023 and [core/env.d.ts](../core/env.d.ts) only |
+| [tsconfig.core.json](../tsconfig.core.json) | `core/`, `live/`, and `agent/`, except tests and `agent/node/` | ES2023 and [core/env.d.ts](../core/env.d.ts) only |
 | [tsconfig.json](../tsconfig.json) | `server/`, `tests/`, `eval/`, `agent/`, `fixtures/`, core tests, tool configs | ES2023 and Node |
 | [tsconfig.client.json](../tsconfig.client.json) | `client/src/` | ES2023, DOM, Vite |
 | [tests/browser/tsconfig.json](../tests/browser/tsconfig.json) | the browser harness page and worker | as tsconfig.client.json |
-| [tsconfig.server.json](../tsconfig.server.json) | `server/`, compiled to `dist/` | as tsconfig.json |
+| [tsconfig.server.json](../tsconfig.server.json) | `server/`, compiled to `dist/` with what it uses of `core/` and `live/` | as tsconfig.json |
 
 `npm run typecheck` runs the first three; `npm run build` also compiles the
 server.
