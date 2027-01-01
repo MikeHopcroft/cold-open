@@ -102,8 +102,8 @@ class Draft {
     return this.#live(id);
   }
 
-  isRemoved(id: string): boolean {
-    return this.#removed.has(id);
+  has(id: string): boolean {
+    return this.#nodes.has(id);
   }
 
   /** Indexes a node and its descendants after they are added to the document. */
@@ -419,13 +419,53 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
       throw error;
     }
   }
+  const { model, addresses } = finish(draft, schema, placements);
+  for (const [label, { id }] of labels) notes.push(`${label} is ${addresses.get(id)} ($id ${id}).`);
+  return { model, notes };
+}
+
+/** The draft as a valid project, with its nodes' addresses. */
+function finish(draft: Draft, schema: Schema, placements: readonly Placement[]): { model: ProjectModel; addresses: Map<string, string> } {
   const model: ProjectModel = { document: draft.document, texts: draft.texts };
   const addresses = nodeAddresses(model, schema);
   refreshAnnotationPaths(model, addresses);
   assertNoCollisions(model, schema, placements, addresses);
   assertValidProject(model, schema);
-  for (const [label, { id }] of labels) notes.push(`${label} is ${addresses.get(id)} ($id ${id}).`);
-  return { model, notes };
+  return { model, addresses };
+}
+
+export interface Restoration {
+  /** The node as it was in the tree, with everything inside it. Its slug may be changed. */
+  readonly node: Readonly<Record<string, unknown>>;
+  /** The words of its texts, by ID. Any others are ignored. */
+  readonly texts: ReadonlyMap<string, string>;
+  /** Where to put it, as in an insert operation: last, unless `after` or `atStart` says otherwise. */
+  readonly collection: string;
+  readonly after?: string;
+  readonly atStart?: true;
+}
+
+/**
+ * Puts a removed node back with its original identities and texts, and returns
+ * the new model. It is not an edit operation, because only the service has what
+ * was removed, and agents must not choose identities. Annotations that were
+ * detached when the node was removed stay detached.
+ */
+export function restoreNode(base: ProjectModel, schema: Schema, { node, texts, ...place }: Restoration): ProjectModel {
+  const draft = new Draft(base);
+  const context: Context = { base, schema, draft, labels: new Map(), notes: [], index: 0 };
+  const op = withAddresses(place, () => nodeAddresses(base, schema));
+  const { array } = destination(context, string(op, 'collection'));
+  const present = [...indexNodes(node).keys()].find((id) => draft.has(id));
+  if (present !== undefined) throw invalid('The project already has a node with this $id.', { $id: present });
+  for (const id of textsWithin(node)) {
+    if (draft.texts.has(id)) throw invalid('The project already has a text with this ID.', { text: id });
+    const text = texts.get(id);
+    if (text === undefined) throw invalid('The words of a text are missing.', { text: id });
+    draft.texts.set(id, text);
+  }
+  array.splice(insertionIndex(context, op, array), 0, { ...node });
+  return finish(draft, schema, []).model;
 }
 
 const addressArguments = ['field', 'node', 'through', 'collection', 'toCollection', 'after'];

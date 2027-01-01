@@ -7,13 +7,14 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { memfs } from 'memfs';
-import { applyBatch } from './edit.ts';
+import { applyBatch, restoreNode } from './edit.ts';
 import { openRepository } from './git-storage.ts';
 import { ProjectSession } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
 import { fileContents, loadProject, readProjectFiles } from './files.ts';
 import { diffFiles } from './journal.ts';
 import { defaultSchema, ProjectError, resolveAddress, sameProject, walkProject } from './project.ts';
+import type { ProjectModel } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
 
@@ -658,6 +659,50 @@ test('edits can name nodes by $id wherever they take an address', async () => {
   await refused({ op: 'setField', field: `#${ids.get(scene)}/nothing`, value: '' }, { address: `${scene}/nothing` });
   const removal = byId({ op: 'remove', node: scene });
   await refused(byId({ op: 'retitle', node: scene, title: 'Tea' }), { $id: ids.get(scene), operation: 1 }, [removal]);
+});
+
+test('a removed node is put back with its original identities and texts', async () => {
+  const fixture = await loadProject(fs.promises, fileURLToPath(new URL('../fixtures/earnest', import.meta.url)));
+  const scenes = 'script/acts/act-i/scenes';
+  const before = applyBatch(fixture, defaultSchema, [
+    { op: 'annotate', field: `${scene}/text`, slug: 'reply', body: 'Check.', find: polite },
+  ]).model;
+  const act = (resolveAddress(before, 'script/acts/act-i') as any).id;
+  const second = (resolveAddress(before, `${scenes}/i-2-the-cigarette-case-and-bunburying`) as any).id;
+  const node = (resolveAddress(before, scene) as any).value;
+  const { model: removed } = applyBatch(before, defaultSchema, [{ op: 'remove', node: scene }]);
+  const restoration = { node, texts: before.texts, collection: `#${act}/scenes` };
+  const restore = (more: object = {}, base = removed) => restoreNode(base, defaultSchema, { ...restoration, ...more });
+
+  const restored = restore({ atStart: true });
+  assert.deepEqual((resolveAddress(restored, scene) as any).value, node);
+  assert.deepEqual(restored.document.script, before.document.script);
+  assert.deepEqual(restored.texts, before.texts);
+  const [annotation] = restored.document.annotations as any[];
+  assert.deepEqual([annotation.range, annotation.touched], [null, true], 'its annotations stay detached');
+  assert.throws(() => resolveAddress(removed, scene), 'the base is unchanged');
+
+  const position = (model: ProjectModel, address = scene) => (resolveAddress(model, address) as any).position;
+  assert.equal(position(restore({ after: `#${second}` })), 2);
+  assert.equal(position(restore()), 10);
+  const elsewhere = restore({ collection: 'script/acts/act-ii/scenes' });
+  assert.equal(resolveAddress(elsewhere, 'annotations/reply/target').kind, 'valueField');
+  assert.equal((elsewhere.document.annotations as any[])[0].target.$ref.path, `${scene.replace('act-i', 'act-ii')}/text`);
+
+  const taken = applyBatch(removed, defaultSchema, [{ op: 'setSlug', node: `#${second}`, slug: node.$slug }]).model;
+  const refused = (code: string, run: () => unknown, details?: Record<string, unknown>) => rejectsWith(code, async () => run(), details);
+  await refused('collision', () => restore({}, taken), { address: scene });
+  assert.equal(position(restore({ node: { ...node, $slug: 'tea' } }, taken), `${scenes}/tea`), 10);
+
+  await refused('invalid_argument', () => restore({}, before), { $id: node.$id });
+  const beat = node.beats[0];
+  await refused('invalid_argument', () => restore({ node: { ...beat, $id: randomUUID() }, collection: `#${second}/beats` }, before),
+    { text: beat.text.$text });
+  await refused('invalid_argument', () => restore({ texts: new Map([...before.texts].filter(([id]) => id !== node.title.$text)) }), { text: node.title.$text });
+  await refused('schema_violation', () => restore({ collection: `#${second}/beats` }));
+  await refused('not_found', () => restore({ collection: `#${node.$id}/beats` }), { $id: node.$id });
+  const operation = { op: 'restore', ...restoration };
+  await refused('invalid_argument', () => applyBatch(removed, defaultSchema, [operation]));
 });
 
 test('a crash after the journal is published is completed when the session reopens', async (t) => {

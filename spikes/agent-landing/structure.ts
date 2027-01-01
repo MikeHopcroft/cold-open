@@ -1,5 +1,5 @@
-import { applyBatch } from '../../core/edit.ts';
-import { assertValidProject, defaultSchema, deriveSlug, isValidSlug, maxSegmentLength, ProjectError, textsWithin, typeFields } from '../../core/project.ts';
+import { applyBatch, restoreNode } from '../../core/edit.ts';
+import { defaultSchema, deriveSlug, isValidSlug, maxSegmentLength, ProjectError, textsWithin, typeFields } from '../../core/project.ts';
 import { indexTree, nodesWithin, toModel } from './tree.ts';
 import type { Entry, Node, Tree } from './tree.ts';
 
@@ -217,14 +217,13 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
           outer ? { restore: outer.node } : {});
       }
       const place = change.to ?? item.place;
-      // The core only inserts new nodes, so an old one is put back here and then validated.
-      const next = structuredClone(tree) as Node;
-      const { members } = collection(place);
-      const target = indexTree(next).get(place.parent)!.node[place.field] as Node[];
-      const after = place.after === null ? 0 : target.findIndex((member) => member.$id === place.after) + 1 || target.length;
-      target.splice(after, 0, { ...item.subtree, $slug: freeSlug(item.subtree.$slug!, members) });
-      assertValidProject(toModel(next));
-      return { node: change.node, tree: next };
+      const { address, members } = collection(place);
+      const after = members.some((member) => member.$id === place.after) ? { after: `#${place.after}` } : {};
+      return { node: change.node, tree: restoreNode(toModel(tree), defaultSchema, {
+        node: { ...item.subtree, $slug: freeSlug(item.subtree.$slug!, members) },
+        texts: new Map([...textsWithin(item.subtree)].map((id) => [id, ''])),
+        collection: address, ...(place.after === null ? { atStart: true } : after),
+      }).document };
     }
   }
 }
