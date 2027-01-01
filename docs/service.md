@@ -1,0 +1,270 @@
+# The service
+
+**Status: agreed for stage 1. The [open decisions](#open-decisions) come later.** This is
+the design for step 5 of the
+[next steps](collaboration.md#next-steps): how we build the service that
+[collaboration.md](collaboration.md) describes. It covers what that document leaves open
+and what the spikes did not need.
+
+## Summary
+
+- One Node server provides the page, the API, and live editing on one port. All state is
+  in Postgres.
+- Most of the code exists. The `live-draft` and `agent-landing` spikes tested it, and we
+  port it with its crash tests.
+- For now, **no edit is ever deleted**, except with its whole project.
+- A version is saved 5 minutes after the last edit, every 15 minutes while people keep
+  editing, and before anything risky. One function decides, so the rules are easy to change.
+- Only one server runs at a time, and Postgres makes sure of it.
+- Messages from browsers are checked. Bad characters in someone's writing are corrected,
+  and never stop it from being saved.
+
+## Open decisions
+
+| Decision | Recommendation | Needed before |
+| --- | --- | --- |
+| Whether the published package needs a separate Postgres | [Yes, for now](#running-it) | Stage 3 |
+| Who may do what in a project | [Members edit everything, and owners manage it](#people-and-access) | Stage 5 |
+| How people sign in, and where it is hosted | None yet. See [below](#people-and-access). | Stage 5 |
+
+## Parts
+
+```text
+live/               Browser and Node: how they talk to each other.
+├─ messages.ts      Every message, and the checks on it.
+├─ anchors.ts       Where annotations are attached, as Yjs positions.
+└─ connection.ts    A browser's live copy of a draft, and what "Saved" means.
+server/             Node only.
+├─ cli.ts           Starts it.
+├─ http.ts          The page, the API, and passing /live to live editing.
+├─ database.ts      Connections, transactions, and changes to the tables.
+├─ drafts.ts        A draft in Postgres: its text, tree, and annotations.
+├─ versions.ts      Saving, reading, and restoring versions.
+├─ policy.ts        When to save a version, and when to fold edits.
+├─ stats.ts         A report on what is stored, and how fast it is.
+├─ live.ts          Live editing, through Hocuspocus.
+├─ structure.ts     Which structural edits are allowed.
+├─ projects.ts      Projects, import, and export.
+└─ people.ts        Who someone is, and what they may do.
+```
+
+`live/` is separate from `core/`, because it depends on Yjs and Hocuspocus, and the core
+should not. The server's tests use `connection.ts` too, so they test what browsers will
+run.
+
+**What goes over which connection.** Text, cursors, structural edits, and annotations use
+the WebSocket, because their order matters. Everything else uses ordinary HTTP requests:
+listing and creating projects, listing and reading versions, restoring one, import, and
+export.
+
+## Storage
+
+The tables are those of the `agent-landing` spike, with these changes:
+
+| Change | Why |
+| --- | --- |
+| Add `person`, `project`, and `member`. Each draft belongs to a project and has a name. | The spike had only drafts |
+| Record people by ID, not by name | Names change |
+| Keep `content` separately for each project | Deleting a project can then delete its text, without checking whether another project shares it |
+| Each text edit records the first version that includes it | It says who wrote what in each version |
+| Each version records why it was saved | The history can say "before Ana deleted a scene" |
+| Mark folded edits, instead of deleting them | See [below](#keeping-every-edit) |
+| Give an annotation's body a random text ID | The spike builds it from the annotation's ID |
+
+Runs, landings, and conversations come with step 6.
+
+Changes to the tables are numbered steps in `database.ts`. Each runs once, in order, when
+the server starts.
+
+### Keeping every edit
+
+Loading a draft applies every text edit since the last snapshot, so old edits must be
+folded into the snapshot now and then. Folding marks them, and does not delete them:
+
+- **A mistake in folding cannot lose anyone's writing.** The snapshot can be built again.
+- **Any moment can be recovered**, not only the saved versions. That suits our first
+  priority, text that its author could never write again. At first this is done by hand.
+- **It costs little.** An hour of steady typing adds about 1.2 MB, so a thousand hours
+  is about 1.2 GB.
+- **It slows nothing down.** With 2 million folded edits in the table, loading 10,000
+  others took 4.3 ms instead of 3.7 ms.
+
+Deleted words already stay in versions, so this changes little for privacy: as planned,
+only deleting the whole project removes them.
+
+**Changing our minds is easy.** Loading a draft and saving a version never read folded
+edits, so deleting some of them later, for example after a year, affects nothing else. It
+would be one query. We do not write it now, because code that deletes writing is a risk
+until we need it.
+
+### When to save a version
+
+| When | Why |
+| --- | --- |
+| 5 minutes after the last edit, once | A natural place to come back to |
+| 15 minutes after the first edit that no version has, if people are still editing | Long sessions may have no pauses |
+| Before an edit that deletes 200 characters or more at once | Select all and delete, or a large cut |
+| Before deleting a node, or restoring a version | As in the spikes |
+| When someone asks an agent for something, and when its work lands | As in the spikes |
+
+**An idle draft gets no more versions.** If nothing has changed since the last one, none
+is saved. Steady writing makes four an hour, of about 25 KB each, which is less than the
+edits themselves take.
+
+**One function decides.** It gets what is about to happen and a record of the draft's
+activity, and returns the reason to save a version now, or nothing:
+
+```ts
+interface Activity {
+  readonly versionAt: Date;             // When the last version was saved.
+  readonly firstEditAt: Date | null;    // The first and last edits since then, if any.
+  readonly lastEditAt: Date | null;
+  readonly edits: number;
+  readonly added: number;               // Characters.
+  readonly deleted: number;
+}
+
+function versionDue(next: Event, activity: Activity, now: Date): Reason | undefined;
+```
+
+- It is asked before every edit and every risky change, and every 30 seconds for each
+  draft with edits that no version has. Asking costs almost nothing.
+- All the times and limits are in `policy.ts`, and nothing else knows them. A new rule,
+  such as "after 2,000 new characters", changes only that file.
+- The activity is passed in, not kept inside the function. Tests can then try any
+  situation without waiting, and after a restart the server can work it out again from
+  the edits in Postgres.
+- The reason is saved with the version, so we can see which rules are useful.
+
+The same file decides when to fold, at first after 10,000 edits.
+
+**Large deletions** are measured before the edit is stored. We tried this on *Earnest*: it
+took under 0.2 ms for ordinary typing and about 2 ms when the longest scene was deleted. A
+reconnection repeats old deletions, and they are not counted again.
+
+An earlier rule was to save when a text shrank by 30% from its peak, which was also meant
+to catch slow deletion. The 15-minute rule does that, except for words that were both
+written and slowly deleted between two versions. Those are still in the edits.
+
+If the server stops before a version was due, it saves one when it starts again.
+
+**How the history looks** is for the client. With versions this often, it will need to
+group them, for example by day and by person.
+
+### Measuring
+
+`node server/stats.ts` prints a report, so that we can judge these choices on real use:
+
+| Question | What it shows | From |
+| --- | --- | --- |
+| Is keeping every edit affordable? | Edits and bytes for each draft, folded or not, and for each hour of writing | The tables |
+| Are versions saved at the right times? | How many for each reason, how far apart, and how much each adds | The tables |
+| Is it fast enough? | Times to load a draft, save an edit, save a version, and fold: the middle, the slowest 5%, and the slowest | Recorded by the server |
+
+Most of this is already in the tables, which need no extra code to record it. The server
+adds only the times, as one row an hour for each kind of work. The report never
+includes anyone's words.
+
+## Live editing
+
+This is ported from the spikes: an edit is stored before anyone else sees it, and "Saved"
+is shown only when the database has it.
+
+**One port.** We tried this, and it works. The page, the API, Hocuspocus, and Vite's hot
+reload shared one port, and the sign-in cookie reached the server's check. We use
+Hocuspocus without its own web server.
+
+**One server at a time.** Two servers would each have their own copy of an open draft, and
+people on one would not see what people on the other type. This would happen at every
+deployment, when the old and new servers overlap. So a server takes a lock in Postgres
+before it opens any draft, and holds it until it stops. The next one waits for it. If a
+server loses the lock, it exits. During a deployment, people can go on typing, and their
+edits are saved when they reconnect a few seconds later. This is not tested yet.
+
+## Checking what browsers send
+
+The spikes trusted every message. The service checks:
+
+| What | Check | If it fails |
+| --- | --- | --- |
+| Connection | It comes from our own page, and the person is a member of the project | Refused |
+| Size | At most 8 MB for each message | Connection closed |
+| Our messages | The right fields, types, and lengths | Refused, with a reason |
+| Text edit | It changes only texts that the draft has, and holds only plain text | Refused, with a reason |
+| Characters | Only ordinary line breaks and valid Unicode | **Saved, and then corrected** |
+| Names on cursors | They come from the sign-in, not the browser | Replaced |
+
+**A refusal must never look like a lost connection.** A browser sends unsaved edits again
+after a lost connection, so a refused edit would be sent forever, and nothing after it
+would be saved. The server says that it was refused. The browser then stops, says so, and
+offers the unsaved words to copy. Our own client should never cause this.
+
+**Bad characters** are ones that an author cannot see and did not mean to type. They
+usually arrive by pasting, or from a browser extension:
+
+| Character | Trouble | Correction |
+| --- | --- | --- |
+| A Windows line break, `\r\n`, or an old Mac one, `\r` | The core accepts only `\n`, so an agent could not open the draft | Use `\n` |
+| Half of an emoji, which JavaScript stores as two parts | It is not valid Unicode, so the core refuses it | Use `�`, as Yjs already does when an edit splits an emoji |
+| The empty character, `\0` | Postgres cannot store it in a text column, so adding a note to those words would fail | Remove it |
+
+Curly quotes, accents, whole emoji, tabs, and every written language are ordinary text, and
+are never changed.
+
+Logs record IDs, sizes, and times, but never anyone's words.
+
+## People and access
+
+- **Members** of a project can read and edit everything in it, including all drafts, and
+  can use agents. **Owners** can also invite and remove people, and delete the project.
+  A read-only role can be added later.
+- Removing someone closes their connections at once.
+- Until stage 5, a person is chosen by name, and the server accepts connections only from
+  the same computer. One function answers "who is this?", and sign-in later replaces only
+  that.
+
+**Sign-in is still open.** The [Azure hosting spike](../spikes/azure-hosting-auth/README.md)
+is planned but not done. It proposes email codes through Microsoft Entra External ID. Two
+things are now known that it did not assume:
+
+- We need WebSockets and exactly one server that is always running. That rules out Static
+  Web Apps with Functions, and leaves App Service or Container Apps.
+- We need a hosted Postgres.
+
+## Running it
+
+- **Development:** `npm run dev` starts Postgres, the server, and Vite together, with the
+  data in a folder that Git ignores. Postgres comes from the npm package
+  `embedded-postgres`, as in the spikes.
+- **Anywhere else:** the server gets the address of a Postgres database from
+  `DATABASE_URL`.
+- **The published package**, whether installed or run with `npx`, therefore needs a
+  database too. To work by itself, it would have to bring Postgres with it: a download of
+  about 126 MB, once, which takes 340 MB on disk. We can add that if people want to run
+  cold-open on their own computer.
+
+## Stages
+
+Each stage leaves the tests passing, and can be one or two commits.
+
+| | Build | Done when |
+| --- | --- | --- |
+| 1 | **Storage:** tables, text edits, versions, folding, restoring, the policy, and the report | No edit that was confirmed is lost, wherever the server is killed. A snapshot can be rebuilt from the edits alone. |
+| 2 | **Import and export** of a folder, from the command line | *Earnest* comes back out exactly as it went in |
+| 3 | **Live editing** on the app's own server, with `npm run dev` | The spike's tests of "Saved", reconnecting, and crashes pass. A second server waits for the first. |
+| 4 | **Structural edits, deleting and restoring, and annotations** | The spike's tests pass, including the random ones |
+| 5 | **Sign-in, membership, and checks on messages** | Someone who is not a member gets nothing, and made-up messages change nothing |
+
+- A thin client, with the outline and one live editor, can start after stage 3.
+- Zip files wait until the client can upload and download them.
+- Importing keeps only the words that each annotation was attached to, not the whole text
+  around them as it once was. The importer becomes its author, because files do not say
+  who wrote it.
+- The crash tests need Postgres, so `npm test` will take longer, perhaps 20 seconds more.
+
+## Not covered
+
+- Several servers, offline work, and merging drafts.
+- Limits on how much each person can store or ask for.
+- Backups. They need a hosted database to test with, and must be in place before anyone
+  relies on this.

@@ -143,10 +143,12 @@ these are easy to get wrong:
 Each annotation is its own record, outside the tree, so adding or resolving a
 note does not change the tree. A record holds:
 
-- its `$id` and slug, and the text ID of the text it is attached to;
+- its `$id`, and the text ID of the text it is attached to;
 - where it starts and ends, as two Yjs relative positions;
 - the words it was attached to, as they were at the time;
 - the text ID of its body, and whether it is resolved.
+
+It has no slug. One is made from its words when an agent or an export needs it.
 
 A relative position stays with a character rather than an offset, so nothing has
 to be saved as people type. Text typed at either edge stays outside, text typed
@@ -258,8 +260,8 @@ project, and anything narrower is done by hand.
   local queue.
 - Loading a draft reads its latest text snapshot and then applies newer edits.
   Once a version covers about 10,000 edits, the service folds them into a new
-  snapshot, in one transaction. This discards who typed what, so it is not done
-  sooner.
+  snapshot, in one transaction. It [keeps the edits](service.md#keeping-every-edit), so
+  a mistake in folding cannot lose anything.
 - We write this storage code ourselves. It protects people's writing, so it needs
   tests that inject a crash at each step, as the [journal](../core/journal.ts)
   has now.
@@ -270,7 +272,7 @@ Postgres holds:
 | --- | --- | --- |
 | Tree | Draft: JSON and its revision | Replaced by each structural edit |
 | Annotation | Annotation in a draft | Until deleted |
-| Text edits | Save: the Yjs update, its author, and its time | At least until a version covers them |
+| Text edits | Save: the Yjs update, its author, and its time | Permanently, for now |
 | Text snapshot | Draft: the Yjs state | Replaced when edits are folded |
 | Content | Distinct text or tree, keyed by its hash | Permanently |
 | Run | Request to an agent: who asked, what, and its status | Permanently |
@@ -292,8 +294,8 @@ and the Yjs document about 140 KB. A draft that has been edited therefore adds
 about 170 KB. The Yjs document cannot be shared, because each draft's copy changes
 independently.
 
-An hour of steady typing by one author adds about 1.2 MB of text edits, until they
-are folded. While that draft is open, it takes about 0.8 MB of the server's memory.
+An hour of steady typing by one author adds about 1.2 MB of text edits, which
+we keep. While that draft is open, it takes about 0.8 MB of the server's memory.
 Deleted text leaves a small trace in the Yjs document, so an old draft grows slowly.
 The [spike](../spikes/live-draft/README.md#size-and-memory) has the measurements.
 
@@ -302,12 +304,12 @@ The [spike](../spikes/live-draft/README.md#size-and-memory) has the measurements
 The service creates a version:
 
 - when an author sends a request to an agent, and when the agent's changes land;
-- when editing pauses;
-- before a risky change: deleting a node, restoring an old version, or shrinking
-  a text well below its recent peak size (for example, by 30%).
+- 5 minutes after the last edit, and every 15 minutes while people keep editing;
+- before a risky change: deleting a node, restoring an old version, or deleting 200
+  characters or more at once.
 
-Comparing with the peak also catches slow deletion. An author never has to
-remember to save, or to end a turn.
+[service.md](service.md#when-to-save-a-version) explains these rules, which are easy to
+change. An author never has to remember to save, or to end a turn.
 
 Versions hold plain text, not CRDT data, because a CRDT does not keep deleted
 text by default. The tree, text, and annotations must be captured at the same
@@ -450,7 +452,8 @@ commits later if that becomes useful.
   among several has a bug that gives wrong answers, as the
   [`live-draft` spike](../spikes/live-draft/README.md#stage-2-survive-crashes)
   found.
-- One server is enough at first. With several, a change saved by one must reach
+- One server is enough at first, and a
+  [lock in Postgres](service.md#live-editing) makes sure that there is only one. With several, a change saved by one must reach
   browsers connected to another, for example through Postgres `LISTEN/NOTIFY`.
 
 ## What changes in the core
@@ -479,8 +482,8 @@ For the agent, reading, searching, and editing stay the same. Four tools in
 
 - **Undoing a structural edit.** Should Ctrl+Z also undo a move or bring back a
   deleted scene? Authors may expect it to.
-- **When to make versions and fold.** The spike did both only on request. The times
-  listed under [Versions](#versions) are untested.
+- **When to make versions and fold.** The times listed under [Versions](#versions) are
+  a first guess. The service will [measure](service.md#measuring) how they work out.
 - **Annotations and cut and paste.** Should annotations follow text that is cut
   and pasted? The clipboard could carry them, so that we reattach only when we
   know where the text went, as after an undo. Until then they detach, and keep
@@ -514,7 +517,7 @@ Each step leaves the tests passing and can be committed separately.
 4. **Move the merge into the core.** Done: it is in [merge.ts](../core/merge.ts) and
    [textmerge.ts](../core/textmerge.ts), with its tests, and the spike uses it from there.
    What it does has not changed.
-5. **Build the service.** Rewrite the `live-draft` spike's storage, live editing, and
+5. **Build the service**, as [service.md](service.md) describes. Rewrite the `live-draft` spike's storage, live editing, and
    crash tests to production standard. Add import and export, sign-in, and checks on
    the messages that browsers send.
 6. **Connect the agent.** Add workspaces, landing, undo, and conversations.
