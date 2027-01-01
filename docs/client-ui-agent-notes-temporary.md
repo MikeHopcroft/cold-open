@@ -1,3 +1,31 @@
+# Notes on client-ui.md (temporary)
+
+Comments on [client-ui.md](client-ui.md), worked through in waves. Delete this file when
+every wave is done.
+
+## Progress
+
+- [x] **Wave 1: names and preamble.** VS Code's names are used throughout, and the preamble
+  is in. Left for later waves: what authors see on screen, and anything that changes the
+  design.
+- [ ] **Wave 2: what opens, and where.** One node or a whole subtree (Clarity 1), which
+  fields an editor shows (Clarity 2), what can be docked (Clarity 3), and renaming
+  (Clarity 5).
+- [ ] **Wave 3: foundations.** Who owns each piece of state and where it lives, addresses,
+  commands, and accessibility.
+- [ ] **Wave 4: other people and agents.** What a diff compares (Clarity 4), shared chat,
+  steering, reviewing and undoing agent work, history, and being offline or signed out.
+- [ ] **Wave 5: the remaining features.** What is missing, fragments, export, a `research`
+  folder and type guides, and labels on screen.
+- [ ] **Wave 6: finish.** Reorganize the document, absorb
+  [author-client.md](author-client.md), and decide on the implementation plan.
+
+**Correction to the comments below:** they suggest showing Explorer to authors as
+"Outline". VS Code already has an Outline view, which shows what is inside the active
+editor, so that label needs more thought in wave 5.
+
+# The comments
+
 The document is a good base, and your VS Code instinct works: almost everything in it already has a VS Code name. The main gaps are what an editor opens, who sees what when several people share a draft, and which state lives where. I haven't edited it; these are comments.
 
 ## Clarity
