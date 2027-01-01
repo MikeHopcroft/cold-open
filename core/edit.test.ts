@@ -5,13 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { memfs } from 'memfs';
+import { applyBatch } from './edit.ts';
 import { openRepository } from './git-storage.ts';
 import { ProjectSession } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
-import { fileContents, readProjectFiles } from './files.ts';
+import { fileContents, loadProject, readProjectFiles } from './files.ts';
 import { diffFiles } from './journal.ts';
-import { ProjectError } from './project.ts';
+import { defaultSchema, ProjectError, resolveAddress, sameProject, walkProject } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
 
@@ -604,6 +606,58 @@ test('move and insert reject wrong kinds, bad positions, labels, identities, and
     { op: 'setSlug', node: 'script/acts/act-ii/scenes/ii-1-lessons-diaries-and-a-lost-novel', slug: 'i-1-cucumber-sandwiches-and-marriage' },
   ), { address: scene, operation: 1 });
   await cleanup();
+});
+
+test('edits can name nodes by $id wherever they take an address', async () => {
+  const base = await loadProject(fs.promises, fileURLToPath(new URL('../fixtures/earnest', import.meta.url)));
+  const ids = new Map([...walkProject(base, resolveAddress(base, ''))]
+    .flatMap((item) => (item.kind === 'node' ? [[item.address, item.id] as const] : [])));
+  const apply = (operations: readonly object[]) => applyBatch(base, defaultSchema, operations);
+  /** The operation with each address from its longest part that names a node replaced by that node's $id. */
+  const byId = (operation: object) => Object.fromEntries(Object.entries(operation).map(([name, value]) => {
+    if (!['field', 'node', 'through', 'collection', 'toCollection', 'after'].includes(name)) return [name, value];
+    const segments = value.split('/');
+    const length = segments.findLastIndex((_: string, index: number) => ids.has(segments.slice(0, index + 1).join('/'))) + 1;
+    return [name, [`#${ids.get(segments.slice(0, length).join('/'))}`, ...segments.slice(length)].join('/')];
+  }));
+  const scenes = 'script/acts/act-i/scenes';
+  const act2 = 'script/acts/act-ii/scenes';
+  const operations = [
+    { op: 'replaceText', field: `${scene}/text`, find: polite, replace: 'Quiet.' },
+    { op: 'setField', field: 'script/title', value: 'Earnest' },
+    { op: 'retitle', node: scene, title: 'Tea' },
+    // Later operations still find the node, although its address changes here.
+    { op: 'freshenSlug', node: scene },
+    { op: 'move', node: scene, toCollection: act2, after: `${act2}/ii-1-lessons-diaries-and-a-lost-novel` },
+    { op: 'setSlug', node: scene, slug: 'teatime' },
+    { op: 'move', node: `${scenes}/i-9-packing-for-bunbury`, through: `${scenes}/i-10-the-shirt-cuff-secret`, toCollection: act2, atStart: true },
+    { op: 'remove', node: `${scenes}/i-5-an-engagement-overruled` },
+  ];
+  assert.equal(byId(operations[0]!).field, '#25c96788-3df6-4aa7-a532-ccc5064303e8/text');
+  const [expected, actual] = [apply(operations), apply(operations.map(byId))];
+  assert(sameProject(actual.model, expected.model));
+  assert.deepEqual(actual.notes, expected.notes);
+
+  // By $id after an operation that used an address, and from the root's $id to a field deep inside.
+  const mixed = [operations[5]!, operations[2]!, { op: 'setField', field: 'script/acts/act-i/title', value: 'One' }];
+  const root = `#${ids.get('')}`;
+  assert(sameProject(apply([mixed[0]!, byId(mixed[1]!), { ...mixed[2]!, field: `${root}/script/acts/act-i/title` }]).model, apply(mixed).model));
+
+  const added = [
+    { op: 'insert', collection: scenes, after: scene, value: { $slug: 'supper', title: 'Supper', text: '', beats: [] } },
+    { op: 'annotate', field: `${scene}/text`, slug: 'reply', body: 'Check.', find: polite },
+  ];
+  const { model } = apply(added.map(byId));
+  assert.equal((resolveAddress(model, `${scenes}/supper`) as any).position, 2);
+  assert.equal((resolveAddress(model, 'annotations/reply/target') as any).value.$ref.path, `${scene}/text`);
+
+  const refused = (operation: object, details: Record<string, unknown>, before: readonly object[] = []) =>
+    rejectsWith('not_found', async () => apply([...before, operation]), details);
+  const unknown = randomUUID();
+  await refused({ op: 'remove', node: `#${unknown}` }, { $id: unknown, operation: 0 });
+  await refused({ op: 'setField', field: `#${ids.get(scene)}/nothing`, value: '' }, { address: `${scene}/nothing` });
+  const removal = byId({ op: 'remove', node: scene });
+  await refused(byId({ op: 'retitle', node: scene, title: 'Tea' }), { $id: ids.get(scene), operation: 1 }, [removal]);
 });
 
 test('a crash after the journal is published is completed when the session reopens', async (t) => {

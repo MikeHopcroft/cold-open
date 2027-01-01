@@ -143,7 +143,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
     }
     const spec = typeFields(defaultSchema, entry.type)[field];
     if (spec?.kind !== 'collection') return refuse('invalid', `A ${entry.type} has no collection ${field}.`);
-    return { address: entry.address ? `${entry.address}/${field}` : field, type: spec.type, members: entry.node[field] as Node[] };
+    return { address: `#${parent}/${field}`, type: spec.type, members: entry.node[field] as Node[] };
   };
   /** The core's arguments for a place, if the neighbor is still where the author saw it. */
   const placement = (to: Place, members: readonly Node[]) => {
@@ -152,7 +152,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
     if (moved || !members.some((member) => member.$id === to.after)) {
       refuse('neighbor', `${moved?.author ?? 'Someone'} moved or deleted the item this was to follow.`, moved ? { by: moved.author } : {});
     }
-    return { after: entries.get(to.after)!.address };
+    return { after: `#${to.after}` };
   };
   const batch = (operations: unknown[]): Tree => applyBatch(toModel(tree), defaultSchema, operations).model.document;
 
@@ -176,25 +176,25 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       return { node, tree: next, texts: contents };
     }
     case 'move': {
-      const { address, position, node } = find(change.node);
+      const { position, node } = find(change.node);
       const moved = latest(change.node, 'move');
       if (moved) refuse('moved', `${moved.author} just moved this.`, { by: moved.author });
       const to = collection(change.to);
       const others = to.members.filter((member) => member.$id !== change.node);
       const slug = freeSlug(node.$slug!, others);
       return { node: change.node, tree: batch([
-        { op: 'move', node: address, toCollection: to.address, ...placement(change.to, to.members) },
-        ...(slug !== node.$slug && position ? [{ op: 'setSlug', node: address, slug }] : []),
+        { op: 'move', node: `#${change.node}`, toCollection: to.address, ...placement(change.to, to.members) },
+        ...(slug !== node.$slug && position ? [{ op: 'setSlug', node: `#${change.node}`, slug }] : []),
       ]) };
     }
     case 'rename': {
-      const { address } = find(change.node);
+      find(change.node);
       const renamed = latest(change.node, 'rename');
       if (renamed) refuse('renamed', `${renamed.author} just renamed this.`, { by: renamed.author });
-      return { node: change.node, tree: batch([{ op: 'setSlug', node: address, slug: change.slug }]) };
+      return { node: change.node, tree: batch([{ op: 'setSlug', node: `#${change.node}`, slug: change.slug }]) };
     }
     case 'remove': {
-      const { address, node, position } = find(change.node);
+      const { node, position } = find(change.node);
       const within = nodesWithin(node);
       if (!change.confirmed) {
         const added = since.findLast((entry) => entry.node !== change.node && within.has(entry.node!) && ['insert', 'move', 'restore'].includes(entry.op));
@@ -204,7 +204,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       }
       const siblings = entries.get(position.parent)!.node[position.field] as Node[];
       return {
-        node: change.node, tree: batch([{ op: 'remove', node: address }]),
+        node: change.node, tree: batch([{ op: 'remove', node: `#${change.node}` }]),
         removed: { node: change.node, subtree: node, place: { parent: position.parent, field: position.field, after: siblings[position.index - 1]?.$id ?? null } },
       };
     }

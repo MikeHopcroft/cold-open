@@ -462,7 +462,6 @@ commits later if that becomes useful.
 | [history.ts](../core/history.ts) reads and writes Git commits | Read and write versions |
 | [journal.ts](../core/journal.ts) makes file writes atomic | Database transactions do this |
 | [annotations.ts](../core/annotations.ts) maps offsets through every edit | Still used in agent workspaces. Live drafts use relative positions. |
-| Edits name nodes by address | Also accept `$id`s |
 | A removed node cannot be put back with its `$id`s | Add an operation to restore one |
 | No merge | Add `core/merge.ts` |
 
@@ -508,8 +507,8 @@ Each step leaves the tests passing and can be committed separately.
 2. **Separate the tools from storage.** Done: `session.ts` holds only the tools, and
    [git-storage.ts](../core/git-storage.ts) keeps the Git code behind an interface.
    Behavior did not change.
-3. **Extend the model.** Text IDs are done. Still to do: edits by `$id`, and putting
-   back a removed node.
+3. **Extend the model.** Text IDs are done, and edits can name nodes by `$id`. Still to
+   do: putting back a removed node.
 4. **Move the merge into the core**, as `core/merge.ts`, with its tests.
 5. **Build the service.** Rewrite the `live-draft` spike's storage, live editing, and
    crash tests to production standard. Add import and export, sign-in, and checks on

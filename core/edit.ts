@@ -12,6 +12,9 @@ import type { TextMatch } from './textmatch.ts';
  * Applies an edit batch to a copy of a project. Every address resolves against
  * the batch's base revision; operations apply in order to the copy; the final
  * state is validated once. The base model is never modified.
+ *
+ * Callers that know a node's $id, such as the service, can write #<$id> in place
+ * of the node's address, alone or followed by a field: #<$id>/scenes.
  */
 
 export interface BatchResult {
@@ -390,10 +393,11 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
   const notes: string[] = [];
   const placements: Placement[] = [];
   const labels: Labels = new Map();
+  let baseAddresses: Map<string, string> | undefined;
   for (const [index, raw] of operations.entries()) {
     try {
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw invalid('Each operation must be an object.');
-      const op = raw as Args;
+      const op = withAddresses(raw as Args, () => baseAddresses ??= nodeAddresses(base, schema));
       const name = op.op;
       if (typeof name !== 'string' || (!supported.includes(name) && !planned.includes(name))) {
         throw invalid(`Unknown operation ${String(name)}.`, { operations: [...supported, ...planned] });
@@ -422,6 +426,22 @@ export function applyBatch(base: ProjectModel, schema: Schema, operations: unkno
   assertValidProject(model, schema);
   for (const [label, { id }] of labels) notes.push(`${label} is ${addresses.get(id)} ($id ${id}).`);
   return { model, notes };
+}
+
+const addressArguments = ['field', 'node', 'through', 'collection', 'toCollection', 'after'];
+
+/** The same arguments with each #<$id> replaced by that node's address in the base revision. */
+function withAddresses(args: Args, addresses: () => ReadonlyMap<string, string>): Args {
+  const converted = { ...args };
+  for (const name of addressArguments) {
+    const value = args[name];
+    if (typeof value !== 'string' || !value.startsWith('#')) continue;
+    const [id, ...rest] = value.slice(1).split('/');
+    const address = addresses().get(id!);
+    if (address === undefined) throw new ProjectError('not_found', `No node has the $id ${id}.`, { $id: id });
+    converted[name] = [...(address ? [address] : []), ...rest].join('/');
+  }
+  return converted;
 }
 
 /** Labels name nodes inserted earlier in the batch: '@dinner' -> its identity and type. */
