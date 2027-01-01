@@ -55,6 +55,7 @@ Shows the project tree, as VS Code's Explorer shows files.
 - Selecting a node makes its editor active in the Editor Area. Making an editor active selects its node in the Outline.
 - Includes UI (either buttons or gestures or both) for adding/removing/moving/copying/pasting/renaming nodes. Renaming a node means editing its label.
 - Works on any project tree, with or without [type guides](type-guides.md). Authors can add folders and nodes of any kind, such as a `research` folder.
+- Hides the project's type guides at first. Authors can choose to show them.
 - Can display diffs relative to a baseline draft if [Show Diffs](#show-diffs) is on.
 - Can display a marker for other authors' active nodes.
 - **Much later:** editing a label in place. It is cut off with an ellipsis, and becomes a narrow one-line editor when the author starts to edit it. This suits short text such as titles. Until then, labels are edited in the Node Editor.

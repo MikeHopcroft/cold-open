@@ -137,7 +137,7 @@ The CRDT is for collaboration, not to save bandwidth. Live editing looked good w
 | One database row per node | Parallel edits; SQL queries over nodes | Needs translating both ways; versions span many rows |
 | A CRDT, flat in Yjs or with [Loro](https://www.loro.dev/docs/tutorial/tree) | Works offline; no waiting | Everyone gets the same tree, but not always a valid one |
 
-A CRDT accepts every edit, so it cannot keep slugs unique, enforce types, or tell someone that their move lost. We tried concurrent edits in small scripts:
+A CRDT accepts every edit, so it cannot keep slugs unique, or tell someone that their move lost. We tried concurrent edits in small scripts:
 
 | Two people at once | Yjs, scenes nested in acts | Yjs, flat with a parent field | Loro's tree |
 | --- | --- | --- | --- |

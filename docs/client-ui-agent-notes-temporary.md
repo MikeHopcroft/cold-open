@@ -20,7 +20,7 @@ every wave is done.
   - [x] Explorer is called the Outline, in code and on screen.
   - [x] The outer layout is fixed, with docking only in the Editor Area (Clarity 3).
 - [ ] **Now: loosen the core,** before wave 3, in case it changes our minds. The
-  [proposal](type-guides.md#proposal) is written. It needs answers before we build it.
+  [proposal](type-guides.md#proposal) is agreed. Next is to fix the merge.
 - [ ] **Wave 3: foundations.** Who owns each piece of state and where it lives, addresses,
   commands, and accessibility.
 - [ ] **Wave 4: other people and agents.** What a diff compares (Clarity 4), shared chat,

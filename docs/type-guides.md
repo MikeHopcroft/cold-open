@@ -1,6 +1,6 @@
 # Type guides
 
-**Status: draft principles, and a proposal for the core. Nothing here is built.** It
+**Status: draft principles, and an agreed design for the core. Nothing here is built.** It
 collects what we have decided, and what we still need to. Highlighted text is an open
 question. Where this differs from section 6 of [design.md](design.md#6-type-guides), this is
 right.
@@ -19,8 +19,10 @@ mostly a style guide for agents, and partly a set of hints for the client.
    does. An unfinished or unusual project is a normal one.
 2. **Casual structure is easy.** "Add a `research` folder and copy in these documents" works
    at once, with no guide for any of it.
-3. **Agents look after guides.** Authors ask for changes in Chat. There is no editor for
-   guides.
+3. **Agents look after guides.** Authors can open and edit a guide like any other node, but
+   we encourage them to ask in Chat instead, so that the agent can bring the tree into line.
+   There is no special editor for guides, and the Outline hides them at first, as VS Code
+   hides the `.git` folder.
 4. **Guides say what is expected.** For example: "A beat is one to three sentences. It says
    what changes, for whom, and why it matters." This is their most important use. An agent
    reads the guide before it writes that kind of node.
@@ -105,10 +107,14 @@ same addresses.
 name of a guide, and it is fine if there is none. A scene stays a scene wherever it is
 moved. A list can hold nodes of different types.
 
+We chose the name rather than the guide's ID because it can be read, and works before there
+is a guide. The cost is that renaming a guide has to change its nodes. We will see in use
+whether that happens often.
+
 **3. Lists keep their names.** Children stay in named fields, such as `acts` or `beats`, and
 a plain folder uses `children`. So addresses stay as they are, and a node can have several
-lists. *The alternative* is one unnamed list for each node, as folders have. That is
-simpler, but every address would change, and characters and acts would be mixed together.
+lists. We decided against one unnamed list for each node, as folders have. That is simpler,
+but every address would change, and characters and acts would be mixed together.
 
 **4. New fields are added on purpose.** New edits `addField`, `removeField`, and
 `renameField` change which fields a node has. Every other edit still refuses a field that
@@ -126,12 +132,17 @@ day 2 above, every beat was lost. This cannot happen yet, because the schema giv
 all of its lists from the start. It must be fixed first, and its random test must add and
 remove fields and lists.
 
+**8. Guides are ordinary nodes in the project,** in a list called `guides`. Versions, merges,
+undo, and agents' edits then all work on them already. A guide has a text that says what is
+expected, and a list of its fields. Each field has a description, and hints as yes or no.
+
 ### In what order
 
 1. **Merge.** Fix it, and extend its tests.
 2. **Structure.** Types on nodes, reading by form, and the new edits. The guides for plays
    stay in the code for now. *Earnest* gets a `$type` on each node, which changes the
-   fixture and the version of the file format.
+   fixture and the version of the file format. That has to happen in this step, because the
+   core refuses `$type` until then.
 3. **Guides in the project,** with the tool that checks, and new instructions for the agent.
    The example above becomes an evaluation with a real model.
 
@@ -140,12 +151,9 @@ come with the agent, in step 6 of the [next steps](collaboration.md#next-steps).
 
 ## Open questions
 
-- <mark>Where are guides kept? **Proposal:** as ordinary nodes in the project, in a list
-  called `guides`. Then versions, merges, undo, and agents' edits all work on them already. A
-  guide would have a text that says what is expected, and a list of its fields. Each field
-  would have a description, and hints as yes or no.</mark>
-- <mark>Is `$type` the guide's name, or its ID? **Proposal:** its name. It can be read, and it
-  works before there is a guide. But renaming a guide then has to change its nodes.</mark>
+- <mark>Which name does `$type` hold? **Proposal:** the guide's slug, so `scene` means
+  `guides/scene`. Slugs are already different from each other, and authors never see them. A
+  guide's title can then change on screen without changing any nodes.</mark>
 - <mark>How does an author see what an agent took away? A turn's summary could say how many
   words it removed, and from where.</mark>
 - <mark>When an author adds a node by hand, what does it start with? Perhaps the fields that
