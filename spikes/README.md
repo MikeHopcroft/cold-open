@@ -1,9 +1,9 @@
 # Spikes
 
 - [DockView layout manager](dockview-layout-manager/README.md)
-  (**not started**): Evaluate whether DockView can support the workspace's
-  panel layout, interactions, and persistence needs without undue integration
-  cost.
+  (**prototype evaluated; investigate further**): Docked splits, tabs, and
+  versioned layout restore worked in Chromium. Keyboard placement and resizing
+  use host controls; screen-reader and production editor integration remain open.
 - [Azure hosting and customer authentication](azure-hosting-auth/README.md)
   (planned): Compare low-administration UI/API hosting and approachable
   customer sign-in without Microsoft accounts or a custom domain.
