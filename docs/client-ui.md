@@ -104,6 +104,8 @@ Analogous to Chat in VS Code. Has a scrollable sequence of turns. Below them is 
 
 ## States
 
+### Light/Dark Mode
+
 ### Zen Mode
 Toggles whether the app window is entirely a single editor vs the normal layout.
 
