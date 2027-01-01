@@ -20,6 +20,9 @@ cold-open/
 │                   scripts, and agents share.
 │  ├─ project.ts    The model: a tree, whose text fields hold only text IDs,
 │  │                and the words of each text by ID.
+│  │                Any node can have any fields.
+│  ├─ guides.ts     What each type of node usually holds. Advice, apart from
+│  │                the form of annotations. See type-guides.md.
 │  ├─ characters.ts  Which texts are valid, and where they may be cut. See
 │  │                "Characters" below.
 │  ├─ files.ts      Converts a project to and from project.json and files/,

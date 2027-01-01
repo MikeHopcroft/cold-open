@@ -3,7 +3,6 @@ import type { LoopEvent, ModelClient, Totals } from '../../agent/loop.ts';
 import { compareProjects } from '../../core/changes.ts';
 import { merge } from '../../core/merge.ts';
 import type { Conflict, Merged, Snapshot } from '../../core/merge.ts';
-import { defaultSchema } from '../../core/project.ts';
 import type { DraftServer } from './server.ts';
 import type { DraftStore, Landing } from './store.ts';
 import { indexTree } from './tree.ts';
@@ -121,7 +120,7 @@ function changed(before: Snapshot, after: Snapshot): boolean {
 
 /** The core's description of what changed, by address, as the agent's own edits are described to it. */
 function whatChanged(before: Snapshot, after: Snapshot): Record<string, unknown>[] {
-  return compareProjects(toProject(before), toProject(after), defaultSchema).map(({ words: _, $id: __, ...change }) => change);
+  return compareProjects(toProject(before), toProject(after)).map(({ words: _, $id: __, ...change }) => change);
 }
 
 /** Conflicts by address, with both versions of the words. */

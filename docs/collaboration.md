@@ -467,7 +467,6 @@ commits later if that becomes useful.
 
 | Now | Change |
 | --- | --- |
-| [changes.ts](../core/changes.ts) matches texts by node `$id` and field | Match them by text ID, once type guides can rename fields. Until then the two give the same result. |
 | [files.ts](../core/files.ts) converts projects to and from files | Used only to import and export |
 | [session.ts](../core/session.ts) holds the agent tools, and uses a small [storage interface](../core/storage.ts) | Put Postgres behind it. [git-storage.ts](../core/git-storage.ts) is behind it now. Agent workspaces need only memory. |
 | It rejects an edit after any other change | Reject only real conflicts |
@@ -520,7 +519,8 @@ Each step leaves the tests passing and can be committed separately.
    Behavior did not change.
 3. **Extend the model.** Done: each text has an ID, edits can name nodes by `$id`, and
    the service can put back a removed node with its original IDs. The last is a
-   function in [edit.ts](../core/edit.ts), not an edit that agents can make.
+   function in [edit.ts](../core/edit.ts), not an edit that agents can make. Nodes can also
+   have any fields, as [type-guides.md](type-guides.md#how-the-core-works) describes.
 4. **Move the merge into the core.** Done: it is in [merge.ts](../core/merge.ts) and
    [textmerge.ts](../core/textmerge.ts), with its tests, and the spike uses it from there.
    What it does has not changed.

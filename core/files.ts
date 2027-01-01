@@ -1,7 +1,9 @@
 import type { ProjectFilesystem } from './fs.ts';
 import { join } from './paths.ts';
-import { defaultSchema, isRecord, isSegment, ProjectError, schemaError, typeFields, validateProject } from './project.ts';
-import type { FieldSpec, ProjectModel, Schema, TypeFields, ValidationIssue } from './project.ts';
+import { isRecord } from './guides.ts';
+import type { FieldSpec, NodeType, TypeFields } from './guides.ts';
+import { fieldsOf, isSegment, ProjectError, schemaError, typeIn, typeOf, validateProject } from './project.ts';
+import type { ProjectModel, ValidationIssue } from './project.ts';
 import { serializeProject } from './serialize.ts';
 
 /**
@@ -117,12 +119,11 @@ interface TextField {
   readonly spec: Extract<FieldSpec, { kind: 'text' }>;
 }
 
-/** A copy of a document with every text field changed. Whatever does not fit the schema is left for validation to report. */
-function mapTexts(document: Record<string, unknown>, schema: Schema, change: (field: TextField) => unknown): Record<string, unknown> {
+/** A copy of a document with every text field changed. Whatever is not valid is left for validation to report. */
+function mapTexts(document: Record<string, unknown>, change: (field: TextField) => unknown): Record<string, unknown> {
   const copy = structuredClone(document);
-  const visitNode = (node: unknown, type: string, address: string) => {
-    if (isRecord(node)) visit(node, typeFields(schema, type), String(node.$id), [], address);
-  };
+  const visitNode = (node: Record<string, unknown>, type: NodeType | undefined, address: string) =>
+    visit(node, fieldsOf(node, type), String(node.$id), [], address);
   const visit = (container: Record<string, unknown>, fields: TypeFields, owner: string, path: readonly string[], address: string) => {
     for (const [name, spec] of Object.entries(fields)) {
       const value = Object.hasOwn(container, name) ? container[name] : undefined;
@@ -130,22 +131,22 @@ function mapTexts(document: Record<string, unknown>, schema: Schema, change: (fi
       const at = address ? `${address}/${name}` : name;
       if (spec.kind === 'text') container[name] = change({ value, owner, path: [...path, name], address: at, spec });
       else if (spec.kind === 'record' && isRecord(value)) visit(value, spec.fields, owner, [...path, name], at);
-      else if (spec.kind === 'node') visitNode(value, spec.type, at);
+      else if (spec.kind === 'node' && isRecord(value)) visitNode(value, spec.type, at);
       else if (spec.kind === 'collection' && Array.isArray(value)) {
-        for (const member of value) visitNode(member, spec.type, `${at}/${isRecord(member) ? String(member.$slug) : ''}`);
+        for (const member of value) if (isRecord(member)) visitNode(member, typeIn(spec, member), `${at}/${String(member.$slug)}`);
       }
     }
   };
-  visitNode(copy, schema.root, '');
+  visitNode(copy, typeOf(copy), '');
   return copy;
 }
 
 /** The model of a project's files. Checks the references to text files; the caller validates the rest. */
-export function fromFiles({ document, files }: ProjectFiles, schema: Schema = defaultSchema): ProjectModel {
+export function fromFiles({ document, files }: ProjectFiles): ProjectModel {
   const texts = new Map<string, string>();
   const issues: ValidationIssue[] = [];
   const used = new Set<string>();
-  const converted = mapTexts(document, schema, ({ value, owner, path, address }) => {
+  const converted = mapTexts(document, ({ value, owner, path, address }) => {
     let text = value;
     if (isRecord(value) && '$file' in value && Object.keys(value).length === 1) {
       try {
@@ -167,13 +168,13 @@ export function fromFiles({ document, files }: ProjectFiles, schema: Schema = de
   }
   const model = { document: converted, texts };
   // A file is also unreferenced if whatever refers to it is broken, so report that first.
-  if (issues.length) throw schemaError([...validateProject(model, schema).filter((other) => !issues.some(({ address }) => address === other.address)), ...issues]);
+  if (issues.length) throw schemaError([...validateProject(model).filter((other) => !issues.some(({ address }) => address === other.address)), ...issues]);
   return model;
 }
 
-export function toFiles(model: ProjectModel, schema: Schema = defaultSchema): ProjectFiles {
+export function toFiles(model: ProjectModel): ProjectFiles {
   const files = new Map<string, string>();
-  const document = mapTexts(model.document, schema, ({ value, owner, path, spec }) => {
+  const document = mapTexts(model.document, ({ value, owner, path, spec }) => {
     const text = model.texts.get((value as { $text: string }).$text)!;
     if (!text.includes('\n') && text.length <= inlineLimit) return text;
     const filename = `${path.at(-1)}.${spec.format ?? 'txt'}`;
@@ -184,11 +185,11 @@ export function toFiles(model: ProjectModel, schema: Schema = defaultSchema): Pr
 }
 
 /** Reads a project from a folder without validating it, except that its text files must match. */
-export async function loadProject(fs: ProjectReader, dir: string, schema: Schema = defaultSchema): Promise<ProjectModel> {
-  return fromFiles(await readProjectFiles(fs, dir), schema);
+export async function loadProject(fs: ProjectReader, dir: string): Promise<ProjectModel> {
+  return fromFiles(await readProjectFiles(fs, dir));
 }
 
 /** Paths and contents of the files that represent the model. */
-export function projectFiles(model: ProjectModel, schema: Schema = defaultSchema): Map<string, string> {
-  return fileContents(toFiles(model, schema));
+export function projectFiles(model: ProjectModel): Map<string, string> {
+  return fileContents(toFiles(model));
 }

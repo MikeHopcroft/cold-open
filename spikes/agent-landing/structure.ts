@@ -1,5 +1,6 @@
 import { applyBatch, restoreNode } from '../../core/edit.ts';
-import { defaultSchema, deriveSlug, freeSlug, ProjectError, textsWithin, typeFields } from '../../core/project.ts';
+import { guideFor } from '../../core/guides.ts';
+import { deriveSlug, fieldsOf, freeSlug, ProjectError, textsWithin } from '../../core/project.ts';
 import { indexTree, nodesWithin, toModel } from './tree.ts';
 import type { Entry, Node, Tree } from './tree.ts';
 
@@ -141,9 +142,9 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       return refuse('destination', item ? `${item.author} deleted the place this was going to.` : 'The place this was going to no longer exists.',
         item ? { by: item.author, restore: item.node } : {});
     }
-    const spec = typeFields(defaultSchema, entry.type)[field];
+    const spec = fieldsOf(entry.node)[field];
     if (spec?.kind !== 'collection') return refuse('invalid', `A ${entry.type} has no collection ${field}.`);
-    return { address: `#${parent}/${field}`, type: spec.type, members: entry.node[field] as Node[] };
+    return { address: `#${parent}/${field}`, type: spec.type ?? 'node', members: entry.node[field] as Node[] };
   };
   /** The core's arguments for a place, if the neighbor is still where the author saw it. */
   const placement = (to: Place, members: readonly Node[]) => {
@@ -154,14 +155,14 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
     }
     return { after: `#${to.after}` };
   };
-  const batch = (operations: unknown[]): Tree => applyBatch(toModel(tree), defaultSchema, operations).model.document;
+  const batch = (operations: unknown[]): Tree => applyBatch(toModel(tree), operations).model.document;
 
   switch (change.op) {
     case 'insert': {
       const { address, type, members } = collection(change.to);
       const texts = change.texts ?? {};
       const value: Record<string, unknown> = { $slug: freeSlug(slugFor(texts.title ?? texts.name ?? '', `new-${type}`), slugs(members)) };
-      for (const [field, spec] of Object.entries(typeFields(defaultSchema, type))) {
+      for (const [field, spec] of Object.entries(guideFor(type) ?? {})) {
         if (spec.kind === 'text' && (!spec.optional || texts[field] !== undefined)) value[field] = '';
         if (spec.kind === 'collection') value[field] = [];
       }
@@ -219,7 +220,7 @@ function apply(change: Change, { tree, since, deleted, typing }: Situation): Dec
       const place = change.to ?? item.place;
       const { address, members } = collection(place);
       const after = members.some((member) => member.$id === place.after) ? { after: `#${place.after}` } : {};
-      return { node: change.node, tree: restoreNode(toModel(tree), defaultSchema, {
+      return { node: change.node, tree: restoreNode(toModel(tree), {
         node: { ...item.subtree, $slug: freeSlug(item.subtree.$slug!, slugs(members)) },
         texts: new Map([...textsWithin(item.subtree)].map((id) => [id, ''])),
         collection: address, ...(place.after === null ? { atStart: true } : after),

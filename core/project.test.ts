@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { memfs } from 'memfs';
 import { fromFiles, isTextFilePath, loadProject, projectFiles, readProjectFiles, textFilePath } from './files.ts';
 import type { ProjectFiles } from './files.ts';
-import { deriveSlug, freeSlug, parseAddress, ProjectError, resolveAddress, textsWithin, textVersion, validateProject } from './project.ts';
+import { deriveSlug, fieldsOf, freeSlug, parseAddress, ProjectError, resolveAddress, sameProject, textsWithin, textVersion, validateProject } from './project.ts';
 import type { ProjectModel, ValidationIssue } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 
@@ -148,7 +148,7 @@ test('addresses resolve to nodes, collections, text fields, and value fields', a
   const model = await loadProject(fs.promises, fixture);
   const root = resolveAddress(model, '');
   assert.equal(root.kind, 'node');
-  assert.equal(root.kind === 'node' && root.type, 'project');
+  assert.equal(root.kind === 'node' && root.type, 'play');
   const act = resolveAddress(model, 'script/acts/act-i');
   assert.deepEqual([act.kind, act.kind === 'node' && act.type], ['node', 'act']);
   const scenes = resolveAddress(model, 'script/acts/act-i/scenes');
@@ -167,7 +167,7 @@ test('addresses resolve to nodes, collections, text fields, and value fields', a
   const beat = resolveAddress(model, `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing/text`);
   assert(beat.kind === 'textField');
   assert.equal(beat.owner.type, 'beat');
-  assert.deepEqual(resolveAddress(model, 'transcript').kind, 'valueField');
+  assert.deepEqual(resolveAddress(model, 'transcript').kind, 'collection');
 });
 
 test('addresses reject invalid syntax, over-limit lengths, and missing targets', async () => {
@@ -240,11 +240,19 @@ test('validation reports each broken rule with the offending address', async () 
     ['slug', (m) => { at(m.document).beats[0].$slug = 'con'; }, `${scene}/beats`],
     ['duplicate-slug', (m) => { at(m.document).beats[1].$slug = at(m.document).beats[0].$slug; },
       `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing`],
-    ['unknown-field', (m) => { at(m.document).notes = 'x'; }, `${scene}/notes`],
-    ['unknown-field', (m) => { at(m.document).constructor = 'x'; }, `${scene}/constructor`],
-    ['missing-field', (m) => { delete at(m.document).title; }, `${scene}/title`],
+    ['unknown-field', (m) => { m.document.annotations.push({ ...annotation(`${scene}/text`), mood: 'x' }); }, 'annotations/note/mood'],
+    ['missing-field', (m) => { const { body: _, ...note } = annotation(`${scene}/text`); m.document.annotations.push(note); }, 'annotations/note/body'],
+    ['metadata', (m) => { m.document.annotations.push({ ...annotation(`${scene}/text`), $type: 'note' }); }, 'annotations/note'],
+    ['type', (m) => { m.document.annotations = 'x'; }, 'annotations'],
+    ['field-name', (m) => { at(m.document).Notes = 'x'; }, `${scene}/Notes`],
+    ['field-name', (m) => { at(m.document).con = 'x'; }, `${scene}/con`],
+    ['node-type', (m) => { at(m.document).$type = 'Scene'; }, scene],
+    ['node-type', (m) => { at(m.document).$type = 'annotation'; }, scene],
+    ...[null, {}, { a: 1 }].map((value): [string, (model: ReturnType<typeof clone>) => void, string] =>
+      ['type', (m) => { at(m.document).mood = value; }, `${scene}/mood`]),
+    ...[['grim'], [1], [[]], [at({ script: { acts: [{ scenes: [{}] }] } }), 'grim']].map((value): [string, (model: ReturnType<typeof clone>) => void, string] =>
+      ['type', (m) => { at(m.document).mood = value; }, `${scene}/mood`]),
     ['metadata', (m) => { at(m.document).$extra = true; }, scene],
-    ['type', (m) => { at(m.document).title = 42; }, `${scene}/title`],
     ['file-reference', (m) => { at(m.document).text = { $file: 'notes.txt' }; }, `${scene}/text`],
     ['missing-file', (m) => { m.files.delete(textFile); }, `${scene}/text`],
     ['orphan-file', (m) => { m.files.set(`files/00/${randomUUID()}/text.txt`, 'x'); }, ''],
@@ -257,6 +265,33 @@ test('validation reports each broken rule with the offending address', async () 
     const issues = issuesIn(model);
     assert(issues.some((issue) => issue.rule === rule && issue.address === address),
       `${rule}: ${JSON.stringify(issues)}`);
+  }
+});
+
+test('any node can have any fields, or none, and comes back from files as it was', async () => {
+  const files = clone(await readProjectFiles(fs.promises, fixture));
+  const [first] = files.document.script.acts[0].scenes;
+  const folder = { $id: randomUUID(), $slug: 'research' };
+  Object.assign(first, { mood: 'Arch', priority: 2.5, done: false, constructor: 'x', annotations: [{ ...folder, $id: randomUUID() }], research: [folder] });
+  delete first.beats;
+  delete first.$type;
+  files.document.research = [{ ...folder, $id: randomUUID(), children: [{ $id: randomUUID(), $slug: 'notes', $type: 'note', text: 'Two\nlines' }] }];
+  const model = fromFiles(files);
+  assert.deepEqual(validateProject(model), []);
+  const notes = resolveAddress(model, 'research/research/children/notes/text');
+  assert(notes.kind === 'textField' && notes.text === 'Two\nlines' && notes.owner.type === 'note');
+  const kinds = ['mood', 'priority', 'annotations', 'constructor'].map((field) => resolveAddress(model, `${scene}/${field}`).kind);
+  assert.deepEqual(kinds, ['textField', 'valueField', 'collection', 'textField']);
+  const written = projectFiles(model);
+  assert(sameProject(model, fromFiles({ document: JSON.parse(written.get('project.json')!), files: new Map([...written].filter(([path]) => path !== 'project.json')) })));
+});
+
+test('a node\'s fields come in the order of its guide, and then by name', () => {
+  const text = { $text: 'x' };
+  const fields = { mood: text, beats: [], title: text, age: 1, text };
+  assert.deepEqual(Object.keys(fieldsOf({ $type: 'scene', ...fields })), ['title', 'text', 'beats', 'age', 'mood']);
+  for (const type of [{}, { $type: 'poem' }, { $type: 'constructor' }]) {
+    assert.deepEqual(Object.keys(fieldsOf({ ...type, ...fields })), ['age', 'beats', 'mood', 'text', 'title']);
   }
 });
 

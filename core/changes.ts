@@ -1,7 +1,9 @@
 import { diff } from '@codemirror/merge';
 import { cutAfter, cutBefore } from './characters.ts';
-import { textValue, typeFields } from './project.ts';
-import type { FieldSpec, ProjectModel, Schema, TypeFields } from './project.ts';
+import { annotationType } from './guides.ts';
+import type { NodeType, TypeFields } from './guides.ts';
+import { fieldsOf, textsWithin, textValue, typeIn, typeOf } from './project.ts';
+import type { ProjectModel } from './project.ts';
 
 /**
  * Logical comparison of two project snapshots. Nodes are matched by $id, so
@@ -141,37 +143,36 @@ export function textDiff(before: string, after: string): { diff: string; words: 
 
 interface NodeInfo {
   readonly id: string;
-  readonly type: string;
+  readonly type: NodeType | undefined;
   readonly address: string;
   readonly value: Record<string, unknown>;
   readonly collection?: { readonly key: string; readonly address: string; readonly index: number };
 }
 
-function indexNodes(model: ProjectModel, schema: Schema): Map<string, NodeInfo> {
+function indexNodes(model: ProjectModel): Map<string, NodeInfo> {
   const nodes = new Map<string, NodeInfo>();
-  const visit = (value: Record<string, unknown>, type: string, address: string, collection?: NodeInfo['collection']) => {
+  const visit = (value: Record<string, unknown>, type: NodeType | undefined, address: string, collection?: NodeInfo['collection']) => {
     const id = String(value.$id);
     nodes.set(id, { id, type, address, value, ...(collection ? { collection } : {}) });
-    for (const [field, spec] of Object.entries(typeFields(schema, type))) {
+    for (const [field, spec] of Object.entries(fieldsOf(value, type))) {
       const fieldValue = value[field];
-      if (fieldValue === undefined) continue;
       const fieldAddress = child(address, field);
       if (spec.kind === 'node') visit(fieldValue as Record<string, unknown>, spec.type, fieldAddress);
       if (spec.kind === 'collection') {
-        (fieldValue as Record<string, unknown>[]).forEach((member, index) => visit(member, spec.type,
+        (fieldValue as Record<string, unknown>[]).forEach((member, index) => visit(member, typeIn(spec, member),
           child(fieldAddress, String(member.$slug)), { key: `${id}:${field}`, address: fieldAddress, index }));
       }
     }
   };
-  visit(model.document, schema.root, '');
+  visit(model.document, typeOf(model.document), '');
   return nodes;
 }
 
 type FieldValue = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'value'; readonly value: unknown };
 
-function fieldValues(model: ProjectModel, node: NodeInfo, fields: TypeFields): Map<string, FieldValue> {
+function fieldValues(model: ProjectModel, node: NodeInfo): Map<string, FieldValue> {
   const values = new Map<string, FieldValue>();
-  const visit = (container: Record<string, unknown>, specs: Readonly<Record<string, FieldSpec>>, path: string[]) => {
+  const visit = (container: Record<string, unknown>, specs: TypeFields, path: string[]) => {
     for (const [field, spec] of Object.entries(specs)) {
       const value = container[field];
       if (value === undefined) continue;
@@ -185,12 +186,12 @@ function fieldValues(model: ProjectModel, node: NodeInfo, fields: TypeFields): M
       }
     }
   };
-  visit(node.value, fields, []);
+  visit(node.value, fieldsOf(node.value, node.type), []);
   return values;
 }
 
-function label(model: ProjectModel, node: NodeInfo, schema: Schema): Record<string, string> {
-  const values = fieldValues(model, node, typeFields(schema, node.type));
+function label(model: ProjectModel, node: NodeInfo): Record<string, string> {
+  const values = fieldValues(model, node);
   for (const name of ['title', 'name']) {
     const value = values.get(name);
     if (value?.kind === 'text') return { title: value.text };
@@ -202,6 +203,25 @@ function label(model: ProjectModel, node: NodeInfo, schema: Schema): Record<stri
     }
   }
   return {};
+}
+
+/**
+ * Fields that only changed their names, from old to new. What was in the field is
+ * in the new one: the same text or node, or the nodes of a list that did not leave.
+ */
+function renamedFields(before: NodeInfo, after: NodeInfo, left: ReadonlyMap<string, NodeInfo>): Map<string, string> {
+  const renamed = new Map<string, string>();
+  const [old, now] = [fieldsOf(before.value, before.type), fieldsOf(after.value, after.type)];
+  const holds = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).flatMap((item) =>
+    (typeof item?.$id === 'string' ? [item.$id] : [...textsWithin(item)]));
+  for (const from of Object.keys(old).filter((name) => !Object.hasOwn(now, name))) {
+    const held = holds(before.value[from]).filter((id) =>
+      old[from]!.kind !== 'collection' || left.get(id)?.collection?.key.startsWith(`${after.id}:`));
+    const to = Object.keys(now).find((name) => !Object.hasOwn(old, name) && now[name]!.kind === old[from]!.kind
+      && held.length > 0 && held.every((id) => holds(after.value[name]).includes(id)));
+    if (to) renamed.set(from, to);
+  }
+  return renamed;
 }
 
 /** Indexes of items that are not part of the longest common subsequence, i.e. those that moved within the order. */
@@ -220,8 +240,8 @@ function reorderedItems(before: readonly string[], after: readonly string[]): Se
 }
 
 /** The node's address in `model`, or undefined when it has no node with that ID. */
-export function nodeAddress(model: ProjectModel, schema: Schema, id: string): string | undefined {
-  return indexNodes(model, schema).get(id)?.address;
+export function nodeAddress(model: ProjectModel, id: string): string | undefined {
+  return indexNodes(model).get(id)?.address;
 }
 
 /**
@@ -236,29 +256,35 @@ function annotationEffect(before: Record<string, unknown>, after: Record<string,
 
 /** An annotation's target address, range, and line span in the current target text. */
 function anchorDetails(
-  model: ProjectModel, nodes: Map<string, NodeInfo>, annotation: Record<string, unknown>, schema: Schema,
+  model: ProjectModel, nodes: Map<string, NodeInfo>, annotation: Record<string, unknown>,
 ): Record<string, unknown> {
   const reference = (annotation.target as { $ref?: { nodeId?: string; field?: string; path?: string } } | undefined)?.$ref;
   const range = annotation.range as { from: number; to: number } | null;
   const details: Record<string, unknown> = { target: reference?.path ?? null, range };
   const owner = reference?.nodeId ? nodes.get(reference.nodeId) : undefined;
   if (!owner || !range || !reference?.field) return details;
-  const text = fieldValues(model, owner, typeFields(schema, owner.type)).get(reference.field);
+  const text = fieldValues(model, owner).get(reference.field);
   if (text?.kind !== 'text') return details;
   const lineAt = (offset: number) => text.text.slice(0, offset).split('\n').length;
   return { ...details, target: child(owner.address, reference.field), lines: { from: lineAt(range.from), to: lineAt(range.to - 1) } };
 }
 
 /** Changes from `before` to `after`, in the after snapshot's narrative order, then removals. */
-export function compareProjects(before: ProjectModel, after: ProjectModel, schema: Schema, scope = ''): Change[] {
-  const old = indexNodes(before, schema);
-  const current = indexNodes(after, schema);
+export function compareProjects(before: ProjectModel, after: ProjectModel, scope = ''): Change[] {
+  const old = indexNodes(before);
+  const current = indexNodes(after);
   const inScope = (address: string) => !scope || address === scope || address.startsWith(`${scope}/`);
+  const renamed = new Map<string, string>(); // `node:field` before and after
+  for (const [id, node] of current) {
+    const previous = old.get(id);
+    if (previous && previous.type !== annotationType) renamedFields(previous, node, current).forEach((to, from) => renamed.set(`${id}:${from}`, `${id}:${to}`));
+  }
+  const keyBefore = (node: NodeInfo | undefined) => node?.collection && (renamed.get(node.collection.key) ?? node.collection.key);
   const reordered = new Set<string>();
   const collections = new Map<string, { before: string[]; after: string[] }>();
   for (const [id, node] of current) {
     const previous = old.get(id);
-    if (!node.collection || previous?.collection?.key !== node.collection.key) continue;
+    if (!node.collection || !previous?.collection || keyBefore(previous) !== node.collection.key) continue;
     const entry = collections.get(node.collection.key) ?? { before: [], after: [] };
     collections.set(node.collection.key, entry);
     entry.after[node.collection.index] = id;
@@ -278,13 +304,13 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
     if (!previous) {
       if (nodeInScope) {
         changes.push({
-          kind: 'added', ...common, type: node.type, ...label(after, node, schema),
-          ...(node.type === 'annotation' ? anchorDetails(after, current, node.value, schema) : {}),
+          kind: 'added', ...common, ...(node.type ? { type: node.type } : {}), ...label(after, node),
+          ...(node.type === annotationType ? anchorDetails(after, current, node.value) : {}),
         });
       }
       continue;
     }
-    if (nodeInScope && previous.collection?.key !== node.collection?.key) {
+    if (nodeInScope && keyBefore(previous) !== node.collection?.key) {
       changes.push({ kind: 'moved', $id: id, from: previous.address, to: node.address });
     } else if (nodeInScope && previous.value.$slug !== node.value.$slug) {
       // Only the renamed node is reported; its descendants' addresses follow from it.
@@ -293,10 +319,29 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
     if (nodeInScope && reordered.has(id)) {
       changes.push({ kind: 'reordered', ...common, collection: node.collection!.address, position: node.collection!.index + 1 });
     }
-    const fields = typeFields(schema, node.type);
-    const was = fieldValues(before, previous, fields);
-    const now = fieldValues(after, node, fields);
-    const isAnnotation = node.type === 'annotation';
+    if (nodeInScope && previous.type !== node.type) {
+      changes.push({ kind: 'typeChanged', ...common, from: previous.type ?? null, to: node.type ?? null });
+    }
+    const was = fieldValues(before, previous);
+    const now = fieldValues(after, node);
+    const [fieldsBefore, fieldsNow] = [fieldsOf(previous.value, previous.type), fieldsOf(node.value, node.type)];
+    for (const from of Object.keys(fieldsBefore)) {
+      const to = renamed.get(`${id}:${from}`)?.slice(id.length + 1);
+      if (!to) continue;
+      if (nodeInScope || inScope(child(node.address, to))) {
+        changes.push({ kind: 'fieldRenamed', $id: id, from: child(previous.address, from), to: child(node.address, to) });
+      }
+      if (was.has(from)) was.set(to, was.get(from)!);
+      was.delete(from);
+    }
+    // The nodes in a list are reported by themselves, but not the list.
+    for (const name of new Set([...Object.keys(fieldsBefore), ...Object.keys(fieldsNow)])) {
+      const [had, has] = [fieldsBefore, fieldsNow].map((fields) => Object.hasOwn(fields, name) && fields[name]!.kind === 'collection');
+      const isRenamed = renamed.has(`${id}:${name}`) || [...renamed.values()].includes(`${id}:${name}`);
+      if (had === has || isRenamed || !(nodeInScope || inScope(child(node.address, name)))) continue;
+      changes.push({ kind: has ? 'listAdded' : 'listRemoved', $id: id, address: child(node.address, name) });
+    }
+    const isAnnotation = node.type === annotationType;
     for (const name of new Set([...was.keys(), ...now.keys()])) {
       // An annotation's range and touched are reported together as one annotation change below;
       // its target's path follows renames automatically and is not a change of its own.
@@ -316,12 +361,12 @@ export function compareProjects(before: ProjectModel, after: ProjectModel, schem
     }
     if (isAnnotation && nodeInScope) {
       const effect = annotationEffect(previous.value, node.value);
-      if (effect) changes.push({ kind: 'annotation', ...common, effect, ...anchorDetails(after, current, node.value, schema) });
+      if (effect) changes.push({ kind: 'annotation', ...common, effect, ...anchorDetails(after, current, node.value) });
     }
   }
   for (const [id, node] of old) {
     if (!current.has(id) && inScope(node.address)) {
-      changes.push({ kind: 'removed', $id: id, address: node.address, type: node.type, ...label(before, node, schema) });
+      changes.push({ kind: 'removed', $id: id, address: node.address, ...(node.type ? { type: node.type } : {}), ...label(before, node) });
     }
   }
   return changes;

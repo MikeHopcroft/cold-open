@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compareProjects, textDiff } from './changes.ts';
 import { loadProject } from './files.ts';
-import { defaultSchema } from './project.ts';
 import type { ProjectModel } from './project.ts';
 
 const fixture = fileURLToPath(new URL('../fixtures/earnest', import.meta.url));
@@ -62,7 +61,7 @@ test('word changes give the newer line and cut context at whole words', () => {
 
 test('compareProjects reports node identity changes and field changes', async () => {
   const before = await loadProject(fs.promises, fixture);
-  assert.deepEqual(compareProjects(before, before, defaultSchema), []);
+  assert.deepEqual(compareProjects(before, before), []);
   const after = copy(before);
   const acts = after.document.script.acts;
   const [actI, actII] = acts;
@@ -73,9 +72,9 @@ test('compareProjects reports node identity changes and field changes', async ()
   actI.scenes[1].$slug = 'i-2-the-cigarette-case';
   actI.scenes.splice(2, 2, actI.scenes[3], actI.scenes[2]);
   const removedBeat = actI.scenes[0].beats.pop();
-  actI.scenes[0].beats.push({ $id: randomUUID(), $slug: 'a-new-beat', text: { $text: 'new' } });
+  actI.scenes[0].beats.push({ $id: randomUUID(), $slug: 'a-new-beat', $type: 'beat', text: { $text: 'new' } });
   after.texts.set('new', 'A new beat.');
-  const changes = compareProjects(before, after, defaultSchema);
+  const changes = compareProjects(before, after);
   const summary = changes.map((change) => [change.kind, change.address ?? change.to]);
   assert.deepEqual(summary, [
     ['fieldChanged', `${scene}/title`],
@@ -93,5 +92,35 @@ test('compareProjects reports node identity changes and field changes', async ()
   assert.deepEqual(changes.find((change) => change.kind === 'fieldChanged'),
     { kind: 'fieldChanged', $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', address: `${scene}/title`,
       from: 'I.1 - Cucumber Sandwiches and Marriage', to: 'I.1 - Cucumber Sandwiches' });
-  assert.deepEqual(compareProjects(before, after, defaultSchema, 'script/acts/act-ii').map((change) => change.kind), ['moved']);
+  assert.deepEqual(compareProjects(before, after, 'script/acts/act-ii').map((change) => change.kind), ['moved']);
+});
+
+test('compareProjects reports fields that were added, removed, or renamed, and types', async () => {
+  const before = await loadProject(fs.promises, fixture);
+  const after = copy(before);
+  const [first] = after.document.script.acts[0].scenes;
+  const rename = (node: any, from: string, to: string) => { node[to] = node[from]; delete node[from]; };
+  rename(first, 'text', 'draft');
+  rename(first, 'beats', 'steps');
+  const [moved] = first.steps.splice(0, 1);
+  after.document.script.acts[0].scenes[1].beats.unshift(moved);
+  first.$type = 'sketch';
+  first.priority = 3;
+  delete after.document.fragments;
+  after.document.research = [];
+  const summary = compareProjects(before, after).map(({ kind, address, from, to }) => [kind, ...(address ? [address] : []), ...(from !== undefined || to !== undefined ? [from, to] : [])]);
+  assert.deepEqual(summary, [
+    ['listRemoved', 'fragments'],
+    ['listAdded', 'research'],
+    ['typeChanged', scene, 'scene', 'sketch'],
+    ['fieldRenamed', `${scene}/text`, `${scene}/draft`],
+    ['fieldRenamed', `${scene}/beats`, `${scene}/steps`],
+    ['fieldChanged', `${scene}/priority`, null, 3],
+    ['moved', `${scene}/beats/${moved.$slug}`, `script/acts/act-i/scenes/i-2-the-cigarette-case-and-bunburying/beats/${moved.$slug}`],
+  ]);
+  // A renamed text that was also edited shows only the edit.
+  after.texts.set(sceneText, after.texts.get(sceneText)!.replace('polite', 'proper'));
+  const edited = compareProjects(before, after, `${scene}/draft`);
+  assert.deepEqual(edited.map(({ kind }) => kind), ['fieldRenamed', 'textEdited']);
+  assert.deepEqual((edited[1]!.words as any[]).map(({ removed, added }) => [removed, added]), [['polite', 'proper']]);
 });

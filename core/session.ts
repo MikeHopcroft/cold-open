@@ -4,13 +4,12 @@ import { cutBefore } from './characters.ts';
 import { applyBatch } from './edit.ts';
 import { loadProject } from './files.ts';
 import type { ProjectReader } from './files.ts';
+import { annotationFields, annotationType, guidedTypes, guideFor } from './guides.ts';
+import type { FieldSpec, NodeType, TypeFields } from './guides.ts';
 import {
-  assertValidProject, defaultSchema, maxAddressLength, maxSegmentLength, ProjectError, resolveAddress, sameProject,
-  textValue, typeFields, walkProject,
+  assertValidProject, fieldsOf, maxAddressLength, maxSegmentLength, ProjectError, resolveAddress, sameProject, textValue, walkProject,
 } from './project.ts';
-import type {
-  ErrorCode, FieldSpec, NodeType, ProjectModel, Schema, WalkItem,
-} from './project.ts';
+import type { ErrorCode, ProjectModel, WalkItem } from './project.ts';
 import type { ProjectHistory, ProjectStorage } from './storage.ts';
 import { excerpt, findAll, isBlankQuery, lineOf } from './textmatch.ts';
 
@@ -129,6 +128,10 @@ function child(address: string, segment: string): string {
   return address ? `${address}/${segment}` : segment;
 }
 
+function typed(type: NodeType | undefined): { readonly type?: NodeType } {
+  return type === undefined ? {} : { type };
+}
+
 /** The given objects, leaving out any that are empty. */
 function nonEmpty(objects: Record<string, Args>): Args {
   return Object.fromEntries(Object.entries(objects).filter(([, value]) => Object.keys(value).length > 0));
@@ -138,8 +141,8 @@ function describeField(name: string, spec: FieldSpec): Args {
   switch (spec.kind) {
     case 'text': return { name, kind: 'text', ...(spec.optional ? { optional: true } : {}) };
     case 'value': return { name, kind: 'value', description: spec.description };
-    case 'node': return { name, kind: 'node', type: spec.type };
-    case 'collection': return { name, kind: 'collection', type: spec.type };
+    case 'node': return { name, kind: 'node', ...typed(spec.type) };
+    case 'collection': return { name, kind: 'collection', ...typed(spec.type) };
     case 'record': return {
       name, kind: 'record', fields: Object.entries(spec.fields).map(([field, inner]) => describeField(field, inner)),
     };
@@ -154,7 +157,6 @@ function describeField(name: string, spec: FieldSpec): Args {
  */
 export class ProjectSession {
   #model: ProjectModel;
-  readonly #schema: Schema;
   readonly #storage: ProjectStorage | undefined;
   readonly #nonce = crypto.randomUUID().slice(0, 8);
   #counter = 1;
@@ -162,16 +164,15 @@ export class ProjectSession {
   readonly #cursors = new Map<string, CursorState>();
   readonly #snapshots = new Map<string, ProjectModel>();
 
-  constructor(model: ProjectModel, schema: Schema = defaultSchema, storage?: ProjectStorage) {
-    assertValidProject(model, schema);
+  constructor(model: ProjectModel, storage?: ProjectStorage) {
+    assertValidProject(model);
     this.#model = model;
-    this.#schema = schema;
     this.#storage = storage;
   }
 
   /** Opens a session that can only read. */
-  static async open(fs: ProjectReader, dir: string, schema: Schema = defaultSchema): Promise<ProjectSession> {
-    return new ProjectSession(await loadProject(fs, dir, schema), schema);
+  static async open(fs: ProjectReader, dir: string): Promise<ProjectSession> {
+    return new ProjectSession(await loadProject(fs, dir));
   }
 
   /** The project as it is now, after every edit so far. */
@@ -228,8 +229,8 @@ export class ProjectSession {
         { current: this.revision, hint: 'Read again, then retry the edit against the current revision.' });
     }
     const dryRun = optionalBoolean('dryRun', args.dryRun);
-    const result = applyBatch(this.#model, this.#schema, args.operations);
-    const changes = compareProjects(this.#model, result.model, this.#schema);
+    const result = applyBatch(this.#model, args.operations);
+    const changes = compareProjects(this.#model, result.model);
     const notes = result.notes.length ? { notes: result.notes } : {};
     if (dryRun) {
       return { revision: this.revision, dryRun: true, changes, ...notes };
@@ -256,13 +257,13 @@ export class ProjectSession {
     const [before, after] = [await this.#snapshot(history, from), await this.#snapshot(history, to)];
     if (scope) {
       try {
-        resolveAddress(after.model, scope, this.#schema);
+        resolveAddress(after.model, scope);
       } catch (error) {
         if (!(error instanceof ProjectError) || error.code !== 'not_found') throw error;
-        resolveAddress(before.model, scope, this.#schema);
+        resolveAddress(before.model, scope);
       }
     }
-    const all = compareProjects(before.model, after.model, this.#schema, scope);
+    const all = compareProjects(before.model, after.model, scope);
     const page = all.slice(offset, offset + limit);
     return {
       revision: this.revision, from: before.label, to: after.label, ...(scope ? { scope } : {}), changes: page,
@@ -276,7 +277,7 @@ export class ProjectSession {
     const head = await this.#snapshot(history, 'HEAD');
     const [entry] = await history.list();
     const kinds: Record<string, number> = {};
-    const changes = compareProjects(head.model, this.#model, this.#schema);
+    const changes = compareProjects(head.model, this.#model);
     for (const change of changes) kinds[change.kind] = (kinds[change.kind] ?? 0) + 1;
     return {
       revision: this.revision,
@@ -310,11 +311,11 @@ export class ProjectSession {
     const limit = integer('limit', args.limit, defaults.historyLimit, 1, defaults.maxLimit);
     let entries: Args[] = await history.list();
     if (address !== undefined) {
-      const target = resolveAddress(this.#model, address, this.#schema);
+      const target = resolveAddress(this.#model, address);
       const id = target.kind === 'node' ? target.id : target.owner.id;
       const suffix = target.kind === 'node' ? '' : address.slice(target.owner.address.length);
       const scopeIn = (model: ProjectModel) => {
-        const found = nodeAddress(model, this.#schema, id);
+        const found = nodeAddress(model, id);
         return found === undefined ? undefined : `${found}${suffix}`;
       };
       const kept: Args[] = [];
@@ -328,7 +329,7 @@ export class ProjectSession {
         const before = (await this.#snapshot(history, String(entry.parent))).model;
         const scopes = [...new Set([scope, scopeIn(before)])].filter((item) => item !== undefined);
         const count = scopes.length
-          ? new Set(scopes.flatMap((item) => compareProjects(before, after, this.#schema, item)).map(changeKey)).size
+          ? new Set(scopes.flatMap((item) => compareProjects(before, after, item)).map(changeKey)).size
           : 0;
         if (count) kept.push({ ...entry, changes: count });
       }
@@ -363,7 +364,7 @@ export class ProjectSession {
     const depth = integer('depth', args.depth, 1, 0, defaults.maxDepth);
     const limit = integer('limit', args.limit, defaults.outlineLimit, 1, defaults.maxLimit);
     const ids = optionalBoolean('ids', args.ids);
-    const start = resolveAddress(this.#model, address, this.#schema);
+    const start = resolveAddress(this.#model, address);
     if (start.kind !== 'node' && start.kind !== 'collection') {
       throw new ProjectError('wrong_kind', `outline accepts a node or collection, not a ${start.kind}.`, {
         address, expected: ['node', 'collection'], actual: start.kind, node: start.owner.address,
@@ -372,8 +373,8 @@ export class ProjectSession {
     }
     const node = start.kind === 'node'
       ? this.#entry(start.value, start.type, start.address, 0, true, start.position)
-      : { address, kind: 'collection', type: start.type, count: start.items.length };
-    const nodes = [...walkProject(this.#model, start, this.#schema)]
+      : { address, kind: 'collection', ...typed(start.type), count: start.items.length };
+    const nodes = [...walkProject(this.#model, start)]
       .filter((item): item is Extract<WalkItem, { kind: 'node' }> =>
         item.kind === 'node' && item.depth >= 1 && item.depth <= depth);
     const page = nodes.slice(offset, offset + limit)
@@ -387,11 +388,11 @@ export class ProjectSession {
   read(args: { address: string; lines?: { from: number; to: number }; revision?: string }): Args {
     this.#checkRevision(args.revision);
     const address = requireString('address', args.address);
-    const target = resolveAddress(this.#model, address, this.#schema);
+    const target = resolveAddress(this.#model, address);
     if (args.lines !== undefined && target.kind !== 'textField') {
       const textFields = target.kind === 'node'
-        ? Object.entries(typeFields(this.#schema, target.type))
-          .filter(([field, spec]) => spec.kind === 'text' && target.value[field] !== undefined)
+        ? Object.entries(fieldsOf(target.value, target.type))
+          .filter(([, spec]) => spec.kind === 'text')
           .map(([field]) => child(address, field))
         : [];
       throw invalid(`lines is accepted only with a text field, not a ${target.kind}.`, {
@@ -406,10 +407,10 @@ export class ProjectSession {
       case 'node': {
         const fields: Args = {};
         const children: Args = {};
-        this.#summarize(target.value, typeFields(this.#schema, target.type), address, fields, children);
+        this.#summarize(target.value, fieldsOf(target.value, target.type), address, fields, children);
         const annotations = this.#annotations(target.id);
         return {
-          revision: this.revision, address, $id: target.id, type: target.type,
+          revision: this.revision, address, $id: target.id, ...typed(target.type),
           ...(target.position !== undefined ? { position: target.position } : {}),
           ...nonEmpty({ fields, children }), ...(annotations.length ? { annotations } : {}),
         };
@@ -459,11 +460,12 @@ export class ProjectSession {
     const caseSensitive = args.caseSensitive === undefined ? true : optionalBoolean('caseSensitive', args.caseSensitive);
     const wholeWord = optionalBoolean('wholeWord', args.wholeWord);
     const limit = integer('limit', args.limit, defaults.searchLimit, 1, defaults.maxLimit);
-    const unknownTypes = types?.filter((type) => !Object.hasOwn(this.#schema.types, type)) ?? [];
+    const known = this.#types();
+    const unknownTypes = types?.filter((type) => !known.includes(type)) ?? [];
     if (unknownTypes.length) {
-      throw invalid(`Unknown type(s): ${unknownTypes.join(', ')}.`, { types: Object.keys(this.#schema.types) });
+      throw invalid(`Unknown type(s): ${unknownTypes.join(', ')}.`, { types: known });
     }
-    const start = resolveAddress(this.#model, scope, this.#schema);
+    const start = resolveAddress(this.#model, scope);
     if (start.kind === 'valueField') {
       throw new ProjectError('wrong_kind', 'search scope must be a node, collection, or text field.',
         { address: scope, expected: ['node', 'collection', 'textField'], actual: start.kind });
@@ -471,9 +473,9 @@ export class ProjectSession {
     const matches: Args[] = [];
     const groups = new Map<string, { address: string; count: number; firstLine: number }>();
     let fields = 0;
-    for (const item of walkProject(this.#model, start, this.#schema)) {
+    for (const item of walkProject(this.#model, start)) {
       if (item.kind !== 'textField') continue;
-      if (types && !types.includes(item.owner.type)) continue;
+      if (types && !(item.owner.type && types.includes(item.owner.type))) continue;
       if (fieldNames && !fieldNames.includes(item.fieldPath.join('/'))) continue;
       fields++;
       const text = item.text;
@@ -539,16 +541,25 @@ export class ProjectSession {
   }
 
   describe(args: { type?: string } = {}): Args {
-    const types = Object.keys(this.#schema.types);
+    const types = this.#types();
     if (args.type === undefined) return { types };
     const type = requireString('type', args.type);
-    if (!Object.hasOwn(this.#schema.types, type)) throw invalid(`Unknown type ${type}.`, { types });
+    const fields = type === annotationType ? annotationFields : guideFor(type);
+    if (!fields) {
+      throw invalid(types.includes(type) ? `There is no guide for ${type}. Read one to see its fields.` : `Unknown type ${type}.`, { types });
+    }
     return {
       type,
-      fields: Object.entries(typeFields(this.#schema, type)).map(([name, spec]) => describeField(name, spec)),
+      fields: Object.entries(fields).map(([name, spec]) => describeField(name, spec)),
       slug: { pattern: '[a-z][a-z0-9]*(?:-[a-z0-9]+)*', maxLength: maxSegmentLength },
       address: { maxLength: maxAddressLength },
     };
+  }
+
+  /** Every type that has a guide, and then any others that nodes use. */
+  #types(): NodeType[] {
+    const used = [...walkProject(this.#model, resolveAddress(this.#model, ''))].flatMap((item) => (item.kind === 'node' && item.type ? [item.type] : []));
+    return [...new Set([...guidedTypes, annotationType, ...used])];
   }
 
   #checkRevision(revision: unknown): void {
@@ -580,39 +591,40 @@ export class ProjectSession {
   }
 
   #entry(
-    value: Record<string, unknown>, type: NodeType, address: string, depth: number, ids: boolean, position?: number,
+    value: Record<string, unknown>, type: NodeType | undefined, address: string, depth: number, ids: boolean, position?: number,
   ): Args {
-    const fields = typeFields(this.#schema, type);
     const id = String(value.$id);
     const childCount: Record<string, number> = {};
     const textChars: Record<string, number> = {};
-    const shown: Record<string, string> = {};
+    const shown: Record<string, unknown> = {};
     let title: string | undefined;
     let first: string | undefined;
-    for (const [field, spec] of Object.entries(fields)) {
+    let words = false;
+    for (const [field, spec] of Object.entries(fieldsOf(value, type))) {
       const fieldValue = value[field];
-      if (fieldValue === undefined) continue;
       if (spec.kind === 'collection') childCount[field] = (fieldValue as unknown[]).length;
+      if (spec.kind === 'value' && type !== annotationType) shown[field] = fieldValue;
       if (spec.kind !== 'text') continue;
       const text = this.#text(fieldValue, child(address, field));
       textChars[field] = text.length;
       const whole = !text.includes('\n') && text.length <= defaults.shortTextChars;
       if ((field === 'title' || field === 'name') && title === undefined) title = whole ? text : preview(text);
-      else if (whole) shown[field] = text;
-      else first ??= text;
+      else if (whole) {
+        shown[field] = text;
+        words = true;
+      } else first ??= text;
     }
-    const hasFields = Object.keys(shown).length > 0;
     return {
-      address, type, ...(ids ? { $id: id } : {}), depth, ...(position !== undefined ? { position } : {}),
+      address, ...typed(type), ...(ids ? { $id: id } : {}), depth, ...(position !== undefined ? { position } : {}),
       ...(title !== undefined ? { title } : {}),
-      ...(hasFields ? { fields: shown } : {}),
-      ...(title === undefined && !hasFields && first !== undefined ? { preview: preview(first) } : {}),
+      ...nonEmpty({ fields: shown }),
+      ...(title === undefined && !words && first !== undefined ? { preview: preview(first) } : {}),
       ...nonEmpty({ childCount, textChars }),
     };
   }
 
   #summarize(
-    container: Record<string, unknown>, fields: Readonly<Record<string, FieldSpec>>, address: string, output: Args, children: Args,
+    container: Record<string, unknown>, fields: TypeFields, address: string, output: Args, children: Args,
   ): void {
     for (const [field, spec] of Object.entries(fields)) {
       const value = container[field];
@@ -636,17 +648,17 @@ export class ProjectSession {
           break;
         }
         case 'node':
-          children[field] = { address: fieldAddress, kind: 'node', type: spec.type };
+          children[field] = { address: fieldAddress, kind: 'node', ...typed(spec.type) };
           break;
         case 'collection':
-          children[field] = { address: fieldAddress, kind: 'collection', type: spec.type, count: (value as unknown[]).length };
+          children[field] = { address: fieldAddress, kind: 'collection', ...typed(spec.type), count: (value as unknown[]).length };
           break;
       }
     }
   }
 
   #annotations(ownerId: string, field?: string, text?: string): Args[] {
-    // Schemas without an annotations collection have no annotations to report.
+    // A project with no annotations may not have the list.
     const collection = this.#model.document.annotations;
     if (!Array.isArray(collection)) return [];
     const annotations = collection as Record<string, any>[];

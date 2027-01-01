@@ -67,7 +67,7 @@ export const toolDefinitions: readonly FunctionTool[] = [
     cursor: string('A truncation.next value.'),
     limit: integer('Page size for the continuation.'),
   }, ['cursor']),
-  tool('describe', 'Returns a node type\'s fields and their kinds, or lists all types.', {
+  tool('describe', 'Returns the fields that a type of node usually has, and their kinds, or lists all types. This is a guide, not a rule.', {
     type: string('A node type; omit to list all types.'),
   }),
   tool('edit',
@@ -86,13 +86,18 @@ export const toolDefinitions: readonly FunctionTool[] = [
     + '- freshenSlug: node. Derives the slug from the node\'s current title.\n'
     + '- move: node, toCollection, optionally through, and after or atStart. Moves a node, or with through the run of '
     + 'siblings from node to through, into a collection: after a sibling, first (atStart: true), or last.\n'
-    + '- insert: collection, value, optionally label, and after or atStart. Adds a new node: value holds its $slug and '
-    + 'fields (no $id).\n'
+    + '- insert: collection, value, optionally label, and after or atStart. Adds a new node: value holds its $slug, '
+    + 'fields, and optionally $type (no $id). Without $type, it gets the type of its collection.\n'
     + '- remove: node. Deletes a node and everything inside it, or a note at annotations/<slug>. Notes on removed text '
     + 'are kept but detached.\n'
+    + '- addField: field (the new address), value. Gives a node a new field: words, a number, true or false, or a list of '
+    + 'new nodes, such as []. The other operations work only on fields that a node already has.\n'
+    + '- removeField: field. A list must be empty first.\n'
+    + '- renameField: field, name. What is in the field, and its notes, stay with it.\n'
+    + '- setType: node, type (null for none). Changes what a node is called, not its fields.\n'
     + 'Within one edit, addresses refer to the project as it was before the edit; to refer '
     + 'to a node inserted earlier in the same edit, give the insert a label such as @dinner and use @dinner or '
-    + '@dinner/beats. Sibling slugs must be unique once the whole edit is applied, so one edit can swap two. '
+    + '@dinner/beats. A field added earlier in the same edit can be used by its address. Sibling slugs must be unique once the whole edit is applied, so one edit can swap two. '
     + 'Annotations follow the text they cover: replaceText keeps them attached, while setField and retitle replace a '
     + 'whole field and detach its annotations. To change only some occurrences of a repeated phrase, quote more context '
     + 'or use lines; dryRun shows what would change. The result has changes (with a diff and changed words for text) '
@@ -105,7 +110,8 @@ export const toolDefinitions: readonly FunctionTool[] = [
           properties: {
             op: {
               type: 'string',
-              enum: ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug', 'move', 'insert', 'remove'],
+              enum: ['replaceText', 'setField', 'retitle', 'annotate', 'setSlug', 'freshenSlug', 'move', 'insert', 'remove',
+                'addField', 'removeField', 'renameField', 'setType'],
             },
           },
           additionalProperties: true,
@@ -116,7 +122,7 @@ export const toolDefinitions: readonly FunctionTool[] = [
   tool('changes',
     'Compares two states of the project: "working" (the current, possibly uncommitted state), "HEAD" (the last commit), '
     + 'or a commit ID. Lists changes in narrative order, by kind: added, removed, moved, reordered, slugChanged, '
-    + 'fieldChanged, textEdited (with a diff and changed words, each with its line), and annotation (remapped, touched, '
+    + 'typeChanged, listAdded, listRemoved, fieldRenamed, fieldChanged, textEdited (with a diff and changed words, each with its line), and annotation (remapped, touched, '
     + 'or detached). Use from="HEAD" to see what has changed since the last commit.', {
       from: string('"working", "HEAD", or a commit ID.'),
       to: string('Default "working".'),

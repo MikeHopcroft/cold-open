@@ -19,9 +19,9 @@ every wave is done.
     (Clarity 5).
   - [x] Explorer is called the Outline, in code and on screen.
   - [x] The outer layout is fixed, with docking only in the Editor Area (Clarity 3).
-- [ ] **Now: loosen the core,** before wave 3, in case it changes our minds. The
-  [proposal](type-guides.md#proposal) is agreed, and the merge is
-  fixed. Next is the structure.
+- [x] **Loosen the core,** before wave 3, in case it changes our minds. The
+  [design](type-guides.md#how-the-core-works) is agreed, and the core now
+  accepts any structure. Keeping guides in the project comes later, with the agent.
 - [ ] **Wave 3: foundations.** Who owns each piece of state and where it lives, addresses,
   commands, and accessibility.
 - [ ] **Wave 4: other people and agents.** What a diff compares (Clarity 4), shared chat,

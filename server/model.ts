@@ -1,5 +1,5 @@
 import type { PlacedAnnotation, Snapshot, Tree } from '../core/merge.ts';
-import { defaultSchema, deriveSlug, freeSlug, resolveAddress, textVersion, walkProject } from '../core/project.ts';
+import { deriveSlug, freeSlug, resolveAddress, textVersion, walkProject } from '../core/project.ts';
 import type { ProjectModel, WalkItem } from '../core/project.ts';
 
 /**
@@ -13,7 +13,7 @@ type Json = any;
 
 function textFields(tree: Tree, texts: ReadonlyMap<string, string>): TextField[] {
   const model = { document: tree, texts };
-  return [...walkProject(model, resolveAddress(model, '', defaultSchema), defaultSchema)].filter((item) => item.kind === 'textField');
+  return [...walkProject(model, resolveAddress(model, ''))].filter((item) => item.kind === 'textField');
 }
 
 function slugOf(note: string): string {
@@ -59,7 +59,7 @@ export function fromModel({ document, texts: words }: ProjectModel, author: stri
   const ids = new Map(fields.map(({ owner, fieldPath, textId }) => [`${owner.id}/${fieldPath.join('/')}`, textId]));
   const annotations: PlacedAnnotation[] = [];
   const lost: { note: string; quote: string; path: string }[] = [];
-  for (const { $id: id, target: { $ref: target }, body: { $text: body }, resolved, range, source } of document.annotations as Json[]) {
+  for (const { $id: id, target: { $ref: target }, body: { $text: body }, resolved, range, source } of (document.annotations ?? []) as Json[]) {
     const text = ids.get(`${target.nodeId}/${target.field}`);
     const note = words.get(body)!;
     const quote = words.get(source.text.$text)!.slice(source.from, source.to);

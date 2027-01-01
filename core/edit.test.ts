@@ -13,7 +13,7 @@ import { ProjectSession } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
 import { fileContents, loadProject, readProjectFiles } from './files.ts';
 import { diffFiles } from './journal.ts';
-import { defaultSchema, ProjectError, resolveAddress, sameProject, walkProject } from './project.ts';
+import { ProjectError, projectFormat, resolveAddress, sameProject, walkProject } from './project.ts';
 import type { ProjectModel } from './project.ts';
 import { cleanupWorkspace, createFixtureRepository } from '../tests/support/workspace.ts';
 import type { WorkspaceFilesystem } from '../tests/support/workspace.ts';
@@ -196,7 +196,7 @@ test('a batch applies operations in order and is all or nothing', async (t) => {
   await cleanup();
 });
 
-test('setField replaces text and values, and schema violations write nothing', async (t) => {
+test('setField replaces text and values, and a refused edit writes nothing', async (t) => {
   const { fs: filesystem, dir, open, cleanup } = await workspace(t);
   const session = await open();
   const beat = `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing/text`;
@@ -209,8 +209,11 @@ test('setField replaces text and values, and schema violations write nothing', a
     to: 'Algernon plays.',
   }]);
   const before = await filesystem.promises.readFile(join(dir, 'project.json'), 'utf8');
-  await rejectsWith('schema_violation', () => session.edit({
+  await rejectsWith('wrong_kind', () => session.edit({
     revision: session.revision, operations: [{ op: 'setField', field: 'transcript', value: ['not allowed yet'] }],
+  }));
+  await rejectsWith('schema_violation', () => session.edit({
+    revision: session.revision, operations: [{ op: 'setField', field: beat, value: 'One\r\nTwo' }],
   }));
   assert.equal(await filesystem.promises.readFile(join(dir, 'project.json'), 'utf8'), before);
   await rejectsWith('wrong_kind', () => session.edit({
@@ -587,7 +590,7 @@ test('move and insert reject wrong kinds, bad positions, labels, identities, and
   const session = await open();
   const scenes = 'script/acts/act-i/scenes';
   const edit = (...operations: unknown[]) => session.edit({ revision: session.revision, operations });
-  await rejectsWith('wrong_kind', () => edit({ op: 'move', node: scene, toCollection: `${scene}/beats` }));
+  await rejectsWith('invalid_argument', () => edit({ op: 'move', node: scene, toCollection: `${scene}/beats` }));
   await rejectsWith('invalid_argument', () => edit(
     { op: 'move', node: scene, toCollection: 'script/acts/act-ii/scenes', after: `${scenes}/i-2-the-cigarette-case-and-bunburying` }),
   { after: `${scenes}/i-2-the-cigarette-case-and-bunburying` });
@@ -613,7 +616,7 @@ test('edits can name nodes by $id wherever they take an address', async () => {
   const base = await loadProject(fs.promises, fileURLToPath(new URL('../fixtures/earnest', import.meta.url)));
   const ids = new Map([...walkProject(base, resolveAddress(base, ''))]
     .flatMap((item) => (item.kind === 'node' ? [[item.address, item.id] as const] : [])));
-  const apply = (operations: readonly object[]) => applyBatch(base, defaultSchema, operations);
+  const apply = (operations: readonly object[]) => applyBatch(base, operations);
   /** The operation with each address from its longest part that names a node replaced by that node's $id. */
   const byId = (operation: object) => Object.fromEntries(Object.entries(operation).map(([name, value]) => {
     if (!['field', 'node', 'through', 'collection', 'toCollection', 'after'].includes(name)) return [name, value];
@@ -661,18 +664,157 @@ test('edits can name nodes by $id wherever they take an address', async () => {
   await refused(byId({ op: 'retitle', node: scene, title: 'Tea' }), { $id: ids.get(scene), operation: 1 }, [removal]);
 });
 
+const emptyPlay = (): ProjectModel => ({
+  document: { $format: projectFormat, $type: 'play', $id: randomUUID(), title: { $text: 'title' } }, texts: new Map([['title', 'Tea for Two']]),
+});
+const at = (model: ProjectModel, address: string): any => resolveAddress(model, address);
+const beatOf = ($slug: string, text: string) => ({ $slug, $type: 'beat', text });
+
+test('a play that starts as a title gains beats, then priorities, and then scenes that group the beats', () => {
+  const started = applyBatch(emptyPlay(), [
+    { op: 'addField', field: 'beats', value: [beatOf('bell', 'The bell rings.'), beatOf('cake', 'Cake is cut.')] },
+    { op: 'insert', collection: 'beats', value: beatOf('exit', 'Lane leaves.'), after: 'beats/cake' },
+  ]);
+  const [bell, cake, exit] = at(started.model, 'beats').items;
+  const rated = applyBatch(started.model, ['bell', 'cake', 'exit'].map((slug, index) => ({ op: 'addField', field: `beats/${slug}/priority`, value: index }))).model;
+  const noted = applyBatch(rated, [{ op: 'annotate', field: 'beats/cake/text', slug: 'why', body: 'Why cake?' }]).model;
+  assert.equal(at(noted, 'annotations').items.length, 1, 'the list of annotations is made when it is needed');
+  const session = new ProjectSession(noted);
+  assert.deepEqual((session.outline({ address: 'annotations' }) as any).entries[0].fields, { body: 'Why cake?' });
+  assert.deepEqual((session.outline({ address: 'beats' }) as any).entries[1].fields, { text: 'Cake is cut.', priority: 1 });
+
+  const grouped = applyBatch(noted, [
+    { op: 'addField', field: 'scenes', value: [{ $slug: 'arrivals', $type: 'scene', title: 'Arrivals', text: '', beats: [] }] },
+    { op: 'move', node: 'beats/bell', through: 'beats/cake', toCollection: 'scenes/arrivals/beats' },
+    { op: 'insert', collection: 'scenes', label: '@end', value: { $slug: 'end', title: 'The end' } },
+    { op: 'addField', field: '@end/beats', value: [] },
+    { op: 'move', node: 'beats/exit', toCollection: '@end/beats' },
+    { op: 'removeField', field: 'beats' },
+  ]);
+  assert.deepEqual(at(grouped.model, 'scenes/arrivals/beats').items.map(({ $id }: any) => $id), [bell.$id, cake.$id]);
+  assert.deepEqual(at(grouped.model, 'scenes/end/beats').items.map(({ $id }: any) => $id), [exit.$id]);
+  assert.equal(at(grouped.model, 'scenes/end').type, 'scene', 'like the other scenes');
+  assert.equal(at(grouped.model, 'scenes/arrivals/beats/cake/priority').value, 1);
+  assert.equal(at(grouped.model, 'annotations/why/target').value.$ref.path, 'scenes/arrivals/beats/cake/text');
+  assert.throws(() => at(grouped.model, 'beats'));
+  assert.deepEqual(grouped.model.texts.size, noted.texts.size + 3);
+});
+
+test('only addField adds a field, so a typing mistake cannot', async () => {
+  const play = applyBatch(emptyPlay(), [{ op: 'addField', field: 'scenes', value: [] }]).model;
+  const refused = (code: string, operation: object, details?: Record<string, unknown>) => rejectsWith(code, async () => applyBatch(play, [operation]), details);
+  const hint = 'Check the name. To add a new field, use addField.';
+  await refused('not_found', { op: 'insert', collection: 'scene', value: { $slug: 'one' } }, { hint, suggestions: ['scenes', 'title'] });
+  await refused('not_found', { op: 'setField', field: 'titel', value: 'x' }, { hint });
+  await refused('not_found', { op: 'setField', field: 'scenes/one/title', value: 'x' }, { hint: undefined });
+
+  await refused('collision', { op: 'addField', field: 'title', value: 'x' });
+  for (const field of ['Notes', 'my notes', 'con', '$type', '']) await refused('invalid_argument', { op: 'addField', field, value: 'x' });
+  for (const value of [null, {}, { title: 'x' }, ['x'], [1], NaN]) await refused('invalid_argument', { op: 'addField', field: 'notes', value });
+  await refused('invalid_argument', { op: 'addField', field: 'notes' });
+  await refused('invalid_slug', { op: 'insert', collection: 'scenes', value: { title: 'x' } });
+  await refused('invalid_argument', { op: 'insert', collection: 'scenes', value: { $slug: 'one', cast: { name: 'x' } } });
+  await refused('wrong_kind', { op: 'addField', field: 'title/more', value: 'x' });
+  await refused('wrong_kind', { op: 'addField', field: 'scenes/more', value: 'x' });
+  for (const operation of [{ op: 'addField', value: [] }, { op: 'removeField' }, { op: 'renameField', name: 'notes' }]) {
+    await refused(operation.op === 'addField' ? 'invalid_argument' : 'not_found', { ...operation, field: 'annotations' });
+  }
+  const numbered = applyBatch(play, [{ op: 'addField', field: 'priority', value: 1 }]).model;
+  assert.equal(at(applyBatch(numbered, [{ op: 'setField', field: 'priority', value: true }]).model, 'priority').value, true);
+  for (const value of ['high', null, [], {}]) {
+    await rejectsWith('invalid_argument', async () => applyBatch(numbered, [{ op: 'setField', field: 'priority', value }]));
+  }
+});
+
+test('a renamed field keeps its text and notes, and a removed one detaches them', async () => {
+  const play = applyBatch(emptyPlay(), [
+    { op: 'addField', field: 'notes', value: 'It rains.' }, { op: 'addField', field: 'beats', value: [beatOf('bell', 'The bell rings.')] },
+    { op: 'annotate', field: 'notes', slug: 'why', body: 'Why?', find: 'rains' },
+  ]).model;
+  const note = (model: ProjectModel) => at(model, 'annotations/why').value;
+  const renamed = applyBatch(play, [
+    { op: 'renameField', field: 'notes', name: 'ideas' },
+    { op: 'replaceText', field: 'notes', find: 'It', replace: 'Now it' }, // Addresses are those before the edit.
+    { op: 'renameField', field: 'beats', name: 'moments' },
+    { op: 'insert', collection: 'beats', value: beatOf('exit', 'Lane leaves.') },
+    { op: 'addField', field: 'notes', value: 'New.' },
+    { op: 'setField', field: 'notes', value: 'Newer.' },
+  ]).model;
+  assert.equal(at(renamed, 'ideas').textId, at(play, 'notes').textId);
+  assert.deepEqual([at(renamed, 'ideas').text, at(renamed, 'notes').text], ['Now it rains.', 'Newer.']);
+  assert.deepEqual([note(renamed).target.$ref.path, note(renamed).target.$ref.field, note(renamed).range], ['ideas', 'ideas', { from: 7, to: 12 }]);
+  assert.deepEqual(at(renamed, 'moments').items.map(({ $slug }: any) => $slug), ['bell', 'exit']);
+  const twice = applyBatch(play, [
+    { op: 'renameField', field: 'notes', name: 'ideas' }, { op: 'renameField', field: 'notes', name: 'remarks' },
+    { op: 'replaceText', field: 'notes', find: 'rains', replace: 'pours' },
+    { op: 'addField', field: 'extra', value: 'x' }, { op: 'renameField', field: 'extra', name: 'more' }, { op: 'setField', field: 'extra', value: 'y' },
+  ]).model;
+  assert.deepEqual([at(twice, 'remarks').text, at(twice, 'more').text], ['It pours.', 'y']);
+
+  const removed = applyBatch(play, [{ op: 'removeField', field: 'notes' }]);
+  assert.deepEqual([note(removed.model).range, note(removed.model).touched], [null, true]);
+  assert.equal(removed.model.texts.has(at(play, 'notes').textId), false);
+  assert.match(removed.notes[0]!, /1 annotation\(s\) on it are now detached/);
+
+  const refused = (code: string, ...operations: object[]) => rejectsWith(code, async () => applyBatch(play, operations));
+  await refused('invalid_argument', { op: 'removeField', field: 'beats' });
+  await refused('wrong_kind', { op: 'removeField', field: 'beats/bell' });
+  await refused('collision', { op: 'renameField', field: 'notes', name: 'beats' });
+  await refused('invalid_argument', { op: 'renameField', field: 'notes', name: 'Notes' });
+  await refused('invalid_argument', { op: 'renameField', field: 'notes', name: 'annotations' });
+  await refused('invalid_argument', { op: 'removeField', field: 'annotations/why/body' });
+  await refused('not_found', { op: 'removeField', field: 'notes' }, { op: 'setField', field: 'notes', value: 'x' });
+  const earnest = await loadProject(fs.promises, fileURLToPath(new URL('../fixtures/earnest', import.meta.url)));
+  for (const more of [{ op: 'removeField' }, { op: 'renameField', name: 'play' }]) {
+    await rejectsWith('wrong_kind', async () => applyBatch(earnest, [{ ...more, field: 'script' }]));
+  }
+});
+
+test('a new node gets the type of its list, and is compared with its guide', async () => {
+  const earnest = await loadProject(fs.promises, fileURLToPath(new URL('../fixtures/earnest', import.meta.url)));
+  const insert = (collection: string, value: object, base = earnest) => applyBatch(base, [{ op: 'insert', collection, value: { $slug: 'new', ...value } }]);
+  const scenes = 'script/acts/act-i/scenes';
+  const plain = insert(scenes, { title: 'New', text: '', beats: [{ $slug: 'one', text: 'x' }] });
+  assert.deepEqual([at(plain.model, `${scenes}/new`).type, at(plain.model, `${scenes}/new/beats/one`).type], ['scene', 'beat']);
+  assert.deepEqual(plain.notes, [`Operation 0: inserted a scene into ${scenes}.`]);
+  const empty = insert(scenes, { title: 'New', text: '', beats: [] }).model;
+  assert.equal(at(insert(`${scenes}/new/beats`, { text: 'x' }, empty).model, `${scenes}/new/beats/new`).type, 'beat', 'its guide says what an empty list is for');
+  const odd = insert(scenes, { titel: 'New', text: '' });
+  assert.equal(at(odd.model, `${scenes}/new/titel`).text, 'New');
+  assert.match(odd.notes[0]!, /the new scene has titel, which the guide for scene does not mention; it has no title or beats, which the guide for scene does/);
+  assert.equal(at(insert(scenes, { $type: 'interlude' }).model, `${scenes}/new`).type, 'interlude');
+  assert.equal(at(insert('fragments', { text: 'x' }).model, 'fragments/new').type, undefined);
+
+  // A beat can go among the scenes, and stays a beat.
+  const moved = applyBatch(earnest, [{ op: 'move', node: `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing`, toCollection: 'script/characters' }]).model;
+  assert.equal(at(moved, 'script/characters/algernon-prizes-the-expression-of-his-piano-playing').type, 'beat');
+  const noted = applyBatch(earnest, [{ op: 'annotate', field: `${scene}/text`, slug: 'why', body: 'Why?' }]).model;
+  await rejectsWith('invalid_argument', async () => applyBatch(noted, [{ op: 'move', node: 'annotations/why', toCollection: 'fragments' }]));
+});
+
+test('setType changes what a node is, and nothing else', async () => {
+  const play = applyBatch(emptyPlay(), [{ op: 'addField', field: 'beats', value: [beatOf('bell', 'The bell rings.')] }]).model;
+  const set = (type: unknown, node = 'beats/bell') => applyBatch(play, [{ op: 'setType', node, type }]).model;
+  const { $type: _, ...rest } = at(play, 'beats/bell').value;
+  assert.deepEqual(at(set('moment'), 'beats/bell').value, { ...rest, $type: 'moment' });
+  assert.deepEqual(at(set(null), 'beats/bell').value, rest);
+  assert.equal(at(set('novel', ''), '').type, 'novel');
+  for (const type of ['annotation', 'Beat', '', undefined, 1]) await rejectsWith('invalid_argument', async () => set(type));
+  await rejectsWith('wrong_kind', async () => set('moment', 'beats'));
+});
+
 test('a removed node is put back with its original identities and texts', async () => {
   const fixture = await loadProject(fs.promises, fileURLToPath(new URL('../fixtures/earnest', import.meta.url)));
   const scenes = 'script/acts/act-i/scenes';
-  const before = applyBatch(fixture, defaultSchema, [
+  const before = applyBatch(fixture, [
     { op: 'annotate', field: `${scene}/text`, slug: 'reply', body: 'Check.', find: polite },
   ]).model;
   const act = (resolveAddress(before, 'script/acts/act-i') as any).id;
   const second = (resolveAddress(before, `${scenes}/i-2-the-cigarette-case-and-bunburying`) as any).id;
   const node = (resolveAddress(before, scene) as any).value;
-  const { model: removed } = applyBatch(before, defaultSchema, [{ op: 'remove', node: scene }]);
+  const { model: removed } = applyBatch(before, [{ op: 'remove', node: scene }]);
   const restoration = { node, texts: before.texts, collection: `#${act}/scenes` };
-  const restore = (more: object = {}, base = removed) => restoreNode(base, defaultSchema, { ...restoration, ...more });
+  const restore = (more: object = {}, base = removed) => restoreNode(base, { ...restoration, ...more });
 
   const restored = restore({ atStart: true });
   assert.deepEqual((resolveAddress(restored, scene) as any).value, node);
@@ -689,7 +831,7 @@ test('a removed node is put back with its original identities and texts', async 
   assert.equal(resolveAddress(elsewhere, 'annotations/reply/target').kind, 'valueField');
   assert.equal((elsewhere.document.annotations as any[])[0].target.$ref.path, `${scene.replace('act-i', 'act-ii')}/text`);
 
-  const taken = applyBatch(removed, defaultSchema, [{ op: 'setSlug', node: `#${second}`, slug: node.$slug }]).model;
+  const taken = applyBatch(removed, [{ op: 'setSlug', node: `#${second}`, slug: node.$slug }]).model;
   const refused = (code: string, run: () => unknown, details?: Record<string, unknown>) => rejectsWith(code, async () => run(), details);
   await refused('collision', () => restore({}, taken), { address: scene });
   assert.equal(position(restore({ node: { ...node, $slug: 'tea' } }, taken), `${scenes}/tea`), 10);
@@ -699,10 +841,10 @@ test('a removed node is put back with its original identities and texts', async 
   await refused('invalid_argument', () => restore({ node: { ...beat, $id: randomUUID() }, collection: `#${second}/beats` }, before),
     { text: beat.text.$text });
   await refused('invalid_argument', () => restore({ texts: new Map([...before.texts].filter(([id]) => id !== node.title.$text)) }), { text: node.title.$text });
-  await refused('schema_violation', () => restore({ collection: `#${second}/beats` }));
+  assert.equal(position(restore({ collection: `#${second}/beats` }), `${scenes}/i-2-the-cigarette-case-and-bunburying/beats/${node.$slug}`) > 1, true, 'any list will do');
   await refused('not_found', () => restore({ collection: `#${node.$id}/beats` }), { $id: node.$id });
   const operation = { op: 'restore', ...restoration };
-  await refused('invalid_argument', () => applyBatch(removed, defaultSchema, [operation]));
+  await refused('invalid_argument', () => applyBatch(removed, [operation]));
 });
 
 test('a crash after the journal is published is completed when the session reopens', async (t) => {

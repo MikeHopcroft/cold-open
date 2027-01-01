@@ -9,7 +9,6 @@ import git from 'isomorphic-git';
 import { memfs } from 'memfs';
 import { openRepository, spikeAuthor } from './git-storage.ts';
 import { projectFormat, sameProject } from './project.ts';
-import type { Schema } from './project.ts';
 import { serializeProject } from './serialize.ts';
 import { ProjectSession } from './session.ts';
 import type { JournalFilesystem } from './journal.ts';
@@ -83,14 +82,10 @@ for (const backend of ['disk', 'memory'] as const) {
   });
 }
 
-test('a project with its own schema is opened, saved, and compared with its history by that schema', async (t) => {
+test('a project that is only a list of beats is opened, saved, and compared with its history', async (t) => {
   const { fs: filesystem, dir: fixture, cleanup } = await workspace(t);
   const dir = join(fixture, '..', 'beats');
-  const schema: Schema = {
-    root: 'draft',
-    types: { draft: { beats: { kind: 'collection', type: 'beat' } }, beat: { text: { kind: 'text' } } },
-  };
-  const options = { schema, journal: { unlinkBeforeReplace: true } };
+  const options = { journal: { unlinkBeforeReplace: true } };
   const beat = (slug: string, text: unknown) => ({ $id: randomUUID(), $slug: slug, text });
   const long = beat('arrival', { $file: 'text.txt' });
   const folder = join(dir, 'files', long.$id.slice(0, 2), long.$id);

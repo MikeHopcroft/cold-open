@@ -104,7 +104,8 @@ Each match has `address`, `line`, `range`, the exact `match` text, and
 | --- | --- | --- |
 | `type` | string, optional | A node type; omit to list all types. |
 
-Returns a type's fields and their kinds.
+Returns the fields that nodes of a type usually have, and their kinds. This is a
+guide, not a rule: a node can have other fields, or lack some.
 
 ### edit
 
@@ -127,8 +128,12 @@ read again.
 | `setSlug` | `node`, `slug` | Changes the last part of a node's address. Its descendants' addresses change with it. |
 | `freshenSlug` | `node` | Derives the node's slug from its current title, for example after `retitle` in the same edit. |
 | `move` | `node`, `toCollection`, optionally `through`, and `after` or `atStart` | Moves a node, or with `through` the run of siblings from `node` to `through`, into a collection: after a sibling, first (`atStart: true`), or last. Text and notes stay with the nodes. |
-| `insert` | `collection`, `value`, optionally `label`, and `after` or `atStart` | Adds a new node: `value` holds its `$slug` and fields (no `$id`). |
+| `insert` | `collection`, `value`, optionally `label`, and `after` or `atStart` | Adds a new node: `value` holds its `$slug`, fields, and optionally `$type` (no `$id`). Without `$type`, it gets the type of its collection. |
 | `remove` | `node` | Deletes a node and everything inside it, or a note at `annotations/<slug>`. Notes on removed text are kept but detached. |
+| `addField` | `field` (the new address), `value` | Gives a node a new field: words, a number, true or false, or a list of new nodes, such as `[]`. The other operations work only on fields that a node already has, so that a typing mistake cannot make a new one. |
+| `removeField` | `field` | Removes a field. A list must be empty first. |
+| `renameField` | `field`, `name` | Renames a field. What is in it, and its notes, stay with it. |
+| `setType` | `node`, `type` (`null` for none) | Changes what a node is called, not its fields. |
 
 Sibling slugs must
 be unique once the whole edit is applied, so one edit can swap two siblings'
@@ -138,7 +143,8 @@ Within one edit, addresses always refer to the project as it was before the
 edit, even for nodes an earlier operation moved. To refer to a node inserted
 earlier in the same edit, give the insert a `label` such as `@dinner` and use
 `@dinner` or `@dinner/beats` as an address; the result gives each label's
-final address.
+final address. A field added earlier in the same edit can be used by its
+address.
 
 Annotations follow the text they cover. `replaceText` changes only the words
 that differ, so annotations on the rest stay attached; `setField` and
@@ -168,7 +174,8 @@ order.
 | `limit` | integer, default 50, max 200 | Changes per page. |
 
 Each change has a `kind`: `added`, `removed`, `moved`, `reordered`,
-`slugChanged`, `fieldChanged`, `textEdited` (with a `diff` and changed
+`slugChanged`, `typeChanged`, `listAdded`, `listRemoved`, `fieldRenamed`,
+`fieldChanged`, `textEdited` (with a `diff` and changed
 `words`, each with its `line`), or `annotation` (`remapped`, `touched`, or
 `detached`). Use `from="HEAD"` to see what has changed since the last commit.
 

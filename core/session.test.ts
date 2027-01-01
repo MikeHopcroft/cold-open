@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { ProjectSession } from './session.ts';
 import { fromFiles, loadProject } from './files.ts';
 import { ProjectError, projectFormat } from './project.ts';
-import type { ProjectModel, Schema } from './project.ts';
+import type { ProjectModel } from './project.ts';
 
 const fixture = fileURLToPath(new URL('../fixtures/earnest', import.meta.url));
 const scene = 'script/acts/act-i/scenes/i-1-cucumber-sandwiches-and-marriage';
@@ -89,7 +89,7 @@ test('read summarizes a node and returns numbered text lines with continuation',
   const whole: any = session.read({ address: `${scene}/text` });
   assert.equal(whole.lines.length, 73);
   assert.deepEqual(whole.truncation, { truncated: false, returned: 73, total: 73 });
-  assert.deepEqual(session.read({ address: 'transcript' }), { revision: session.revision, address: 'transcript', value: [] });
+  assert.deepEqual((session.read({ address: 'transcript' }) as any).node, { address: 'transcript', kind: 'collection', count: 0 });
   assert.equal((session.read({ address: 'script/acts' }) as any).entries.length, 3);
 });
 
@@ -121,7 +121,6 @@ test('search returns literal matches with excerpts, coverage, and paging', async
   assert.equal((session.search({ query: 'Polite', scope: scene }) as any).matches.length, 0);
   rejectsWith('invalid_argument', () => session.search({ query: '' }));
   rejectsWith('invalid_argument', () => session.search({ query: '\u200B' }));
-  rejectsWith('wrong_kind', () => session.search({ query: 'x', scope: 'transcript' }));
 });
 
 test('search filters by node type and field, and summarizes matches by field', async () => {
@@ -198,7 +197,7 @@ test('search matches typed quotes and wrapped phrases and reports the exact text
 test('describe lists types and a type\'s fields in presentation order', async () => {
   const session = await open();
   assert.deepEqual((session.describe() as any).types,
-    ['project', 'script', 'act', 'scene', 'beat', 'character', 'annotation']);
+    ['play', 'script', 'act', 'scene', 'beat', 'character', 'annotation']);
   const described: any = session.describe({ type: 'scene' });
   assert.deepEqual(described.fields, [
     { name: 'title', kind: 'text' }, { name: 'text', kind: 'text' },
@@ -207,29 +206,31 @@ test('describe lists types and a type\'s fields in presentation order', async ()
   rejectsWith('invalid_argument', () => session.describe({ type: 'chapter' }));
 });
 
-test('a session can use another schema, such as a flat list of beats', () => {
-  const schema: Schema = {
-    root: 'draft',
-    types: { draft: { beats: { kind: 'collection', type: 'beat' } }, beat: { text: { kind: 'text' } } },
-  };
-  const beat = (slug: string, text: string) => ({ $id: randomUUID(), $slug: slug, text });
-  const files = {
-    document: {
-      $format: projectFormat, $id: randomUUID(),
-      beats: [beat('opening', 'Lane arranges tea.'), beat('arrival', 'Jack arrives as Ernest.')],
-    },
-    files: new Map<string, string>(),
-  };
-  const model = fromFiles(files, schema);
-  const session = new ProjectSession(model, schema);
-  assert.deepEqual((session.describe() as any).types, ['draft', 'beat']);
-  assert.deepEqual((session.outline({ address: 'beats' }) as any).entries.map((entry: any) => entry.fields.text),
-    ['Lane arranges tea.', 'Jack arrives as Ernest.']);
-  assert.equal((session.search({ query: 'Ernest' }) as any).matches[0].address, 'beats/arrival/text');
-  assert.deepEqual((session.read({ address: '' }) as any).children.beats.count, 2);
-  rejectsWith('schema_violation', () => new ProjectSession(model));
-  assert.throws(() => new ProjectSession(model, { root: 'draft', types: { draft: schema.types.draft! } }),
-    /Schema does not define type beat/);
+test('a play can be as small as a title, or hold kinds of node that have no guide', () => {
+  const node = (more: object) => ({ $id: randomUUID(), ...more });
+  const open = (more: object) => new ProjectSession(fromFiles({ document: { $format: projectFormat, ...node(more) }, files: new Map() }));
+  assert.deepEqual((open({ title: 'Tea' }).read({ address: '' }) as any).fields, { title: 'Tea' });
+
+  const session = open({
+    priority: 1,
+    research: [
+      node({ $slug: 'tea', $type: 'article', title: 'On tea', rating: 4, checked: true }),
+      node({ $slug: 'scraps', children: [node({ $slug: 'one', text: 'Lane keeps the bill.' })] }),
+    ],
+  });
+  const { node: list, entries }: any = session.outline({ address: 'research', depth: 2 });
+  assert.deepEqual(list, { address: 'research', kind: 'collection', count: 2 }, 'nodes of several types have none in common');
+  assert.deepEqual(entries.map(({ address, type, title, fields, childCount }: any) => ({ address, type, title, fields, childCount })), [
+    { address: 'research/tea', type: 'article', title: 'On tea', fields: { checked: true, rating: 4 }, childCount: undefined },
+    { address: 'research/scraps', type: undefined, title: undefined, fields: undefined, childCount: { children: 1 } },
+    { address: 'research/scraps/children/one', type: undefined, title: undefined, fields: { text: 'Lane keeps the bill.' }, childCount: undefined },
+  ]);
+  const found = (types?: string[]) => (session.search({ query: 'tea', ...(types ? { types } : {}) }) as any).matches.map(({ address }: any) => address);
+  assert.deepEqual([found(), found(['article']), found(['scene'])], [['research/tea/title'], ['research/tea/title'], []]);
+  rejectsWith('invalid_argument', () => session.search({ query: 'tea', types: ['chapter'] }));
+  rejectsWith('wrong_kind', () => session.search({ query: 'tea', scope: 'priority' }));
+  assert((session.describe() as any).types.includes('article'));
+  assert.throws(() => session.describe({ type: 'article' }), /no guide for article/);
 });
 
 test('revisions and cursors are checked', async () => {
@@ -271,7 +272,7 @@ test('invoke validates tools and arguments and returns the contract error shape'
 
 test('a session can edit a project that is kept only in memory', async () => {
   const saved: { before: ProjectModel; after: ProjectModel }[] = [];
-  const session = new ProjectSession(await loadProject(fs.promises, fixture), undefined, {
+  const session = new ProjectSession(await loadProject(fs.promises, fixture), {
     save: async (before, after) => { saved.push({ before, after }); },
   });
   const retitle = (title: string, dryRun = false) =>
@@ -297,7 +298,7 @@ test('a session can edit a project that is kept only in memory', async () => {
 
 test('if an edit cannot be saved, the session keeps the project as it was', async () => {
   let full = true;
-  const session = new ProjectSession(await loadProject(fs.promises, fixture), undefined, {
+  const session = new ProjectSession(await loadProject(fs.promises, fixture), {
     save: async () => { if (full) throw new Error('The disk is full.'); },
   });
   const { model, revision } = session;

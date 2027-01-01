@@ -90,7 +90,7 @@ async function hydrate(value: unknown, path: string, owner: Owner | null, eviden
   const result: Record<string, unknown> = {};
   for (const [field, child] of Object.entries(value)) {
     if (field.startsWith('$')) {
-      assert(['$format', '$id', '$slug'].includes(field), `Unexpected metadata ${field}`);
+      assert(['$format', '$type', '$id', '$slug'].includes(field), `Unexpected metadata ${field}`);
       continue;
     }
     validSegment(field);
@@ -118,7 +118,7 @@ function mockupIdentity(value: unknown, identities: Map<string, string>): void {
 test('canonical fixture is lossless, uniquely addressed, and preserves every existing node identity', async () => {
   const project = await json(join(root, 'project.json'));
   record(project);
-  assert.equal(project.$format, 'browser-git-authoring/2');
+  assert.equal(project.$format, 'cold-open/3');
   const evidence: Evidence = { identities: new Map(), textFiles: new Set() };
   const hydrated = await hydrate(project, '', null, evidence);
   record(hydrated);
@@ -169,29 +169,4 @@ test('compact file references preserve text escaping and leave other objects mul
   assert(serialized.includes('"text": { "$file": "text.txt" }'));
   assert(serialized.includes('"notes": { "$file": "notes.md" }'));
   assert(serialized.includes('"other": {\n    "$file": "text.txt",\n    "extra": true\n  }'));
-});
-
-test('fixture TypeScript shape and source text remain aligned', async () => {
-  const source = await readFile(join(root, 'project.json'), 'utf8');
-  const { spawnSync } = await import('node:child_process');
-  const check = [
-    await readFile(join(directory, '..', 'core', 'schema.ts'), 'utf8'),
-    `const fixture: Project = ${source};`,
-  ].join('\n');
-  const ts = join(directory, '..', 'node_modules', 'typescript', 'bin', 'tsc');
-  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const temporary = await mkdtemp(join(tmpdir(), 'cold-open-fixture-check-'));
-  try {
-    const checkFile = join(temporary, 'check.ts');
-    await writeFile(checkFile, check);
-    const result = spawnSync(process.execPath, [
-      ts, '--ignoreConfig', '--noEmit', '--strict', '--skipLibCheck',
-      '--target', 'ES2023', checkFile,
-    ], { encoding: 'utf8' });
-    if (result.error) throw result.error;
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-  } finally {
-    await rm(temporary, { recursive: true });
-  }
 });

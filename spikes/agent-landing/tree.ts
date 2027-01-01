@@ -1,5 +1,5 @@
 import type { Node, Tree } from '../../core/merge.ts';
-import { assertValidProject, defaultSchema, textsWithin, typeFields } from '../../core/project.ts';
+import { assertValidProject, fieldsOf, textsWithin } from '../../core/project.ts';
 import type { ProjectModel } from '../../core/project.ts';
 
 /** A draft's tree is the core's document, apart from its notes, which are kept beside it. */
@@ -24,19 +24,18 @@ export interface Entry {
 /** Every node in a tree by $id, parents before children. */
 export function indexTree(tree: Tree): Map<string, Entry> {
   const entries = new Map<string, Entry>();
-  const visit = (node: Node, type: string, address: string, position?: Position): void => {
-    entries.set(node.$id, { node, type, address, ...(position ? { position } : {}) });
-    for (const [field, spec] of Object.entries(typeFields(defaultSchema, type))) {
+  const visit = (node: Node, address: string, position?: Position): void => {
+    entries.set(node.$id, { node, type: String(node.$type ?? 'node'), address, ...(position ? { position } : {}) });
+    for (const [field, spec] of Object.entries(fieldsOf(node))) {
       const value = node[field];
       const path = address ? `${address}/${field}` : field;
-      if (spec.kind === 'node' && value) visit(value as Node, spec.type, path);
-      if (spec.kind === 'collection' && Array.isArray(value)) {
-        (value as Node[]).forEach((member, index) =>
-          visit(member, spec.type, `${path}/${member.$slug}`, { parent: node.$id, field, index }));
+      if (spec.kind === 'node') visit(value as Node, path);
+      if (spec.kind === 'collection') {
+        (value as Node[]).forEach((member, index) => visit(member, `${path}/${member.$slug}`, { parent: node.$id, field, index }));
       }
     }
   };
-  visit(tree as Node, defaultSchema.root, '');
+  visit(tree as Node, '');
   return entries;
 }
 

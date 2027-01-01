@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { mapAnchor } from '../../core/annotations.ts';
 import { applyBatch } from '../../core/edit.ts';
 import { loadProject } from '../../core/files.ts';
+import { guideFor } from '../../core/guides.ts';
 import type { Merged, Node, PlacedAnnotation, Snapshot, Tree } from '../../core/merge.ts';
-import { assertValidProject, defaultSchema, deriveSlug, freeSlug, textsWithin, typeFields } from '../../core/project.ts';
+import { assertValidProject, deriveSlug, fieldsOf, freeSlug, textsWithin } from '../../core/project.ts';
 import type { ProjectModel } from '../../core/project.ts';
 
 /** The Earnest fixture as a new draft. */
@@ -39,7 +40,7 @@ export interface Position {
 
 export interface Entry {
   readonly node: Node;
-  /** Empty if the schema does not know this kind of node. */
+  /** Empty if the node does not say. */
   readonly type: string;
   readonly address: string;
   readonly parent?: string;
@@ -53,18 +54,18 @@ const isList = (value: unknown): value is Node[] => Array.isArray(value) && valu
 /** Every node in any tree by $id, parents before children. */
 export function indexTree(tree: Tree): Map<string, Entry> {
   const entries = new Map<string, Entry>();
-  const visit = (node: Node, type: string, address: string, parent?: string, position?: Position): void => {
+  const visit = (node: Node, address: string, parent?: string, position?: Position): void => {
     assert(!entries.has(node.$id), `${node.$id} is in the tree twice`);
+    const type = String(node.$type ?? '');
     entries.set(node.$id, { node, type, address, ...(parent ? { parent } : {}), ...(position ? { position } : {}) });
-    for (const [field, value] of Object.entries(node)) {
-      const spec = type ? typeFields(defaultSchema, type)[field] : undefined;
-      const inner = spec?.kind === 'node' || spec?.kind === 'collection' ? spec.type : '';
+    for (const field of Object.keys(fieldsOf(node))) {
+      const value = node[field];
       const path = address ? `${address}/${field}` : field;
-      if (isNode(value)) visit(value, inner, path, node.$id);
-      if (isList(value)) value.forEach((member, index) => visit(member, inner, `${path}/${member.$slug}`, node.$id, { parent: node.$id, field, index }));
+      if (isNode(value)) visit(value, path, node.$id);
+      if (isList(value)) value.forEach((member, index) => visit(member, `${path}/${member.$slug}`, node.$id, { parent: node.$id, field, index }));
     }
   };
-  visit(tree as Node, defaultSchema.root, '');
+  visit(tree as Node, '');
   return entries;
 }
 
@@ -97,7 +98,7 @@ export interface Place { readonly parent: string; readonly field: string; readon
 /** Makes a structural edit with the core's operations. Keeps the texts of what it removes. */
 export function restructure(snapshot: Snapshot, change: Change): Snapshot {
   const entries = indexTree(snapshot.tree);
-  const apply = (...operations: unknown[]): Tree => applyBatch(toModel(snapshot.tree), defaultSchema, operations).model.document;
+  const apply = (...operations: unknown[]): Tree => applyBatch(toModel(snapshot.tree), operations).model.document;
   const finish = (tree: Tree, added: Iterable<[string, string]> = []): Snapshot => {
     const used = textsWithin(tree);
     return { tree, texts: new Map([...snapshot.texts, ...added]), annotations: snapshot.annotations.filter(({ text }) => used.has(text)) };
@@ -118,10 +119,11 @@ export function restructure(snapshot: Snapshot, change: Change): Snapshot {
     ));
   }
 
-  const spec = typeFields(defaultSchema, owner.type)[field]!;
-  if (spec.kind !== 'collection') throw new Error(`${field} is not a collection.`);
-  const value: Record<string, unknown> = { $slug: freeSlug(deriveSlug(change.texts.title ?? `new-${spec.type}`), slugs) };
-  for (const [name, part] of Object.entries(typeFields(defaultSchema, spec.type))) {
+  const type = guideFor(owner.type)?.[field];
+  const guide = type?.kind === 'collection' ? guideFor(type.type) : undefined;
+  if (!guide) throw new Error(`No guide says what ${field} holds.`);
+  const value: Record<string, unknown> = { $slug: freeSlug(deriveSlug(change.texts.title ?? 'new'), slugs) };
+  for (const [name, part] of Object.entries(guide)) {
     if (part.kind === 'text' && (!part.optional || name in change.texts)) value[name] = '';
     if (part.kind === 'collection') value[name] = [];
   }

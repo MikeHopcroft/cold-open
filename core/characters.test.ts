@@ -4,7 +4,7 @@ import { diff } from '@codemirror/merge';
 import { compareProjects, textDiff } from './changes.ts';
 import { clusters, cutAfter, cutBefore, isValidText, splitsPair } from './characters.ts';
 import { projectFormat } from './project.ts';
-import type { ProjectModel, Schema } from './project.ts';
+import type { ProjectModel } from './project.ts';
 import { ProjectSession } from './session.ts';
 import { excerpt, findAll, preserveUnchanged } from './textmatch.ts';
 import { mergeText, visibleChanges } from './textmerge.ts';
@@ -106,9 +106,8 @@ test('previews are cut between characters', () => {
     document: { $format: projectFormat, $id: '25c96788-3df6-4aa7-a532-ccc5064303e8', beats: members.map(({ words: _, ...node }) => node) },
     texts: new Map(members.map(({ $slug, words }) => [$slug, words])),
   });
-  const schema: Schema = { root: 'draft', types: { draft: { beats: { kind: 'collection', type: 'beat' } }, beat: { text: { kind: 'text' } } } };
-  const outline: any = new ProjectSession(model(beats), schema).outline({ address: 'beats' });
-  const added: any = compareProjects(model([]), model(beats), schema);
+  const outline: any = new ProjectSession(model(beats)).outline({ address: 'beats' });
+  const added: any = compareProjects(model([]), model(beats));
   for (const shown of [outline.entries, added]) {
     assert.deepEqual(shown.map(({ preview }: any) => preview),
       [`${'x'.repeat(77)}…`, `${'x'.repeat(78)}…`, `${'x'.repeat(79)}…`, `${'x'.repeat(80)}…`]);

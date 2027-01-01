@@ -7,7 +7,6 @@ import { loadInstructions } from '../../agent/node/brief.ts';
 import { foundryClient, foundryConfig } from '../../agent/node/foundry.ts';
 import { createTranscript } from '../../agent/node/transcript.ts';
 import { projectFiles } from '../../core/files.ts';
-import { defaultSchema } from '../../core/project.ts';
 import { checkEdit } from '../../eval/check-edits.ts';
 import { cardInstructions, parseAnswer } from '../../eval/run-agent.ts';
 import { checkRead, editCards, loadFixture, readCards, requests } from '../../eval/regression.ts';
@@ -54,7 +53,7 @@ async function card(client: ModelClient, id: string): Promise<string> {
   else {
     // Through the draft's form and back, as landing would.
     const files = join(folder!, `${id}-project`);
-    for (const [path, text] of projectFiles(toProject(workspace.result('Agent')), defaultSchema)) {
+    for (const [path, text] of projectFiles(toProject(workspace.result('Agent')))) {
       await mkdir(dirname(join(files, path)), { recursive: true });
       await writeFile(join(files, path), text);
     }

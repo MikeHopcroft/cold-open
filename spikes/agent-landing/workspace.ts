@@ -2,7 +2,7 @@ import { AgentTools } from '../../agent/adapter.ts';
 import { toolDefinitions } from '../../agent/tools.ts';
 import type { FunctionTool } from '../../agent/tools.ts';
 import type { PlacedAnnotation, Snapshot } from '../../core/merge.ts';
-import { defaultSchema, deriveSlug, freeSlug, textsWithin, textVersion } from '../../core/project.ts';
+import { deriveSlug, freeSlug, textsWithin, textVersion } from '../../core/project.ts';
 import type { ProjectModel } from '../../core/project.ts';
 import { ProjectSession } from '../../core/session.ts';
 import { indexTree } from './tree.ts';
@@ -84,7 +84,7 @@ export class Workspace {
   constructor(start: Snapshot) {
     this.#start = start;
     // Nothing needs saving: a run that is interrupted starts again.
-    this.#session = new ProjectSession(toProject(start), defaultSchema, { save: async () => undefined });
+    this.#session = new ProjectSession(toProject(start), { save: async () => undefined });
     this.tools = new AgentTools(this.#session);
   }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promises } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -10,7 +11,7 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { applyBatch } from '../core/edit.ts';
 import { loadProject, projectFiles } from '../core/files.ts';
-import { defaultSchema, ProjectError, resolveAddress } from '../core/project.ts';
+import { ProjectError, projectFormat, resolveAddress } from '../core/project.ts';
 import type { ProjectModel } from '../core/project.ts';
 import { edit, save, storedDocument } from '../tests/support/drafts.ts';
 import { LocalPostgres } from '../dev/postgres.ts';
@@ -86,15 +87,33 @@ test('Earnest comes back out exactly as it went in', async (t) => {
   assert.equal(rows.length, 1);
 });
 
+test('a play with only a title, and kinds of node that have no guide, come back out as they went in', async (t) => {
+  const path = await folder(t);
+  const owner = await createPerson(database, 'Flo');
+  const play = applyBatch({
+    document: { $format: projectFormat, $type: 'play', $id: randomUUID(), title: { $text: 'title' } }, texts: new Map([['title', 'Tea']]),
+  }, [{ op: 'annotate', field: 'title', slug: 'name', body: 'Name?' }]).model;
+  const full = applyBatch(play, [{
+    op: 'addField', field: 'research', value: [{ $slug: 'tea', $type: 'article', text: 'Two\nlines', rating: 4, checked: false, children: [{ $slug: 'empty' }] }],
+  }]).model;
+  for (const [name, model] of [['title', play], ['full', full]] as const) {
+    const { draft } = await importProject(database, await write(join(path, name), model), name, owner);
+    await exportProject(database, draft, join(path, `${name}-out`));
+    const [before, after] = [await loadProject(fs, join(path, name)), await loadProject(fs, join(path, `${name}-out`))];
+    assert.deepEqual({ ...after.document, annotations: [] }, { ...before.document, annotations: [] });
+    assert.equal((resolveAddress(after, 'annotations/name/body') as any).text, 'Name?');
+  }
+});
+
 test('notes stay on their words, and those without a text are reported', async (t) => {
   const path = await folder(t);
   const act = 'script/acts/act-i/scenes/i-5-an-engagement-overruled';
-  const { model } = applyBatch(applyBatch(await loadProject(fs, earnest), defaultSchema, [
+  const { model } = applyBatch(applyBatch(await loadProject(fs, earnest), [
     { op: 'annotate', field: `${scene}/text`, slug: 'stiff', body: 'Too *stiff*?\n\nOr is it?', find: polite },
     { op: 'annotate', field: `${scene}/title`, slug: 'title', body: 'Shorter.' },
     { op: 'annotate', field: `${scene}/beats/algernon-prizes-the-expression-of-his-piano-playing/text`, slug: 'beat', body: '🎭' },
     { op: 'annotate', field: `${act}/text`, slug: 'gone', body: 'On a scene that goes.', find: 'Gwendolen, the carriage!' },
-  ]).model, defaultSchema, [
+  ]).model, [
     { op: 'replaceText', field: `${scene}/text`, find: 'polite to', replace: 'proper to' },
     { op: 'setField', field: `${scene}/title`, value: 'Tea' },
     { op: 'setField', field: 'annotations/beat/resolved', value: true },
@@ -130,7 +149,7 @@ test('notes stay on their words, and those without a text are reported', async (
     assert.equal(words(back, source), words(model, original));
   }
   // Two notes that say the same get different slugs.
-  const twins = applyBatch(model, defaultSchema, ['one', 'two'].map((slug) => ({ op: 'annotate', field: `${scene}/text`, slug, body: 'Same.' }))).model;
+  const twins = applyBatch(model, ['one', 'two'].map((slug) => ({ op: 'annotate', field: `${scene}/text`, slug, body: 'Same.' }))).model;
   const { draft: same } = await importProject(database, await write(join(path, 'twins'), twins), 'Twins', owner);
   await exportProject(database, same, join(path, 'twins-out'));
   const slugs = ((await loadProject(fs, join(path, 'twins-out'))).document.annotations as any[]).map(({ $slug }) => $slug);
@@ -199,7 +218,7 @@ test('nothing is overwritten, and a project that is not valid leaves nothing beh
   await assert.rejects(importProject(database, bad, 'Bad', owner), ProjectError);
   const { code, output } = await run('import', bad, '--owner', 'Di');
   assert.equal(code, 1);
-  assert.match(output, /schema issue.*\n- script\/acts: Invalid slug "Act One"/);
+  assert.match(output, /problem.*\n- script\/acts: Invalid slug "Act One"/);
   assert.equal((await run('import', join(path, 'nowhere'), '--owner', 'Di')).code, 1);
   assert.equal(await count(), before_);
 

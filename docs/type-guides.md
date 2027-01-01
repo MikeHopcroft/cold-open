@@ -1,9 +1,9 @@
 # Type guides
 
-**Status: draft principles, and an agreed design for the core. Only the merge is built.** It
-collects what we have decided, and what we still need to. Highlighted text is an open
-question. Where this differs from section 6 of [design.md](design.md#6-type-guides), this is
-right.
+**Status: draft principles, and an agreed design for the core.** Steps 1 and 2 of
+[the design](#in-what-order) are built: the core accepts any structure. Guides in the
+project are not. Highlighted text is an open question. Where this differs from section 6 of
+[design.md](design.md#6-type-guides), this is right.
 
 ## What a type guide is
 
@@ -82,15 +82,14 @@ Some rules protect the data, and have nothing to do with guides:
 - Text is [valid](architecture.md#characters).
 - Annotations have a fixed form, because the system depends on it.
 
-## What has to change in the core
+## How the core works
 
-[project.ts](../core/project.ts) has one built-in schema for plays, and enforces it. It
-refuses a `research` folder, a `mood` on a scene, and a scene without beats. It
-refuses even the first step of the example above: a play with only a title.
+The core used to have one schema for plays, and enforced it. It refused a `research` folder,
+a `mood` on a scene, and even the first step of the example above: a play with only a title.
+Now it accepts any structure. The guides for plays are in [guides.ts](../core/guides.ts)
+until projects hold their own.
 
-### Proposal
-
-**1. A field's form says what it is.** No schema is needed to read a project:
+**1. A field's form says what it is:**
 
 | Form | Is |
 | --- | --- |
@@ -100,33 +99,42 @@ refuses even the first step of the example above: a play with only a title.
 | One node | A child node that is always there, such as the script |
 
 Every other form is refused, such as a list of words. That is easy to allow later, and hard
-to take back. We walked *Earnest* this way, and found the same 405 nodes and texts at the
-same addresses.
+to take back. Edits cannot add a single node, or remove one.
 
 **2. A node may say what type it is,** in `$type`, for example `"$type": "scene"`. It is the
 name of a guide, and it is fine if there is none. A scene stays a scene wherever it is
 moved. A list can hold nodes of different types.
 
-We chose the name rather than the guide's ID because it can be read, and works before there
-is a guide. The cost is that renaming a guide has to change its nodes. We will see in use
-whether that happens often.
+`$type` holds the guide's slug, so `scene` will mean `guides/scene`. Authors never see slugs,
+so a guide's title can change on screen without changing any nodes. A new node gets the type
+of the list it goes in, unless it says otherwise. The root of a play is a `play`, because
+`project` is not allowed as a slug.
+
+We chose the slug rather than the guide's ID because it can be read, and works before there
+is a guide. The cost is that changing a guide's slug has to change its nodes. We will see in
+use whether that happens often.
 
 **3. Lists keep their names.** Children stay in named fields, such as `acts` or `beats`, and
 a plain folder uses `children`. So addresses stay as they are, and a node can have several
 lists. We decided against one unnamed list for each node, as folders have. That is simpler,
 but every address would change, and characters and acts would be mixed together.
 
-**4. New fields are added on purpose.** New edits `addField`, `removeField`, and
-`renameField` change which fields a node has. Every other edit still refuses a field that
-does not exist, and suggests the nearest name, so that a typing mistake cannot create a
-second list called `scene`. Renaming keeps the text and its notes.
+**4. New fields are added on purpose.** The edits `addField`, `removeField`, and
+`renameField` change which fields a node has. Every other edit refuses a field that does not
+exist, and suggests the nearest name, so that a typing mistake cannot create a second list
+called `scene`.
+
+- Renaming keeps the text and its notes.
+- A list must be empty before it is removed, so that no node is lost by accident.
+- A new node can have any fields. If they differ from its guide, the result says so.
+- `setType` changes a node's type, and nothing else.
 
 **5. Nodes can be added and moved anywhere,** except among annotations.
 
 **6. Guides decide the order of fields,** for the client and for agents. Fields that a guide
 does not mention follow, by name.
 
-**7. The merge handles new fields and lists** (done). It used to lose a list that one side
+**7. The merge handles new fields and lists.** It used to lose a list that one side
 added, with everything in it, and report nothing. Now:
 
 - If one side removes a list and the other adds to it, the list stays, with only what was
@@ -135,7 +143,7 @@ added, with everything in it, and report nothing. Now:
   stays and the other is reported.
 - A text whose field is renamed keeps any edits that the other side made to it.
 
-**8. Guides are ordinary nodes in the project,** in a list called `guides`. Versions, merges,
+**8. Guides will be ordinary nodes in the project,** in a list called `guides`. Versions, merges,
 undo, and agents' edits then all work on them already. A guide has a text that says what is
 expected, and a list of its fields. Each field has a description, and hints as yes or no.
 
@@ -143,10 +151,10 @@ expected, and a list of its fields. Each field has a description, and hints as y
 
 1. **Merge** (done). Its random tests now also add, remove, and rename fields and lists of any
    kind.
-2. **Structure.** Types on nodes, reading by form, and the new edits. The guides for plays
-   stay in the code for now. *Earnest* gets a `$type` on each node, which changes the
-   fixture and the version of the file format. That has to happen in this step, because the
-   core refuses `$type` until then.
+2. **Structure** (done). Types on nodes, reading by form, and the new edits. *Earnest* has a
+   `$type` on each node, and the file format is now `cold-open/3`. The agent passes all 40
+   regression cards. We also tried the example above by hand with the real model, and it
+   worked the first time, with every beat kept.
 3. **Guides in the project,** with the tool that checks, and new instructions for the agent.
    The example above becomes an evaluation with a real model.
 
@@ -155,9 +163,6 @@ come with the agent, in step 6 of the [next steps](collaboration.md#next-steps).
 
 ## Open questions
 
-- <mark>Which name does `$type` hold? **Proposal:** the guide's slug, so `scene` means
-  `guides/scene`. Slugs are already different from each other, and authors never see them. A
-  guide's title can then change on screen without changing any nodes.</mark>
 - <mark>How does an author see what an agent took away? A turn's summary could say how many
   words it removed, and from where.</mark>
 - <mark>When an author adds a node by hand, what does it start with? Perhaps the fields that

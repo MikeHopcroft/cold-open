@@ -1,8 +1,10 @@
 import { isValidText, splitsPair } from './characters.ts';
+import { annotationFields, annotationType, guideFor, isRecord } from './guides.ts';
+import type { FieldSpec, NodeType, TypeFields } from './guides.ts';
 import { sha256Hex } from './hash.ts';
 import { serializeProject } from './serialize.ts';
 
-export const projectFormat = 'browser-git-authoring/2';
+export const projectFormat = 'cold-open/3';
 export const maxSegmentLength = 64;
 export const maxAddressLength = 240;
 
@@ -25,113 +27,6 @@ export class ProjectError extends Error {
     this.code = code;
     this.details = details;
   }
-}
-
-// Schema description. Field order within each type is the API's presentation order.
-// Code takes the schema as a value so that project-defined type guides can replace
-// the built-in default later.
-
-export type NodeType = string;
-
-export type FieldSpec =
-  /** `format` is the extension of its file, if it is exported to one; default txt. */
-  | { readonly kind: 'text'; readonly optional?: boolean; readonly format?: 'md' }
-  | { readonly kind: 'value'; readonly description: string; readonly check: (value: unknown) => boolean }
-  | { readonly kind: 'node'; readonly type: NodeType }
-  | { readonly kind: 'collection'; readonly type: NodeType }
-  | { readonly kind: 'record'; readonly fields: Readonly<Record<string, FieldSpec>> };
-
-export type TypeFields = Readonly<Record<string, FieldSpec>>;
-
-export interface Schema {
-  /** The root node's type. */
-  readonly root: NodeType;
-  readonly types: Readonly<Record<NodeType, TypeFields>>;
-}
-
-const text: FieldSpec = { kind: 'text' };
-const optionalText: FieldSpec = { kind: 'text', optional: true };
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function offset(value: unknown): boolean {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
-}
-
-const boolean: FieldSpec = { kind: 'value', description: 'boolean', check: (v) => typeof v === 'boolean' };
-const count: FieldSpec = { kind: 'value', description: 'non-negative integer', check: offset };
-const deferred: FieldSpec = {
-  kind: 'value', description: 'empty array (schema deferred)', check: (v) => Array.isArray(v) && v.length === 0,
-};
-
-export const nodeTypes = {
-  project: {
-    treatment: optionalText,
-    script: { kind: 'node', type: 'script' },
-    transcript: deferred,
-    fragments: deferred,
-    annotations: { kind: 'collection', type: 'annotation' },
-  },
-  script: {
-    title: text,
-    subtitle: text,
-    author: text,
-    characters: { kind: 'collection', type: 'character' },
-    acts: { kind: 'collection', type: 'act' },
-  },
-  act: { title: text, scenes: { kind: 'collection', type: 'scene' } },
-  scene: { title: text, text, beats: { kind: 'collection', type: 'beat' } },
-  beat: { text },
-  character: { name: text, description: optionalText },
-  annotation: {
-    target: {
-      kind: 'value', description: 'text reference outside annotations',
-      check: (v) => isRecord(v) && isRecord(v.$ref) && typeof v.$ref.nodeId === 'string'
-        && typeof v.$ref.field === 'string' && typeof v.$ref.path === 'string'
-        && v.$ref.path !== 'annotations' && !v.$ref.path.startsWith('annotations/'),
-    },
-    body: { kind: 'text', format: 'md' },
-    resolved: boolean,
-    range: {
-      kind: 'value', description: 'null or {from, to}',
-      check: (v) => v === null || (isRecord(v) && offset(v.from) && offset(v.to) && (v.from as number) < (v.to as number)),
-    },
-    touched: boolean,
-    source: {
-      kind: 'record',
-      fields: {
-        version: {
-          kind: 'value', description: 'sha256 version', check: (v) => typeof v === 'string' && /^sha256:[0-9a-f]{64}$/.test(v),
-        },
-        text,
-        from: count,
-        to: count,
-      },
-    },
-  },
-} satisfies Readonly<Record<string, TypeFields>>;
-
-/** The built-in schema, used until projects can define their own type guides. */
-export const defaultSchema: Schema = { root: 'project', types: nodeTypes };
-
-/** Returns a type's fields, failing if the schema does not define it. */
-export function typeFields(schema: Schema, type: NodeType): TypeFields {
-  if (!Object.hasOwn(schema.types, type)) throw new Error(`Schema does not define type ${type}.`);
-  return schema.types[type]!;
-}
-
-/** Checks that a schema's root and every referenced child type are defined. */
-export function assertValidSchema(schema: Schema): void {
-  typeFields(schema, schema.root);
-  const check = (fields: TypeFields): void => {
-    for (const spec of Object.values(fields)) {
-      if (spec.kind === 'node' || spec.kind === 'collection') typeFields(schema, spec.type);
-      if (spec.kind === 'record') check(spec.fields);
-    }
-  };
-  for (const fields of Object.values(schema.types)) check(fields);
 }
 
 // The model.
@@ -159,6 +54,47 @@ export function textsWithin(value: unknown, found = new Set<string>()): Set<stri
   return found;
 }
 
+/** What a node says it is. Annotations do not say, and nothing else can claim to be one. */
+export function typeOf(node: Readonly<Record<string, unknown>>): NodeType | undefined {
+  return typeof node.$type === 'string' && node.$type !== annotationType ? node.$type : undefined;
+}
+
+/** The type of a node in a field. */
+export function typeIn(spec: FieldSpec, node: Readonly<Record<string, unknown>>): NodeType | undefined {
+  return spec.kind === 'collection' && spec.type === annotationType ? annotationType : typeOf(node);
+}
+
+/**
+ * What each of a node's fields holds. Its form says so: words are a text, a list
+ * holds nodes, and so on. Those that the type's guide mentions come first, in its
+ * order, and then the rest by name. Only annotations have a fixed set of fields.
+ */
+export function fieldsOf(node: Readonly<Record<string, unknown>>, type: NodeType | undefined = typeOf(node)): TypeFields {
+  if (type === annotationType) return annotationFields;
+  const guide = guideFor(type) ?? {};
+  const present = Object.keys(node).filter((name) => !name.startsWith('$') && node[name] !== undefined);
+  const names = [...Object.keys(guide).filter((name) => present.includes(name)),
+    ...present.filter((name) => !Object.hasOwn(guide, name)).sort()];
+  return Object.fromEntries(names.map((name) => {
+    const isAnnotations = name === 'annotations' && Object.hasOwn(node, '$format');
+    return [name, isAnnotations ? { kind: 'collection', type: annotationType } : specOf(node[name], guide[name])];
+  }));
+}
+
+const plainValue: FieldSpec = {
+  kind: 'value', description: 'words, a number, true or false, or a list of nodes',
+  check: (value) => typeof value === 'boolean' || Number.isFinite(value),
+};
+
+function specOf(value: unknown, guide: FieldSpec | undefined): FieldSpec {
+  if (typeof value === 'string' || (isRecord(value) && ('$text' in value || '$file' in value))) return { kind: 'text' };
+  if (Array.isArray(value)) {
+    const [type, ...others] = new Set(value.map((member) => (isRecord(member) ? typeOf(member) : undefined)));
+    return { kind: 'collection', type: (guide?.kind === 'collection' ? guide.type : undefined) ?? (others.length ? undefined : type) };
+  }
+  return isRecord(value) && '$id' in value ? { kind: 'node', type: typeOf(value) } : plainValue;
+}
+
 /** Whether two models are the same project, whatever order their fields are in. */
 export function sameProject(a: ProjectModel, b: ProjectModel): boolean {
   return a.texts.size === b.texts.size && [...a.texts].every(([id, text]) => b.texts.get(id) === text)
@@ -176,6 +112,11 @@ export function isSegment(name: string): boolean {
 export function isValidSlug(slug: unknown): slug is string {
   return typeof slug === 'string' && segmentPattern.test(slug) && !reservedPattern.test(slug)
     && slug.length <= maxSegmentLength;
+}
+
+/** True when `type` may be a node's $type. No other node can claim to be an annotation. */
+export function isValidType(type: unknown): type is NodeType {
+  return isValidSlug(type) && type !== annotationType;
 }
 
 /**
@@ -236,15 +177,16 @@ export function parseAddress(address: string): string[] {
 
 export interface Owner {
   readonly id: string;
-  readonly type: NodeType;
+  readonly type: NodeType | undefined;
   readonly address: string;
 }
 
 export type Resolved =
-  | { readonly kind: 'node'; readonly address: string; readonly type: NodeType; readonly id: string;
+  | { readonly kind: 'node'; readonly address: string; readonly type: NodeType | undefined; readonly id: string;
       readonly value: Record<string, unknown>; readonly position?: number }
-  | { readonly kind: 'collection'; readonly address: string; readonly type: NodeType; readonly owner: Owner;
-      readonly items: readonly Record<string, unknown>[] }
+  | { readonly kind: 'collection'; readonly address: string; readonly owner: Owner; readonly field: string;
+      /** What its guide says it holds, or else what all of its nodes are. */
+      readonly type: NodeType | undefined; readonly items: readonly Record<string, unknown>[] }
   | { readonly kind: 'textField'; readonly address: string; readonly owner: Owner;
       readonly fieldPath: readonly string[]; readonly textId: string; readonly text: string }
   | { readonly kind: 'valueField'; readonly address: string; readonly owner: Owner;
@@ -278,7 +220,7 @@ export function textValue(model: ProjectModel, value: unknown, address: string):
 }
 
 export type WalkItem =
-  | { readonly kind: 'node'; readonly address: string; readonly type: NodeType; readonly id: string;
+  | { readonly kind: 'node'; readonly address: string; readonly type: NodeType | undefined; readonly id: string;
       readonly value: Record<string, unknown>; readonly depth: number;
       /** 1-based position within its collection; absent for nodes outside collections. */
       readonly position?: number }
@@ -287,7 +229,7 @@ export type WalkItem =
       readonly depth: number };
 
 function* walkFields(
-  model: ProjectModel, schema: Schema, container: Record<string, unknown>, fields: TypeFields,
+  model: ProjectModel, container: Record<string, unknown>, fields: TypeFields,
   owner: Owner, address: string, fieldPath: readonly string[], depth: number,
 ): Generator<WalkItem> {
   for (const [field, spec] of Object.entries(fields)) {
@@ -301,14 +243,14 @@ function* walkFields(
           ...textValue(model, value, fieldAddress) };
         break;
       case 'record':
-        yield* walkFields(model, schema, value as Record<string, unknown>, spec.fields, owner, fieldAddress, path, depth);
+        yield* walkFields(model, value as Record<string, unknown>, spec.fields, owner, fieldAddress, path, depth);
         break;
       case 'node':
-        yield* walkNode(model, schema, value as Record<string, unknown>, spec.type, fieldAddress, depth + 1);
+        yield* walkNode(model, value as Record<string, unknown>, spec.type, fieldAddress, depth + 1);
         break;
       case 'collection':
         for (const [index, member] of (value as Record<string, unknown>[]).entries()) {
-          yield* walkNode(model, schema, member, spec.type, child(fieldAddress, String(member.$slug)), depth + 1, index + 1);
+          yield* walkNode(model, member, typeIn(spec, member), child(fieldAddress, String(member.$slug)), depth + 1, index + 1);
         }
         break;
     }
@@ -316,26 +258,26 @@ function* walkFields(
 }
 
 function* walkNode(
-  model: ProjectModel, schema: Schema, value: Record<string, unknown>, type: NodeType, address: string, depth: number,
+  model: ProjectModel, value: Record<string, unknown>, type: NodeType | undefined, address: string, depth: number,
   position?: number,
 ): Generator<WalkItem> {
   const id = String(value.$id);
   yield { kind: 'node', address, type, id, value, depth, ...(position !== undefined ? { position } : {}) };
-  yield* walkFields(model, schema, value, typeFields(schema, type), { id, type, address }, address, [], depth);
+  yield* walkFields(model, value, fieldsOf(value, type), { id, type, address }, address, [], depth);
 }
 
 /**
  * Visits nodes and text fields at and below a resolved address, in narrative
  * and presentation order. Depth is relative: a collection's members are at depth 1.
  */
-export function* walkProject(model: ProjectModel, start: Resolved, schema: Schema = defaultSchema): Generator<WalkItem> {
+export function* walkProject(model: ProjectModel, start: Resolved): Generator<WalkItem> {
   switch (start.kind) {
     case 'node':
-      yield* walkNode(model, schema, start.value, start.type, start.address, 0, start.position);
+      yield* walkNode(model, start.value, start.type, start.address, 0, start.position);
       break;
     case 'collection':
       for (const [index, member] of start.items.entries()) {
-        yield* walkNode(model, schema, member, start.type, child(start.address, String(member.$slug)), 1, index + 1);
+        yield* walkNode(model, member, typeIn(start, member), child(start.address, String(member.$slug)), 1, index + 1);
       }
       break;
     case 'textField':
@@ -345,12 +287,12 @@ export function* walkProject(model: ProjectModel, start: Resolved, schema: Schem
 }
 
 /** Resolves a logical address against a valid model. */
-export function resolveAddress(model: ProjectModel, address: string, schema: Schema = defaultSchema): Resolved {
+export function resolveAddress(model: ProjectModel, address: string): Resolved {
   const segments = parseAddress(address);
-  let node = { value: model.document, type: schema.root, address: '' };
-  let owner: Owner = { id: String(node.value.$id), type: node.type, address: '' };
-  let fields = typeFields(schema, schema.root);
-  let container: Record<string, unknown> = node.value;
+  let value = model.document;
+  let owner: Owner = { id: String(value.$id), type: typeOf(value), address: '' };
+  let fields = fieldsOf(value, owner.type);
+  let container = value;
   let fieldPath: string[] = [];
   let current = '';
   let position: number | undefined;
@@ -359,54 +301,46 @@ export function resolveAddress(model: ProjectModel, address: string, schema: Sch
     const spec = Object.hasOwn(fields, segment) ? fields[segment] : undefined;
     const parent = current;
     current = child(current, segment);
-    const value = Object.hasOwn(container, segment) ? container[segment] : undefined;
-    if (!spec || value === undefined) {
-      const available = Object.keys(fields).filter((field) => container[field] !== undefined);
-      throw notFound(address, `No field at ${current}`, { parent, suggestions: suggest(segment, available) });
+    if (!spec || container[segment] === undefined) {
+      throw notFound(address, `No field at ${current}`, { parent, suggestions: suggest(segment, Object.keys(fields)) });
     }
+    const item = container[segment];
     const last = i === segments.length - 1;
     if (spec.kind === 'text' || spec.kind === 'value') {
       if (!last) throw notFound(address, `${current} is a field and has no children`);
       const path = [...fieldPath, segment];
-      if (spec.kind === 'value') return { kind: 'valueField', address, owner, fieldPath: path, value };
-      return { kind: 'textField', address, owner, fieldPath: path, ...textValue(model, value, address) };
+      if (spec.kind === 'value') return { kind: 'valueField', address, owner, fieldPath: path, value: item };
+      return { kind: 'textField', address, owner, fieldPath: path, ...textValue(model, item, address) };
     }
     if (spec.kind === 'record') {
-      if (last) return { kind: 'valueField', address, owner, fieldPath: [...fieldPath, segment], value };
+      if (last) return { kind: 'valueField', address, owner, fieldPath: [...fieldPath, segment], value: item };
       fields = spec.fields;
-      container = value as Record<string, unknown>;
+      container = item as Record<string, unknown>;
       fieldPath = [...fieldPath, segment];
       continue;
     }
-    let next: Record<string, unknown>;
-    let memberPosition: number | undefined;
+    position = undefined;
+    value = item as Record<string, unknown>;
     if (spec.kind === 'collection') {
-      const items = value as Record<string, unknown>[];
-      if (last) return { kind: 'collection', address, type: spec.type, owner, items };
+      const items = item as Record<string, unknown>[];
+      if (last) return { kind: 'collection', address, type: spec.type, owner, field: segment, items };
       const slug = segments[++i]!;
       const collection = current;
       current = child(current, slug);
-      const index = items.findIndex((item) => item.$slug === slug);
+      const index = items.findIndex(({ $slug }) => $slug === slug);
       if (index === -1) {
-        throw notFound(address, `No ${spec.type} at ${current}`,
-          { parent: collection, suggestions: suggest(slug, items.map((item) => String(item.$slug))) });
+        throw notFound(address, `No ${spec.type ?? 'node'} at ${current}`,
+          { parent: collection, suggestions: suggest(slug, items.map((other) => String(other.$slug))) });
       }
-      next = items[index]!;
-      memberPosition = index + 1;
-    } else {
-      next = value as Record<string, unknown>;
+      value = items[index]!;
+      position = index + 1;
     }
-    position = memberPosition;
-    node = { value: next, type: spec.type, address: current };
-    owner = { id: String(next.$id), type: spec.type, address: current };
-    fields = typeFields(schema, spec.type);
-    container = next;
+    owner = { id: String(value.$id), type: typeIn(spec, value), address: current };
+    fields = fieldsOf(value, owner.type);
+    container = value;
     fieldPath = [];
   }
-  return {
-    kind: 'node', address, type: node.type, id: owner.id, value: node.value,
-    ...(position !== undefined ? { position } : {}),
-  };
+  return { kind: 'node', address, type: owner.type, id: owner.id, value, ...(position !== undefined ? { position } : {}) };
 }
 
 // Whole-project validation.
@@ -419,12 +353,11 @@ export interface ValidationIssue {
 
 interface ValidationContext {
   readonly model: ProjectModel;
-  readonly schema: Schema;
   readonly issues: ValidationIssue[];
   readonly identities: Set<string>;
   readonly referenced: Set<string>;
   /** Every node with a valid identity, for checking references after the walk. */
-  readonly nodes: Map<string, { readonly value: Record<string, unknown>; readonly type: NodeType; readonly address: string }>;
+  readonly nodes: Map<string, { readonly value: Record<string, unknown>; readonly type: NodeType | undefined; readonly address: string }>;
 }
 
 function issue(context: ValidationContext, address: string, rule: string, message: string): void {
@@ -460,12 +393,16 @@ function validateField(context: ValidationContext, value: unknown, spec: FieldSp
       return;
     case 'collection': {
       if (!Array.isArray(value)) {
-        issue(context, address, 'type', `Expected an ordered collection of ${spec.type} nodes.`);
+        issue(context, address, 'type', 'Expected a list of nodes.');
         return;
       }
       const slugs = new Set<string>();
       for (const member of value) {
-        const slug = isRecord(member) ? member.$slug : undefined;
+        if (!isRecord(member)) {
+          issue(context, address, 'type', 'A list can hold only nodes.');
+          continue;
+        }
+        const slug = member.$slug;
         if (!isValidSlug(slug)) {
           issue(context, address, 'slug', `Invalid slug ${JSON.stringify(slug)}.`);
           continue;
@@ -475,7 +412,7 @@ function validateField(context: ValidationContext, value: unknown, spec: FieldSp
           continue;
         }
         slugs.add(slug);
-        validateNode(context, member, spec.type, child(address, slug), true);
+        validateNode(context, member, typeIn(spec, member), child(address, slug), true);
       }
       return;
     }
@@ -508,18 +445,26 @@ function validateFields(context: ValidationContext, value: unknown, fields: Type
   }
 }
 
-function validateNode(context: ValidationContext, value: unknown, type: NodeType, address: string, member: boolean): void {
+function validateNode(context: ValidationContext, value: unknown, type: NodeType | undefined, address: string, member: boolean): void {
   if (!isRecord(value)) {
-    issue(context, address, 'type', `Expected a ${type} node.`);
+    issue(context, address, 'type', 'Expected a node.');
     return;
   }
-  const root = type === context.schema.root && address === '';
-  const allowed = new Set(['$id', ...(member ? ['$slug'] : []), ...(root ? ['$format'] : [])]);
+  const root = address === '';
+  const annotation = type === annotationType;
+  const allowed = new Set(['$id', ...(member ? ['$slug'] : []), ...(root ? ['$format'] : []), ...(annotation ? [] : ['$type'])]);
   for (const key of Object.keys(value)) {
-    if (key.startsWith('$') && !allowed.has(key)) issue(context, address, 'metadata', `Unexpected metadata ${key}.`);
+    if (key.startsWith('$')) {
+      if (!allowed.has(key)) issue(context, address, 'metadata', `Unexpected metadata ${key}.`);
+    } else if (!annotation && !isValidSlug(key)) {
+      issue(context, child(address, key), 'field-name', `Invalid field name ${JSON.stringify(key)}.`);
+    }
   }
   if (root && value.$format !== projectFormat) {
     issue(context, address, 'format', `Expected $format ${projectFormat}.`);
+  }
+  if (!annotation && value.$type !== undefined && !isValidType(value.$type)) {
+    issue(context, address, 'node-type', `Invalid $type ${JSON.stringify(value.$type)}.`);
   }
   const id = value.$id;
   if (typeof id !== 'string' || !uuidPattern.test(id)) {
@@ -530,7 +475,7 @@ function validateNode(context: ValidationContext, value: unknown, type: NodeType
     context.identities.add(id);
     context.nodes.set(id, { value, type, address });
   }
-  validateFields(context, value, typeFields(context.schema, type), address);
+  validateFields(context, value, fieldsOf(value, annotation ? type : typeOf(value)), address);
 }
 
 /** SHA-256 of the UTF-8 bytes, as an annotation source version. */
@@ -542,22 +487,8 @@ function validRange(text: string, from: number, to: number): boolean {
   return from < to && to <= text.length && !splitsPair(text, from) && !splitsPair(text, to);
 }
 
-/** The text spec at a slash-separated field path, or undefined if it is not a text field. */
-function textFieldSpec(schema: Schema, type: NodeType, field: string): FieldSpec | undefined {
-  let fields: TypeFields = typeFields(schema, type);
-  const steps = field.split('/');
-  for (const [index, step] of steps.entries()) {
-    const spec = Object.hasOwn(fields, step) ? fields[step] : undefined;
-    if (!spec) return undefined;
-    if (index === steps.length - 1) return spec.kind === 'text' ? spec : undefined;
-    if (spec.kind !== 'record') return undefined;
-    fields = spec.fields;
-  }
-  return undefined;
-}
-
 /**
- * Checks what the per-field schema cannot: each annotation's source range and
+ * Checks what the form of each field cannot: each annotation's source range and
  * version agree with its source text, and an attached annotation targets an
  * existing text field outside annotations, with a range inside that text.
  * Detached annotations (range null) must be touched and may name missing targets.
@@ -569,10 +500,9 @@ function validateAnnotations(context: ValidationContext): void {
   const readText = (value: unknown): string | undefined => context.model.texts.get(textId(value) ?? '');
   for (const annotation of annotations) {
     if (!isRecord(annotation) || typeof annotation.$id !== 'string' || !context.nodes.has(annotation.$id)) continue;
-    const { address, type } = context.nodes.get(annotation.$id)!;
-    const fields = typeFields(context.schema, type);
+    const { address } = context.nodes.get(annotation.$id)!;
     const source = annotation.source;
-    if (fields.source?.kind === 'record' && isRecord(source)) {
+    if (isRecord(source)) {
       const sourceText = readText(source.text);
       if (sourceText !== undefined) {
         if (source.version !== textVersion(sourceText)) {
@@ -592,16 +522,13 @@ function validateAnnotations(context: ValidationContext): void {
     const reference = isRecord(annotation.target) && isRecord(annotation.target.$ref) ? annotation.target.$ref : undefined;
     if (!reference || typeof reference.nodeId !== 'string' || typeof reference.field !== 'string') continue;
     const target = context.nodes.get(reference.nodeId);
-    // Annotations do not annotate annotations.
-    const spec = target && target.type !== type ? textFieldSpec(context.schema, target.type, reference.field) : undefined;
-    if (!target || !spec) {
+    const fields = target && target.type !== annotationType ? fieldsOf(target.value) : {};
+    if (!target || !Object.hasOwn(fields, reference.field) || fields[reference.field]!.kind !== 'text') {
       issue(context, `${address}/target`, 'annotation-target',
         'An attached annotation must target an existing text field outside annotations.');
       continue;
     }
-    let value: unknown = target.value;
-    for (const step of reference.field.split('/')) value = isRecord(value) ? value[step] : undefined;
-    const targetText = readText(value);
+    const targetText = readText(target.value[reference.field]);
     if (targetText === undefined) {
       issue(context, `${address}/target`, 'annotation-target', 'The annotated text field is missing.');
     } else if (!isRecord(range) || typeof range.from !== 'number' || typeof range.to !== 'number'
@@ -614,13 +541,10 @@ function validateAnnotations(context: ValidationContext): void {
   }
 }
 
-/** Returns every schema issue in the model; an empty list means it is valid. */
-export function validateProject(model: ProjectModel, schema: Schema = defaultSchema): ValidationIssue[] {
-  assertValidSchema(schema);
-  const context: ValidationContext = {
-    model, schema, issues: [], identities: new Set(), referenced: new Set(), nodes: new Map(),
-  };
-  validateNode(context, model.document, schema.root, '', false);
+/** Everything that is wrong with the model; an empty list means it is valid. Not matching a guide is not wrong. */
+export function validateProject(model: ProjectModel): ValidationIssue[] {
+  const context: ValidationContext = { model, issues: [], identities: new Set(), referenced: new Set(), nodes: new Map() };
+  validateNode(context, model.document, typeOf(model.document), '', false);
   validateAnnotations(context);
   for (const id of model.texts.keys()) {
     if (!context.referenced.has(id)) issue(context, '', 'orphan-text', `Text ${id} belongs to no field.`);
@@ -628,11 +552,11 @@ export function validateProject(model: ProjectModel, schema: Schema = defaultSch
   return context.issues;
 }
 
-export function assertValidProject(model: ProjectModel, schema: Schema = defaultSchema): void {
-  const issues = validateProject(model, schema);
+export function assertValidProject(model: ProjectModel): void {
+  const issues = validateProject(model);
   if (issues.length) throw schemaError(issues);
 }
 
 export function schemaError(issues: readonly ValidationIssue[]): ProjectError {
-  return new ProjectError('schema_violation', `Project has ${issues.length} schema issue(s); first: ${issues[0]!.message}`, { issues });
+  return new ProjectError('schema_violation', `Project has ${issues.length} problem(s); first: ${issues[0]!.message}`, { issues });
 }
