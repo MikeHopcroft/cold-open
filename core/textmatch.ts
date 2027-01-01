@@ -4,6 +4,8 @@
  * exact half-open UTF-16 ranges in the original text. Case is not folded.
  */
 
+import { clusters, cutAfter, cutBefore } from './characters.ts';
+
 export interface CharacterClass {
   readonly name: string;
   readonly canonical: string;
@@ -26,8 +28,8 @@ export const sequences: readonly (readonly [string, string])[] = [
   ['--', '\u2014'],
 ];
 
-/** Invisible characters that are ignored when matching. */
-export const ignored = '\u00AD\u200B\u200C\u200D\u2060\uFEFF';
+/** Invisible characters that are ignored when matching. The last two choose between the plain and the emoji form of a symbol. */
+export const ignored = '\u00AD\u200B\u200C\u200D\u2060\uFEFF\uFE0E\uFE0F';
 
 /** Characters outside ASCII that deliberately match only themselves. */
 export const literal = '\u00E6\u0153\u00C6\u0152';
@@ -37,6 +39,9 @@ for (const { canonical: target, members } of characterClasses) {
   for (const member of members) canonical.set(member, target);
 }
 const ellipses = [...sequences.filter(([, target]) => target === '\u2026').map(([spelling]) => spelling), '\u2026'];
+
+const invisible = new RegExp(`[${ignored}]`, 'gu');
+const visible = (part: string): string => (part.length === 1 && part < '\u00AD' ? part : part.replace(invisible, ''));
 
 export interface Folded {
   readonly text: string;
@@ -62,31 +67,36 @@ export function fold(source: string, ignoreCase = false): Folded {
     }
     text += value;
   };
-  let i = 0;
-  outer: while (i < source.length) {
-    for (const [spelling, target] of sequences) {
-      if (source.startsWith(spelling, i)) {
-        emit(target, i, i + spelling.length);
-        i += spelling.length;
-        continue outer;
-      }
-    }
-    const char = String.fromCodePoint(source.codePointAt(i)!);
-    if (ignored.includes(char)) {
-      i += char.length;
+  // By cluster, because an accent can only be combined together with its letter, and so
+  // that a match never ends between them.
+  const parts = clusters(source);
+  const isSpace = (part: string | undefined) => part !== undefined && /^\s/u.test(part) && /^\s+$/u.test(visible(part));
+  const spelled = (spelling: string, index: number) => {
+    for (let k = 0; k < spelling.length; k++) if (parts[index + k] !== spelling[k]) return false;
+    return true;
+  };
+  let at = 0;
+  for (let i = 0; i < parts.length;) {
+    const start = at;
+    const sequence = sequences.find(([spelling]) => spelled(spelling, i));
+    if (sequence) {
+      const [spelling, target] = sequence;
+      i += spelling.length;
+      at += spelling.length;
+      emit(target, start, at);
       continue;
     }
-    if (/\s/u.test(char)) {
-      let end = i + char.length;
-      while (end < source.length && (/\s/u.test(source[end]!) || ignored.includes(source[end]!))) end++;
+    const part = visible(parts[i]!);
+    at += parts[i++]!.length;
+    if (!part) continue;
+    if (isSpace(part)) {
+      while (i < parts.length && (isSpace(parts[i]) || !visible(parts[i]!))) at += parts[i++]!.length;
       // Whitespace before an ellipsis is optional: "herself . . . And" matches "herself... And".
-      if (!ellipses.some((spelling) => source.startsWith(spelling, end))) emit(' ', i, end);
-      i = end;
+      if (!ellipses.some((spelling) => spelled(spelling, i))) emit(' ', start, at);
       continue;
     }
-    const folded = canonical.get(char) ?? (literal.includes(char) ? char : char.normalize('NFKC'));
-    emit(ignoreCase ? folded.toLowerCase() : folded, i, i + char.length);
-    i += char.length;
+    const folded = canonical.get(part) ?? (literal.includes(part) ? part : part.normalize('NFKC'));
+    emit(ignoreCase ? folded.toLowerCase() : folded, start, at);
   }
   return { text, starts, ends, first, last };
 }
@@ -103,7 +113,7 @@ export interface MatchOptions {
   readonly wholeWord?: boolean;
 }
 
-const wordCharacter = /[\p{L}\p{N}_]/u;
+const wordCharacter = /[\p{L}\p{N}\p{M}_]/u;
 
 function isWordAt(text: string, index: number): boolean {
   return index >= 0 && index < text.length && wordCharacter.test(String.fromCodePoint(text.codePointAt(index)!));
@@ -174,7 +184,6 @@ export function preserveUnchanged(matched: string, find: string, replace: string
   const f = fold(find);
   const r = fold(replace);
   if (m.text !== f.text) return verbatim;
-  const word = (text: string, index: number) => index >= 0 && index < text.length && wordCharacter.test(text[index]!);
   // Unchanged means the caller typed the same thing in find and replace, not merely something equivalent.
   const same = (i: number, j: number) => f.text[i] === r.text[j]
     && find.slice(f.starts[i], f.ends[i]) === replace.slice(r.starts[j], r.ends[j]);
@@ -182,13 +191,13 @@ export function preserveUnchanged(matched: string, find: string, replace: string
   let prefix = 0;
   while (prefix < limit && same(prefix, prefix)) prefix++;
   // Shrink to a word boundary and to the end of a source span on every side.
-  while (prefix > 0 && ((word(f.text, prefix - 1) && (word(f.text, prefix) || word(r.text, prefix)))
+  while (prefix > 0 && ((isWordBefore(f.text, prefix) && (isWordAt(f.text, prefix) || isWordAt(r.text, prefix)))
     || !m.last[prefix - 1] || !f.last[prefix - 1] || !r.last[prefix - 1])) prefix--;
   let suffix = 0;
   while (suffix < limit - prefix && same(f.text.length - 1 - suffix, r.text.length - 1 - suffix)) suffix++;
   const fStart = () => f.text.length - suffix;
   const rStart = () => r.text.length - suffix;
-  while (suffix > 0 && ((word(f.text, fStart()) && (word(f.text, fStart() - 1) || word(r.text, rStart() - 1)))
+  while (suffix > 0 && ((isWordAt(f.text, fStart()) && (isWordBefore(f.text, fStart()) || isWordBefore(r.text, rStart())))
     || !m.first[fStart()] || !f.first[fStart()] || !r.first[rStart()])) suffix--;
   if (prefix === 0 && suffix === 0) return verbatim;
   const keptStart = prefix ? m.ends[prefix - 1]! : 0;
@@ -231,8 +240,8 @@ export function excerpt(text: string, { from, to }: TextMatch, chars = 40): {
 } {
   return {
     line: lineOf(text, from),
-    before: text.slice(Math.max(excerptStart(text, from), from - chars), from),
+    before: text.slice(Math.max(excerptStart(text, from), cutAfter(text, from - chars)), from),
     match: text.slice(from, to),
-    after: text.slice(to, Math.min(excerptEnd(text, to), to + chars)),
+    after: text.slice(to, Math.min(excerptEnd(text, to), cutBefore(text, to + chars))),
   };
 }

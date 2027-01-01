@@ -207,6 +207,8 @@ test('validation checks annotation ranges, versions, and targets against the tex
     ['annotation-version', (note) => { note.source.version = textVersion('y'); }, 'annotations/note/source/version'],
     ['annotation-range', (note) => { note.source.to = 2; }, 'annotations/note/source'],
     ['annotation-range', (note) => { note.range = { from: 2000, to: 9999 }; }, 'annotations/note/range'],
+    ...[{ from: 1, to: 3 }, { from: 0, to: 1 }].map((range): [string, (note: any, model: ReturnType<typeof clone>) => void, string] =>
+      ['annotation-range', (note, model) => { model.files.set(`files/25/${sceneId}/text.txt`, '🎭 tea'); note.range = range; }, 'annotations/note/range']),
     ['annotation-target', (note) => { note.target.$ref.nodeId = randomUUID(); }, 'annotations/note/target'],
     ['annotation-target', (note) => { note.target.$ref.field = 'beats'; }, 'annotations/note/target'],
     ['annotation-target', (note, model) => {
@@ -247,6 +249,7 @@ test('validation reports each broken rule with the offending address', async () 
     ['missing-file', (m) => { m.files.delete(textFile); }, `${scene}/text`],
     ['orphan-file', (m) => { m.files.set(`files/00/${randomUUID()}/text.txt`, 'x'); }, ''],
     ['text', (m) => { m.files.set(textFile, 'a\r\nb'); }, `${scene}/text`],
+    ['text', (m) => { m.files.set(textFile, 'a\0b'); }, `${scene}/text`],
   ];
   for (const [rule, mutate, address] of cases) {
     const model = clone(base);

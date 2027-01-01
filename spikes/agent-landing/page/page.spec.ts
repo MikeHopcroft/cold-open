@@ -244,3 +244,22 @@ test('a beat added to a short scene does not move the text below', async ({ brow
   await ben.waitForTimeout(400);
   expect(await stop(), 'pixels moved, at worst').toBeLessThan(2);
 });
+
+test('an emoji that the browser swaps for a similar one arrives whole', async ({ browser }) => {
+  const [ana, ben] = await authors(browser);
+  await text(ana).click();
+  await ana.keyboard.press('ControlOrMeta+Home');
+  await ana.keyboard.insertText('🎭 tea 👩🏽 x');
+  // As autocorrect or an emoji keyboard does: it changes the page, and the editor works out what happened.
+  const swap = (from: string, to: string) => text(ana).evaluate((editor, [from, to]) => {
+    const nodes = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    while (nodes.nextNode()) {
+      const { currentNode: node } = nodes;
+      if (node.nodeValue!.includes(from!)) node.nodeValue = node.nodeValue!.replace(from!, to!);
+    }
+  }, [from, to]);
+  for (const [from, to, result] of [['🎭', '🎪', '🎪 tea 👩🏽 x'], ['👩🏽', '👩🏿', '🎪 tea 👩🏿 x'], ['🎪', 'a', 'a tea 👩🏿 x']] as const) {
+    await swap(from, to);
+    for (const page of [ana, ben]) await expect.poll(async () => (await whole(page)).slice(0, result.length)).toBe(result);
+  }
+});

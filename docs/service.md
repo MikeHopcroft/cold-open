@@ -190,6 +190,7 @@ The spikes trusted every message. The service checks:
 | Connection | It comes from our own page, and the person is a member of the project | Refused |
 | Size | At most 8 MB for each message | Connection closed |
 | Our messages | The right fields, types, and lengths | Refused, with a reason |
+| Notes | The words are valid text, and the note is attached between whole characters | Refused, with a reason |
 | Text edit | It changes only texts that the draft has, and holds only plain text | Refused, with a reason |
 | Characters | Only ordinary line breaks and valid Unicode | **Saved, and then corrected** |
 | Names on cursors | They come from the sign-in, not the browser | Replaced |
@@ -199,14 +200,14 @@ after a lost connection, so a refused edit would be sent forever, and nothing af
 would be saved. The server says that it was refused. The browser then stops, says so, and
 offers the unsaved words to copy. Our own client should never cause this.
 
-**Bad characters** are ones that an author cannot see and did not mean to type. They
-usually arrive by pasting, or from a browser extension:
+**Bad characters** are ones that an author cannot see and did not mean to type.
+[architecture.md](architecture.md#characters) explains why each one matters:
 
-| Character | Trouble | Correction |
+| Character | How it could arrive | Correction |
 | --- | --- | --- |
-| A Windows line break, `\r\n`, or an old Mac one, `\r` | The core accepts only `\n`, so an agent could not open the draft | Use `\n` |
-| Half of an emoji, which JavaScript stores as two parts | It is not valid Unicode, so the core refuses it | Use `�`, as Yjs already does when an edit splits an emoji |
-| The empty character, `\0` | Postgres cannot store it in a text column, so adding a note to those words would fail | Remove it |
+| A Windows line break, `\r\n`, or an old Mac one, `\r` | Not from our editor, which converts them. Another program could send them. | Use `\n` |
+| The empty character, `\0` | Pasting | Remove it |
+| Half of an emoji | Not in a text edit, which cannot hold one. Our editor has to prevent it, because the emoji is lost before it is sent. | None is possible |
 
 Curly quotes, accents, whole emoji, tabs, and every written language are ordinary text, and
 are never changed.

@@ -20,6 +20,8 @@ cold-open/
 │                   scripts, and agents share.
 │  ├─ project.ts    The model: a tree, whose text fields hold only text IDs,
 │  │                and the words of each text by ID.
+│  ├─ characters.ts  Which texts are valid, and where they may be cut. See
+│  │                "Characters" below.
 │  ├─ files.ts      Converts a project to and from project.json and files/,
 │  │                for import, export, and Git. Nothing else in the core
 │  │                knows which texts are in files.
@@ -108,6 +110,54 @@ Rules for code checked by `tsconfig.core.json`:
 `core/env.d.ts` is included only by `tsconfig.core.json`. Configurations that
 include Node or DOM types must not include it, because its declarations would
 clash with theirs.
+
+## Characters
+
+What a reader sees as one character can be several parts in memory. There are three
+ways to go wrong, and a rule for each. [core/characters.ts](../core/characters.ts) is the
+only code that decides what is valid and where a text may be cut.
+
+| | Example | If we get it wrong | Rule |
+| --- | --- | --- | --- |
+| **Surrogate pair** | 🎭 is two code units | Half of it is not valid text, and Yjs and UTF-8 replace it with `�` | **No text ever holds half a pair.** |
+| **Cluster** | é as `e` and an accent, a family emoji, a flag, a skin tone | Each part is valid, but it looks wrong | **Our code never cuts inside one.** |
+| **Equivalence** | é as one code point or two | Equal words do not match | **Store what was typed, and normalize only to compare.** |
+
+All positions are UTF-16 code units, as in JavaScript, Yjs, and CodeMirror. Text also has
+only `\n` line breaks, because CodeMirror counts `\r\n` as one character and Yjs as two, so
+every later position would be wrong. It has no `\0`, which Postgres cannot store in a text
+column.
+
+### Why the first rule holds
+
+If a text is valid, and an edit puts valid text between two positions that are not inside
+a pair, then the result is valid. So damage can come only from invalid text that enters,
+or from a position inside a pair. These are all of the sources:
+
+| Source | Why it is safe |
+| --- | --- |
+| Imported files, and edits by agents | The core validates the result |
+| Text edits from a browser | They are sent as UTF-8, which cannot hold half a pair. By then the damage would be done, so the editor must prevent it. |
+| Other messages from a browser: notes, and where they are attached | **The service must check them.** JSON can hold half a pair, and a position can be anywhere. See [service.md](service.md#checking-what-browsers-send). |
+| Searching for a quote, and splitting lines | The first and second halves of pairs use different values, so valid text can match only whole pairs |
+| The diff library | It avoids pairs. We test this, because we rely on it. |
+| The word-by-word merge | It works with whole clusters |
+| Annotations, as text changes | They move only to the ends of changes |
+| What the browser changed in the editor | **CodeMirror compares code units**, so it can report half an emoji. Each editor must widen the change, as [editor.tsx](../spikes/agent-landing/page/editor.tsx) does. |
+| Cutting after a number of characters, for previews | It uses `cutBefore` and `cutAfter` |
+
+New code that gets a position in any other way belongs in this table.
+
+### What the second rule cannot promise
+
+Two people typing next to each other can make a new cluster: 🇺 and 🇸 become 🇺🇸. Nobody
+can prevent that, and nothing is damaged: the text is valid, and everyone sees the same.
+The rule is only about where our own code cuts. Which parts form a cluster also changes
+as Unicode grows, so `Intl.Segmenter` decides, and a server and a browser may disagree
+about a new emoji. That affects only how something looks.
+
+The tests try every short combination of each *kind* of character, because clusters
+depend on the kind and not on the character.
 
 ## Imports
 

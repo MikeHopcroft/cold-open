@@ -1,5 +1,6 @@
 import { diff } from '@codemirror/merge';
 import type { TextChange } from './annotations.ts';
+import { cutAfter, cutBefore, splitsPair } from './characters.ts';
 
 /**
  * Merges two sets of changes to one text. It compares whole words, so that two
@@ -30,6 +31,17 @@ const wordsApart = 3;
 
 const token = /[\p{L}\p{N}\p{M}]+(?:['’][\p{L}\p{N}\p{M}]+)*|[^]/gu;
 const blankLine = /\n\s*\n/;
+
+/** The words, and the characters between them. Together they are the whole text. */
+function tokens(text: string): string[] {
+  const found: string[] = [];
+  for (const { 0: part, index } of text.matchAll(token)) {
+    // The pattern knows words, but not every character that is made of several parts, such as a flag.
+    if (cutBefore(text, index) === index) found.push(part);
+    else found.push(found.pop()! + part);
+  }
+  return found;
+}
 
 interface Encoded {
   readonly text: string;
@@ -97,14 +109,16 @@ function wordChanges(before: string, after: string): TextChange[] {
   const encode = (text: string): Encoded => {
     const starts: number[] = [];
     let encoded = '';
-    for (const { 0: word, index } of text.matchAll(token)) {
+    let at = 0;
+    for (const word of tokens(text)) {
       let code = codes.get(word);
       if (!code) {
         const number = codes.size + 1;
         // Skips the codes that only have a meaning in pairs.
         codes.set(word, code = String.fromCharCode(number < 0xD800 ? number : number + 0x800));
       }
-      starts.push(index);
+      starts.push(at);
+      at += word.length;
       encoded += code;
     }
     return { text, encoded, starts: [...starts, text.length] };
@@ -146,7 +160,8 @@ function applyChanges(text: string, changes: readonly TextChange[], from: number
   return result + text.slice(from, to);
 }
 
-const isWord = (character: string): boolean => /[\p{L}\p{N}]/u.test(character);
+const startsWithWord = (text: string): boolean => /^[\p{L}\p{N}\p{M}]/u.test(text);
+const endsWithWord = (text: string): boolean => startsWithWord(text.slice(splitsPair(text, text.length - 1) ? -2 : -1));
 const wordList = (text: string): string[] => text.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) ?? [];
 
 /** One place where a text changed, with some of the words around it, to show to a person. */
@@ -159,8 +174,8 @@ export interface VisibleChange {
 
 export function visibleChanges(old: string, now: string, around = 40): VisibleChange[] {
   return cluster(old, wordChanges(old, now)).map(({ from, to, parts }) => ({
-    before: old.slice(Math.max(0, from - around), from), removed: old.slice(from, to),
-    added: applyChanges(old, parts, from, to), after: old.slice(to, to + around),
+    before: old.slice(cutAfter(old, from - around), from), removed: old.slice(from, to),
+    added: applyChanges(old, parts, from, to), after: old.slice(to, cutBefore(old, to + around)),
   }));
 }
 
@@ -184,10 +199,11 @@ function alike(first: string, second: string): boolean {
  */
 function collide(base: string, first: Cluster, second: Cluster): boolean {
   const [left, right] = [first, second].map(({ from, to, parts }) => applyChanges(base, parts, from, to)) as [string, string];
-  const seam = [left.at(-1) ?? base[first.from - 1] ?? ' ', right[0] ?? base[second.to] ?? ' '] as const;
+  const [before, after] = [left || base.slice(0, first.from), right || base.slice(second.to)];
+  const spaced = !before || !after || /\s$/.test(before.slice(-1)) || /^\s/.test(after);
   const [firstAdds, secondAdds] = [first.from === first.to, second.from === second.to];
-  if (firstAdds && secondAdds) return !/\s/.test(seam.join('')) || alike(left, right);
-  return seam.every(isWord) || (firstAdds && holds(right, left)) || (secondAdds && holds(left, right));
+  if (firstAdds && secondAdds) return !spaced || alike(left, right);
+  return (endsWithWord(before) && startsWithWord(after)) || (firstAdds && holds(right, left)) || (secondAdds && holds(left, right));
 }
 
 export function mergeText(base: string, draft: string, incoming: string): MergedText {
@@ -231,7 +247,7 @@ export function mergeText(base: string, draft: string, incoming: string): Merged
   });
 
   // Additions on either side of deleted words can meet, so this keeps any two words from running together.
-  const meet = (left: string | undefined, right: string | undefined) => Boolean(left && right) && isWord(left!.at(-1)!) && isWord(right![0]!);
+  const meet = (left: string | undefined, right: string | undefined) => Boolean(left && right) && endsWithWord(left!) && startsWithWord(right!);
   let left = '';
   outcomes.forEach((outcome, index) => {
     left = base.slice(outcomes[index - 1]?.to ?? 0, outcome.from) || left;

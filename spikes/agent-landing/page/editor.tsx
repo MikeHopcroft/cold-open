@@ -6,6 +6,7 @@ import { Decoration, EditorView, keymap, ViewPlugin } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { yCollab, ySyncAnnotation } from 'y-codemirror.next';
 import * as Y from 'yjs';
+import { splitsPair } from '../../../core/characters.ts';
 import type { DraftClient } from '../client.ts';
 
 const refresh = StateEffect.define<null>();
@@ -53,6 +54,27 @@ const singleLine = EditorState.transactionFilter.of((transaction) => {
   });
   const inserted = changes.at(-1)!;
   return { changes, selection: { anchor: inserted.from + inserted.insert.length }, userEvent: 'input' };
+});
+
+/**
+ * The browser may swap one emoji for another, as autocorrect or an emoji keyboard does.
+ * CodeMirror then compares half characters, and reports a change to the second half of
+ * the emoji. Yjs cannot hold half of one, so this widens the change to all of it.
+ */
+const wholeCharacters = EditorState.transactionFilter.of((transaction) => {
+  if (!transaction.docChanged || transaction.annotation(ySyncAnnotation)) return transaction;
+  const { doc } = transaction.startState;
+  const splits = (at: number) => splitsPair(doc.sliceString(Math.max(0, at - 1), at + 1), 1);
+  const changes: { from: number; to: number; insert: string }[] = [];
+  let widened = false;
+  transaction.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const [from, to] = [splits(fromA) ? fromA - 1 : fromA, splits(toA) ? toA + 1 : toA];
+    widened ||= from !== fromA || to !== toA;
+    changes.push({ from, to, insert: doc.sliceString(from, fromA) + inserted.toString() + doc.sliceString(toA, to) });
+  });
+  return widened ? {
+    changes, selection: transaction.newSelection, effects: transaction.effects, scrollIntoView: transaction.scrollIntoView, userEvent: 'input',
+  } : transaction;
 });
 
 /** The editor that has the focus, or had it last, and its text's ID. */
@@ -107,6 +129,7 @@ export function Editor({ client, id, label, oneLine = false, cursor, onLeave }: 
             ...(oneLine ? [{ key: 'Enter', run: done }, { key: 'Escape', run: done }] : []),
             ...defaultKeymap,
           ]),
+          wholeCharacters,
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ 'aria-label': label }),
           EditorView.domEventHandlers({

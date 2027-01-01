@@ -1,5 +1,6 @@
 import { compareProjects, nodeAddress } from './changes.ts';
 import type { Change } from './changes.ts';
+import { cutBefore } from './characters.ts';
 import { applyBatch } from './edit.ts';
 import { loadProject } from './files.ts';
 import type { ProjectReader } from './files.ts';
@@ -117,7 +118,7 @@ function lines(text: string): string[] {
 
 function preview(text: string): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
-  return collapsed.length > defaults.previewChars ? `${collapsed.slice(0, defaults.previewChars).trimEnd()}…` : collapsed;
+  return collapsed.length > defaults.previewChars ? `${collapsed.slice(0, cutBefore(collapsed, defaults.previewChars)).trimEnd()}…` : collapsed;
 }
 
 function isShort(text: string): boolean {

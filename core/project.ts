@@ -1,3 +1,4 @@
+import { isValidText, splitsPair } from './characters.ts';
 import { sha256Hex } from './hash.ts';
 import { serializeProject } from './serialize.ts';
 
@@ -431,9 +432,8 @@ function issue(context: ValidationContext, address: string, rule: string, messag
 }
 
 function checkText(context: ValidationContext, address: string, value: string): void {
-  // With the u flag, this class matches only unpaired surrogates.
-  if (value.includes('\r') || /[\uD800-\uDFFF]/u.test(value)) {
-    issue(context, address, 'text', 'Text must be LF-normalized, well-formed Unicode.');
+  if (!isValidText(value)) {
+    issue(context, address, 'text', 'Text must be well-formed Unicode, with LF line breaks and no null characters.');
   }
 }
 
@@ -538,14 +538,8 @@ export function textVersion(text: string): string {
   return `sha256:${sha256Hex(text)}`;
 }
 
-function splitsSurrogate(text: string, offset: number): boolean {
-  const before = text.charCodeAt(offset - 1);
-  const after = text.charCodeAt(offset);
-  return before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF;
-}
-
 function validRange(text: string, from: number, to: number): boolean {
-  return from < to && to <= text.length && !splitsSurrogate(text, from) && !splitsSurrogate(text, to);
+  return from < to && to <= text.length && !splitsPair(text, from) && !splitsPair(text, to);
 }
 
 /** The text spec at a slash-separated field path, or undefined if it is not a text field. */

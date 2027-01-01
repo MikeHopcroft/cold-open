@@ -1,4 +1,5 @@
 import { diff } from '@codemirror/merge';
+import { cutAfter, cutBefore } from './characters.ts';
 import { textValue, typeFields } from './project.ts';
 import type { FieldSpec, ProjectModel, Schema, TypeFields } from './project.ts';
 
@@ -53,13 +54,15 @@ function encodeLines(a: string[], b: string[]): [string, string] {
   return [encode(a), encode(b)];
 }
 
-const wordCharacter = /[\p{L}\p{N}_’']/u;
+const wordCharacter = /[\p{L}\p{N}\p{M}_’']/u;
 
 /** Character changes widened to whole words, merged where they touch. `firstLine` is the 1-based line of `added`. */
 function wordChanges(removed: string, added: string, firstLine: number): WordChange[] {
   const isWord = (char: string | undefined) => char !== undefined && wordCharacter.test(char);
   const spans: { fromA: number; toA: number; fromB: number; toB: number }[] = [];
-  for (const change of diff(removed, added)) {
+  const isCut = (text: string, at: number) => cutBefore(text, at) === at;
+  const changes = diff(removed, added);
+  for (const [index, change] of changes.entries()) {
     let { fromA, toA, fromB, toB } = change;
     // Widen only at edges that fall inside a word, so pure insertions between words stay as they are.
     const startsInWord = isWord(removed[fromA - 1]) && (toA > fromA ? isWord(removed[fromA]) : isWord(added[fromB]));
@@ -70,6 +73,9 @@ function wordChanges(removed: string, added: string, firstLine: number): WordCha
     while (endsInWord && toA < removed.length && toB < added.length && isWord(removed[toA]) && removed[toA] === added[toB]) {
       toA++; toB++;
     }
+    // Then to whole characters. Between two changes the texts are the same, and changes that touch are merged below.
+    while (fromA > (changes[index - 1]?.toA ?? 0) && !(isCut(removed, fromA) && isCut(added, fromB))) { fromA--; fromB--; }
+    while (toA < (changes[index + 1]?.fromA ?? removed.length) && !(isCut(removed, toA) && isCut(added, toB))) { toA++; toB++; }
     const last = spans.at(-1);
     if (last && fromA <= last.toA) {
       last.toA = Math.max(last.toA, toA);
@@ -80,16 +86,14 @@ function wordChanges(removed: string, added: string, firstLine: number): WordCha
   }
   // Context is cut to whole words, dropping a word that the length limit would split.
   const contextBefore = (end: number) => {
-    const start = Math.max(0, end - wordContext);
-    let text = removed.slice(start, end);
-    if (start > 0 && isWord(removed[start - 1]) && isWord(removed[start])) text = text.replace(/^[\p{L}\p{N}_’']+/u, '');
-    return text;
+    let start = cutAfter(removed, end - wordContext);
+    if (start > 0 && isWord(removed[start - 1])) start = cutAfter(removed, start + /^[\p{L}\p{N}\p{M}_’']*/u.exec(removed.slice(start, end))![0].length);
+    return removed.slice(Math.min(start, end), end);
   };
   const contextAfter = (start: number) => {
-    const end = Math.min(removed.length, start + wordContext);
-    let text = removed.slice(start, end);
-    if (end < removed.length && isWord(removed[end - 1]) && isWord(removed[end])) text = text.replace(/[\p{L}\p{N}_’']+$/u, '');
-    return text;
+    let end = cutBefore(removed, start + wordContext);
+    if (end < removed.length && isWord(removed[end])) end = cutBefore(removed, end - /[\p{L}\p{N}\p{M}_’']*$/u.exec(removed.slice(start, end))![0].length);
+    return removed.slice(start, Math.max(start, end));
   };
   return spans.map((span) => ({
     line: firstLine + (added.slice(0, span.fromB).match(/\n/g)?.length ?? 0),
@@ -194,7 +198,7 @@ function label(model: ProjectModel, node: NodeInfo, schema: Schema): Record<stri
   for (const value of values.values()) {
     if (value.kind === 'text') {
       const text = value.text.replace(/\s+/g, ' ').trim();
-      return { preview: text.length > previewChars ? `${text.slice(0, previewChars).trimEnd()}…` : text };
+      return { preview: text.length > previewChars ? `${text.slice(0, cutBefore(text, previewChars)).trimEnd()}…` : text };
     }
   }
   return {};

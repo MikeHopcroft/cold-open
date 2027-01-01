@@ -56,6 +56,8 @@ addresses that only work on one network.
   other values. Only the import in `core/files.ts` makes predictable ones.
 - **Agents that write with the app never see text IDs.** They use addresses, such as
   `script/acts/act-i/title`.
+- **Never cut text at a position that could be inside a character.** Use
+  `core/characters.ts`, and see [the rules](docs/architecture.md#characters).
 - **`core/` runs in browsers and Node.** It cannot use Node modules or the DOM, and
   never imports from `agent/`, `tests/`, or `spikes/`, except in its tests, which may use
   `tests/support/`.

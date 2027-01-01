@@ -137,6 +137,11 @@ these are easy to get wrong:
 - **Nothing typed is lost while waiting.** After "Add beat", keep what the author types
   until the new beat arrives. The spike does not do this.
 - **Annotations work on every text**, including titles and beats.
+- **Emoji stay whole.** When autocorrect or an emoji keyboard swaps one emoji for a
+  similar one, CodeMirror can report a change to half of it. That destroys the emoji, and
+  people then have different text. The editor must widen the change, as the
+  [`agent-landing` page](../spikes/agent-landing/page/editor.tsx) does. We have not tried
+  real emoji keyboards, phones, or Chinese and Japanese input.
 
 ## Annotations
 
