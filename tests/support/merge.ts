@@ -39,25 +39,29 @@ export interface Position {
 
 export interface Entry {
   readonly node: Node;
+  /** Empty if the schema does not know this kind of node. */
   readonly type: string;
   readonly address: string;
+  readonly parent?: string;
   /** Absent for nodes outside a collection, such as the script. */
   readonly position?: Position;
 }
 
-/** Every node in a tree by $id, parents before children. */
+const isNode = (value: unknown): value is Node => value !== null && typeof value === 'object' && typeof (value as Node).$id === 'string';
+const isList = (value: unknown): value is Node[] => Array.isArray(value) && value.every(isNode);
+
+/** Every node in any tree by $id, parents before children. */
 export function indexTree(tree: Tree): Map<string, Entry> {
   const entries = new Map<string, Entry>();
-  const visit = (node: Node, type: string, address: string, position?: Position): void => {
-    entries.set(node.$id, { node, type, address, ...(position ? { position } : {}) });
-    for (const [field, spec] of Object.entries(typeFields(defaultSchema, type))) {
-      const value = node[field];
+  const visit = (node: Node, type: string, address: string, parent?: string, position?: Position): void => {
+    assert(!entries.has(node.$id), `${node.$id} is in the tree twice`);
+    entries.set(node.$id, { node, type, address, ...(parent ? { parent } : {}), ...(position ? { position } : {}) });
+    for (const [field, value] of Object.entries(node)) {
+      const spec = type ? typeFields(defaultSchema, type)[field] : undefined;
+      const inner = spec?.kind === 'node' || spec?.kind === 'collection' ? spec.type : '';
       const path = address ? `${address}/${field}` : field;
-      if (spec.kind === 'node' && value) visit(value as Node, spec.type, path);
-      if (spec.kind === 'collection' && Array.isArray(value)) {
-        (value as Node[]).forEach((member, index) =>
-          visit(member, spec.type, `${path}/${member.$slug}`, { parent: node.$id, field, index }));
-      }
+      if (isNode(value)) visit(value, inner, path, node.$id);
+      if (isList(value)) value.forEach((member, index) => visit(member, inner, `${path}/${member.$slug}`, node.$id, { parent: node.$id, field, index }));
     }
   };
   visit(tree as Node, defaultSchema.root, '');
@@ -154,19 +158,20 @@ export function annotate(snapshot: Snapshot, text: string, find: string, note: s
 }
 
 /** One random edit by someone whose new words all start with `name`. */
-export function randomEdit(snapshot: Snapshot, random: Random, name: string, word: () => string): Snapshot {
+export function randomEdit(snapshot: Snapshot, random: Random, name: string, word: () => string, kind = random.below(20)): Snapshot {
   const entries = [...indexTree(snapshot.tree).values()];
   const members = entries.filter((entry) => entry.position);
   const collection = (type: string) => {
+    if (!type) return undefined;
     const [parentType, field] = ({ scene: ['act', 'scenes'], beat: ['scene', 'beats'], act: ['script', 'acts'], character: ['script', 'characters'] } as const)[type as 'scene'];
     const parent = random.pick(entries.filter((entry) => entry.type === parentType));
     if (!parent) return undefined;
     const siblings = parent.node[field] as Node[];
     return { parent: parent.node.$id, field, siblings };
   };
-  const kind = random.below(20);
   if (kind < 12) {
     const text = random.pick([...textsWithin(snapshot.tree), ...snapshot.annotations.map(({ body }) => body)]);
+    if (!text) return snapshot;
     const old = snapshot.texts.get(text)!;
     const words = [...old.matchAll(/[\p{L}\p{N}]+/gu)];
     if (!words.length) return rewrite(snapshot, text, 0, old.length, word());
@@ -178,6 +183,7 @@ export function randomEdit(snapshot: Snapshot, random: Random, name: string, wor
   }
   if (kind < 14) {
     const text = random.pick([...textsWithin(snapshot.tree)]);
+    if (!text) return snapshot;
     const words = [...snapshot.texts.get(text)!.matchAll(/[\p{L}\p{N}]+/gu)];
     const id = `${name}-${word()}`;
     if (words.length) return annotate(snapshot, text, random.pick(words)[0], word(), id);
@@ -205,6 +211,78 @@ export function randomEdit(snapshot: Snapshot, random: Random, name: string, wor
   }
   const doomed = random.pick(members);
   return !doomed || (doomed.type === 'act' && random.below(4)) ? snapshot : restructure(snapshot, { op: 'remove', node: doomed.node.$id });
+}
+
+/** A small tree of no particular kind, for edits that follow no schema. */
+export function looseTree(word: () => string): Snapshot {
+  const texts = new Map<string, string>();
+  const node = (fields: Record<string, unknown> = {}): Node => {
+    const text = crypto.randomUUID();
+    texts.set(text, `${word()} ${word()} ${word()}`);
+    return { $id: crypto.randomUUID(), $slug: word(), a: { $text: text }, ...fields };
+  };
+  const list = (make: () => Node) => Array.from({ length: 3 }, make);
+  const { $slug: _, ...tree } = node({ b: list(() => node({ b: list(node) })), c: node(), d: 1 });
+  return { tree, texts, annotations: [] };
+}
+
+/** One random edit that can add, remove, rename, or change the form of any field. */
+export function looseEdit(snapshot: Snapshot, random: Random, name: string, word: () => string): Snapshot {
+  if (random.below(3) === 0) return randomEdit(snapshot, random, name, word, random.below(15)); // Only words and notes.
+  const tree = structuredClone(snapshot.tree) as Node;
+  const texts = new Map(snapshot.texts);
+  const entries = [...indexTree(tree).values()];
+  const { node } = random.pick(entries);
+  const names = ['a', 'b', 'c', 'd', 'e'];
+  const field = random.pick(names);
+  const free = names.filter((each) => node[each] === undefined);
+  const lists = names.filter((each) => isList(node[each]));
+  const text = () => {
+    const id = crypto.randomUUID();
+    texts.set(id, `${word()} ${word()}`);
+    return { $text: id };
+  };
+  const make = (slug: boolean): Node => ({ $id: crypto.randomUUID(), ...(slug ? { $slug: word() } : {}), ...(random.below(4) ? { a: text() } : {}) });
+  const put = (list: Node[], ...nodes: Node[]) => list.splice(random.below(list.length + 1), 0, ...nodes);
+
+  const kind = random.below(20);
+  if (kind < 3) node[field] = text();
+  else if (kind < 5) node[field] = random.below(5);
+  else if (kind < 7) node[field] = Array.from({ length: random.below(3) }, () => make(true));
+  else if (kind < 9) node[field] = make(false);
+  else if (kind < 11) delete node[field];
+  else if (kind < 12 && free.length && node[field] !== undefined) {
+    node[random.pick(free)] = node[field];
+    delete node[field];
+  } else if (kind < 14 && lists.length) put(node[random.pick(lists)] as Node[], make(true));
+  else if (kind < 16 && lists.length && free.length) {
+    // Puts some of a list into new nodes in a new list, as when an agent groups beats into scenes.
+    const from = random.pick(lists);
+    const members = node[from] as Node[];
+    const groups = Array.from({ length: 1 + random.below(2) }, () => ({ node: make(true), members: [] as Node[] }));
+    const all = random.below(3) > 0;
+    const grouped = members.filter(() => all || random.below(2));
+    for (const member of grouped) random.pick(groups).members.push(member);
+    node[random.pick(free)] = groups.map((group) => ({ ...group.node, [from]: group.members }));
+    if (all && random.below(2)) delete node[from];
+    else node[from] = members.filter((member) => !grouped.includes(member));
+  } else if (kind < 17 && lists.length) {
+    const list = node[random.pick(lists)] as Node[];
+    list.splice(random.below(list.length), 1);
+  } else {
+    const moved = random.pick(entries.filter(({ position }) => position));
+    const targets = moved && entries.filter((entry) => !nodesWithin(moved.node).has(entry.node.$id));
+    const target = targets && random.pick(targets).node;
+    const list = target && (isList(target[field]) ? target[field] : target[field] === undefined ? (target[field] = []) : undefined);
+    if (moved && Array.isArray(list)) {
+      const { parent, field: old } = moved.position!;
+      const siblings = entries.find((entry) => entry.node.$id === parent)!.node[old] as Node[];
+      siblings.splice(siblings.indexOf(moved.node), 1);
+      put(list as Node[], moved.node);
+    }
+  }
+  const used = textsWithin(tree);
+  return { tree, texts, annotations: snapshot.annotations.filter((note) => used.has(note.text)) };
 }
 
 /** The same project with every word different, so that a test can follow each one. */
@@ -237,11 +315,14 @@ function reported(merged: Merged, from: Snapshot, incoming: Snapshot): { words: 
       const { body } = [...from.annotations, ...incoming.annotations].find(({ id }) => id === conflict.annotation)!;
       [from, incoming].forEach((side) => all(body, side));
     }
-    if (conflict.kind === 'field') textsWithin(now.get(conflict.node)?.node[conflict.field]).forEach((text) => all(text, incoming));
-    if (conflict.kind === 'moved' || conflict.kind === 'deleted' || conflict.kind === 'kept') {
+    if (conflict.kind === 'field') {
+      textsWithin(old.get(conflict.node)?.node[conflict.field]).forEach((text) => all(text, from));
+      textsWithin(now.get(conflict.node)?.node[conflict.field]).forEach((text) => all(text, incoming));
+    }
+    if (conflict.kind === 'moved' || conflict.kind === 'deleted' || conflict.kind === 'kept' || conflict.kind === 'field') {
       const places = [[old, from], [now, incoming], [indexTree(merged.tree), merged]] as const;
       // Something in it may hold other nodes in another version.
-      const inside = new Set([conflict.node]);
+      const inside = new Set(conflict.kind === 'field' ? nodesWithin(now.get(conflict.node)?.node[conflict.field]) : [conflict.node]);
       for (const id of inside) places.forEach(([index]) => nodesWithin(index.get(id)?.node).forEach((each) => inside.add(each)));
       for (const id of inside) {
         nodes.add(id);
@@ -285,11 +366,33 @@ export function check(from: Snapshot, draft: Snapshot, incoming: Snapshot, merge
 
   const [before, wanted, found] = [from, incoming, merged].map(({ tree }) => indexTree(tree)) as [ReturnType<typeof indexTree>, ReturnType<typeof indexTree>, ReturnType<typeof indexTree>];
   const kept = indexTree(draft.tree);
-  for (const [id, { position }] of wanted) {
+  for (const [id, { parent }] of wanted) {
     const at = found.get(id);
     if (!at) assert(nodes.has(id) || (before.has(id) && !kept.has(id)), `node ${id} was lost without a conflict`);
-    else if (position && before.get(id)?.position?.parent !== position.parent) {
-      assert(at.position!.parent === position.parent || nodes.has(id), `the move of ${id} was lost without a conflict`);
+    else if (before.get(id)?.parent !== parent) {
+      assert(at.parent === parent || nodes.has(id), `the move of ${id} was lost without a conflict`);
+    }
+  }
+  const places = JSON.stringify(merged.tree).match(/"\$text":"[^"]*"/g) ?? [];
+  assert.equal(new Set(places).size, places.length, 'a text is in two fields');
+  // Every change to which fields a node has, and to what is in them, is made or reported.
+  const form = (node: Node | undefined, field: string): string | undefined => {
+    const value = node?.[field];
+    return isList(value) ? 'list' : isNode(value) ? 'node' : JSON.stringify(value);
+  };
+  for (const [id, { node }] of found) {
+    const sides = [before, kept, wanted].map((side) => side.get(id)?.node);
+    const [first] = sides;
+    for (const field of new Set([node, ...sides].flatMap((each) => Object.keys(each ?? {})))) {
+      if (field === '$slug') continue;
+      const [was, is, next] = sides.map((side) => form(side ?? first, field));
+      const end = form(node, field);
+      const clash = merged.conflicts.some((conflict) => conflict.kind === 'field' && conflict.node === id && conflict.field === field);
+      // A field for one node goes when that node does, which is reported by itself.
+      const gone = end === undefined && [...nodesWithin(wanted.get(id)?.node[field])].some((each) => nodes.has(each));
+      assert(clash || gone || end === (is === was ? next : is), `${field} of ${id} was ${was}, became ${is} and ${next}, and ended as ${end}`);
+      // The draft's wins, except that a list it removed comes back for what was added to it.
+      if (clash && is !== was && !(is === undefined && was === 'list' && end === 'list')) assert.equal(end, is, `the draft's ${field} of ${id} was lost`);
     }
   }
   for (const id of before.keys()) if (!wanted.has(id) && found.has(id)) assert(nodes.has(id), `node ${id} should have been deleted`);

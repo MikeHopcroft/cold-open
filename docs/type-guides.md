@@ -1,6 +1,6 @@
 # Type guides
 
-**Status: draft principles, and an agreed design for the core. Nothing here is built.** It
+**Status: draft principles, and an agreed design for the core. Only the merge is built.** It
 collects what we have decided, and what we still need to. Highlighted text is an open
 question. Where this differs from section 6 of [design.md](design.md#6-type-guides), this is
 right.
@@ -126,11 +126,14 @@ second list called `scene`. Renaming keeps the text and its notes.
 **6. Guides decide the order of fields,** for the client and for agents. Fields that a guide
 does not mention follow, by name.
 
-**7. The merge has to handle new lists.** It loses them today. If one side adds a list that
-was not there before, everything in it disappears, and nothing is reported. In our test of
-day 2 above, every beat was lost. This cannot happen yet, because the schema gives every node
-all of its lists from the start. It must be fixed first, and its random test must add and
-remove fields and lists.
+**7. The merge handles new fields and lists** (done). It used to lose a list that one side
+added, with everything in it, and report nothing. Now:
+
+- If one side removes a list and the other adds to it, the list stays, with only what was
+  added, and that is reported.
+- If both use the same field for different things, such as a text and a list, the draft's
+  stays and the other is reported.
+- A text whose field is renamed keeps any edits that the other side made to it.
 
 **8. Guides are ordinary nodes in the project,** in a list called `guides`. Versions, merges,
 undo, and agents' edits then all work on them already. A guide has a text that says what is
@@ -138,7 +141,8 @@ expected, and a list of its fields. Each field has a description, and hints as y
 
 ### In what order
 
-1. **Merge.** Fix it, and extend its tests.
+1. **Merge** (done). Its random tests now also add, remove, and rename fields and lists of any
+   kind.
 2. **Structure.** Types on nodes, reading by form, and the new edits. The guides for plays
    stay in the code for now. *Earnest* gets a `$type` on each node, which changes the
    fixture and the version of the file format. That has to happen in this step, because the

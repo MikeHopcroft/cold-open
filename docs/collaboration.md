@@ -294,9 +294,9 @@ version lists the hashes it uses. All drafts of a project share this history.
 | A version, after editing one scene | That scene's text, a list of hashes, and its annotations |
 | A draft | One small row. Its live tree and Yjs document are created when someone first edits it. |
 
-For the *Earnest* fixture, the list of hashes is about 10 KB, the tree about 31 KB,
-and the Yjs document about 140 KB. A draft that has been edited therefore adds
-about 170 KB. The Yjs document cannot be shared, because each draft's copy changes
+For the *Earnest* fixture, as Postgres stores them, the list of hashes is about 21 KB
+and the tree about 15 KB. The Yjs document is about 140 KB. A draft that has been edited
+therefore adds about 155 KB. The Yjs document cannot be shared, because each draft's copy changes
 independently.
 
 An hour of steady typing by one author adds about 1.4 MB of text edits, which

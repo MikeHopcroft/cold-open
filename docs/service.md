@@ -297,6 +297,10 @@ Each stage leaves the tests passing, and can be one or two commits.
 | 5 | **Sign-in, membership, and checks on messages** | Someone who is not a member gets nothing, and made-up messages change nothing |
 
 - A thin client, with the outline and one live editor, can start after stage 3.
+- Before stage 4, decide what to do first in it, and what other plans could make
+  unnecessary. One option is to log each structural edit in full, rather than only its kind
+  and its node. It takes about 220 bytes, and any moment of the tree could then be
+  recovered, as it can for text.
 - Zip files wait until the client can upload and download them.
 - The crash tests need Postgres, so `npm test` takes longer: about 20 seconds in all.
 

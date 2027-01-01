@@ -49,7 +49,7 @@ export type Conflict =
   | { readonly kind: 'kept'; readonly node: string }
   /** The draft moved this node elsewhere, or the place it was going to is gone. */
   | { readonly kind: 'moved'; readonly node: string }
-  /** Both changed this field, or one removed it and the other edited its text. */
+  /** Both changed this field, or one removed it and the other changed something in it. */
   | { readonly kind: 'field'; readonly node: string; readonly field: string }
   /** One removed this note, and the other edited it. */
   | { readonly kind: 'note'; readonly annotation: string };
@@ -62,6 +62,9 @@ export interface Merged extends Snapshot {
   readonly changes: ReadonlyMap<string, readonly TextChange[]>;
 }
 
+/** Whether a field holds one node, or a list of them. */
+type Form = 'one' | 'many';
+
 /** A tree taken apart, so that its nodes can be moved about. */
 interface Item {
   readonly parent: string | null;
@@ -69,7 +72,7 @@ interface Item {
   /** Everything but child nodes. */
   readonly values: Record<string, unknown>;
   /** The fields that hold child nodes, in the order that they were written. */
-  readonly fields: ReadonlyMap<string, 'one' | 'many'>;
+  readonly fields: Map<string, Form>;
   readonly order: readonly string[];
 }
 
@@ -84,7 +87,7 @@ class Parts {
 
   #add(node: Node, parent: string | null, field: string): string {
     const values: Record<string, unknown> = {};
-    const fields = new Map<string, 'one' | 'many'>();
+    const fields = new Map<string, Form>();
     this.items.set(node.$id, { parent, field, values, fields, order: Object.keys(node) });
     for (const [key, value] of Object.entries(node)) {
       const children = Array.isArray(value) && value.every(isNode) ? value : isNode(value) ? [value] : undefined;
@@ -110,14 +113,21 @@ class Parts {
     return [id, ...this.children(id).flatMap((child) => this.within(child))];
   }
 
-  /** Puts a node in a list, wherever it was before. */
-  place(id: string, item: Item, index: number): void {
+  /** Puts a node in a field, wherever it was before. Adds the field if its parent does not have it. */
+  place(id: string, item: Item, index: number, form: Form): void {
     const old = this.items.get(id);
     if (old) this.lists.set(`${old.parent}/${old.field}`, this.list(old.parent, old.field).filter((other) => other !== id));
     const list = this.list(item.parent, item.field);
     list.splice(index, 0, id);
     this.lists.set(`${item.parent}/${item.field}`, list);
     this.items.set(id, item);
+    const { fields } = this.items.get(item.parent!)!;
+    if (!fields.has(item.field)) fields.set(item.field, form);
+  }
+
+  removeField(id: string, field: string): void {
+    this.items.get(id)!.fields.delete(field);
+    this.lists.delete(`${id}/${field}`);
   }
 
   remove(id: string): void {
@@ -135,7 +145,8 @@ class Parts {
     for (const key of new Set([...order, ...Object.keys(values), ...fields.keys()])) {
       if (fields.has(key)) {
         const children = this.list(id, key).map((child) => this.build(child));
-        node[key] = fields.get(key) === 'many' ? children : children[0];
+        if (fields.get(key) === 'many') node[key] = children;
+        else if (children.length) node[key] = children[0];
       } else if (values[key] !== undefined) node[key] = structuredClone(values[key]);
     }
     return node as Node;
@@ -152,6 +163,11 @@ function equal(a: unknown, b: unknown): boolean {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length
     && keys.every((key) => Object.hasOwn(b, key) && equal((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
+/** Whether a node has the same fields with the same values. Says nothing of the nodes in it. */
+function sameFields(a: Item, b: Item): boolean {
+  return equal(a.values, b.values) && equal(Object.fromEntries(a.fields), Object.fromEntries(b.fields));
 }
 
 /** The nodes that a side moved. In a reordered list, it is the fewest nodes that explain the new order. */
@@ -188,7 +204,16 @@ function inUse({ tree, texts, annotations }: Snapshot): Snapshot {
   return { tree, texts: new Map([...texts].filter(([id]) => used.has(id))), annotations };
 }
 
-export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: Snapshot]): Merged {
+export function merge(base: Snapshot, draft: Snapshot, incoming: Snapshot): Merged {
+  return mergeExcept(new Set(), base, draft, incoming);
+}
+
+/**
+ * Merges without some incoming changes, which turned out not to fit with the draft's.
+ * Each is a node, which stays where the draft has it, or is left out if it is new; or
+ * a field, as `node/field`, which keeps the draft's value.
+ */
+function mergeExcept(refused: ReadonlySet<string>, ...versions: [base: Snapshot, draft: Snapshot, incoming: Snapshot]): Merged {
   const [base, draft, incoming] = versions.map(inUse) as [Snapshot, Snapshot, Snapshot];
   const conflicts: Conflict[] = [];
   const [before, theirs, result] = [new Parts(base.tree), new Parts(incoming.tree), new Parts(draft.tree)];
@@ -206,9 +231,14 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
     return texts;
   };
   const [draftTexts, incomingTexts] = [touched(draft, notes.draft), touched(incoming, notes.incoming)];
+  const [draftUses, incomingUses] = [textsWithin(draft.tree), textsWithin(incoming.tree)];
   const changedItself = (id: string, side: Parts, moved: ReadonlySet<string>, texts: ReadonlySet<string>): boolean => {
     const [old, now] = [before.items.get(id), side.items.get(id)!];
-    return !old || moved.has(id) || !equal(old.values, now.values) || [...textsWithin(now.values)].some((text) => texts.has(text));
+    return !old || moved.has(id) || !sameFields(old, now) || [...textsWithin(now.values)].some((text) => texts.has(text));
+  };
+
+  const fieldConflict = (node: string, field: string) => {
+    if (!conflicts.some((each) => each.kind === 'field' && each.node === node && each.field === field)) conflicts.push({ kind: 'field', node, field });
   };
 
   /** Reports the outermost deleted node that would have held an incoming change. */
@@ -219,6 +249,8 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
     lost.add(id);
   };
 
+  const leftOut = new Set<string>();
+  const clashing = new Set<string>();
   // Parents come before their children, and siblings are in order, so each node's
   // parent and the sibling it follows are already in place.
   for (const id of theirs.within(theirs.root)) {
@@ -236,10 +268,12 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
       continue;
     }
 
-    if (!result.items.has(now.parent!)) {
-      // A new node goes with what was deleted. An old one stays where the draft has it.
+    if (refused.has(id) || !result.items.has(now.parent!)) {
+      // A new node goes with what was deleted or refused. An old one stays where the draft has it.
       if (current) conflicts.push({ kind: 'moved', node: id });
+      else if (refused.has(id) || leftOut.has(now.parent!)) leftOut.add(id);
       else lose(now.parent!);
+      if (refused.has(id)) fieldConflict(now.parent!, now.field);
       continue;
     }
     const siblings = theirs.list(now.parent, now.field);
@@ -257,7 +291,7 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
     }
     const rest = list.filter((other) => other !== id);
     result.place(id, current ? { ...current, parent: now.parent, field: now.field }
-      : { ...now, values: { ...now.values } }, previous ? rest.indexOf(previous) + 1 : 0);
+      : { ...now, values: { ...now.values }, fields: new Map(now.fields) }, previous ? rest.indexOf(previous) + 1 : 0, theirs.items.get(now.parent!)!.fields.get(now.field)!);
   }
   lost.forEach((node) => conflicts.push({ kind: 'deleted', node }));
 
@@ -271,15 +305,73 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
     else result.remove(id);
   }
 
+  // Now that every node is where it belongs, decide which fields hold nodes.
+  for (const id of result.items.keys()) for (const field of fieldsOf(id)) mergeForm(id, field);
+  if (clashing.size) return mergeExcept(new Set([...refused, ...clashing]), base, draft, incoming);
+
+  function fieldsOf(id: string): Set<string> {
+    return new Set([before, ours, theirs, result].flatMap((side) => [...side.items.get(id)?.fields.keys() ?? []]));
+  }
+
+  /** Decides whether a field holds one node, a list, or neither. Where the draft uses it for something else, that stays. */
+  function mergeForm(id: string, field: string): void {
+    const was = before.items.get(id)?.fields.get(field);
+    const [is, next] = [ours, theirs].map((side) => (side.items.has(id) ? side.items.get(id)!.fields.get(field) : was));
+    const nodes = result.list(id, field);
+    const placed = nodes.filter((node) => !ours.list(id, field).includes(node));
+    const { values, fields } = result.items.get(id)!;
+    const used = (side: Parts) => side.items.get(id)!.fields.has(field) || side.items.get(id)!.values[field] !== undefined;
+    const dropped = before.items.has(id) && ours.items.has(id) && used(before) && !used(ours);
+    let form: Form | undefined;
+    // A list that the draft removed comes back for what the incoming side added to it.
+    if (dropped) form = placed.length && was === 'many' && next === 'many' ? 'many' : undefined;
+    else if (was !== is) form = is;
+    // The incoming side may change it, unless that leaves out something that the draft has there.
+    else form = next === is || nodes.every((node) => theirs.list(id, field).includes(node)) ? next : is;
+
+    const taken = values[field] !== undefined;
+    if (placed.length && (taken || form !== next || (form === 'one' && nodes.length > 1))) {
+      placed.forEach((node) => clashing.add(node));
+      return;
+    }
+    if (taken && (form || dropped)) {
+      if (nodes.length || form === is) {
+        clashing.add(`${id}/${field}`);
+        return;
+      }
+      form = undefined;
+    }
+    if ((form !== next && next !== was) || (form !== is && is !== was)) fieldConflict(id, field);
+    if (form) fields.set(field, form);
+    else result.removeField(id, field);
+  }
+
   function mergeValues(node: string, old: Record<string, unknown>, values: Record<string, unknown>, wanted: Record<string, unknown>): void {
+    const mine = { ...values };
+    const fieldWith = (side: Record<string, unknown>, text: string) => Object.keys(side).find((field) => textsWithin(side[field]).has(text));
+    /** Whether a side changed a text in this value that the other has nowhere. */
+    const edited = (value: unknown, texts: ReadonlySet<string>, other: ReadonlySet<string>) =>
+      [...textsWithin(value)].some((text) => texts.has(text) && !other.has(text));
     for (const field of new Set([...Object.keys(old), ...Object.keys(wanted)])) {
-      const edited = (value: unknown, texts: ReadonlySet<string>) => [...textsWithin(value)].some((text) => texts.has(text));
-      const [was, is, next] = [old[field], values[field], wanted[field]];
-      if (equal(is, next) || (equal(was, next) && !(is === undefined && edited(next, incomingTexts)))) continue;
-      if (equal(was, is) && !(next === undefined && edited(is, draftTexts))) {
-        if (next === undefined) delete values[field];
-        else values[field] = next;
-      } else if (field !== '$slug') conflicts.push({ kind: 'field', node, field });
+      const [was, is, next] = [old[field], mine[field], wanted[field]];
+      if (equal(is, next) || (equal(was, next) && !edited(next, incomingTexts, draftUses))) continue;
+      // The incoming side renamed the field that this text was in, and so did the draft, or it removed it.
+      const elsewhere = [...textsWithin(next)].some((text) => {
+        const from = fieldWith(old, text);
+        return from !== undefined && from !== field && fieldWith(mine, text) !== from;
+      });
+      if (!equal(was, is) || elsewhere || edited(is, draftTexts, incomingUses) || refused.has(`${node}/${field}`)) {
+        if (field !== '$slug') fieldConflict(node, field);
+      } else if (next === undefined) delete values[field];
+      else values[field] = next;
+    }
+    // A text leaves its old field only if it reached its new one.
+    for (const [field, value] of Object.entries(mine)) {
+      if (equal(value, values[field])) continue;
+      for (const text of textsWithin(value)) {
+        const to = fieldWith(wanted, text);
+        if (to !== undefined && !textsWithin(values[to]).has(text)) clashing.add(`${node}/${field}`);
+      }
     }
   }
 
@@ -314,7 +406,6 @@ export function merge(...versions: [base: Snapshot, draft: Snapshot, incoming: S
   };
   const used = textsWithin(tree);
   used.forEach(combine);
-  const [draftUses, incomingUses] = [textsWithin(draft.tree), textsWithin(incoming.tree)];
 
   const annotations: PlacedAnnotation[] = [];
   for (const id of new Set([...notes.draft.keys(), ...notes.incoming.keys()])) {
@@ -366,7 +457,8 @@ export function treeChanges(before: Tree, after: Tree): NodeChange[] {
   const [old, now] = [new Parts(before), new Parts(after)];
   const moved = movedNodes(old, now);
   const changes: NodeChange[] = [];
-  for (const [node, { parent, values }] of now.items) {
+  for (const [node, item] of now.items) {
+    const { parent, values } = item;
     const was = old.items.get(node);
     if (!was) {
       if (old.items.has(parent!)) changes.push({ op: 'insert', node });
@@ -374,7 +466,7 @@ export function treeChanges(before: Tree, after: Tree): NodeChange[] {
     }
     if (moved.has(node)) changes.push({ op: 'move', node });
     if (was.values.$slug !== values.$slug) changes.push({ op: 'rename', node });
-    if (!equal({ ...was.values, $slug: '' }, { ...values, $slug: '' })) changes.push({ op: 'edit', node });
+    if (!sameFields({ ...was, values: { ...was.values, $slug: '' } }, { ...item, values: { ...values, $slug: '' } })) changes.push({ op: 'edit', node });
   }
   const removed = [...old.items].filter(([node, { parent }]) => !now.items.has(node) && now.items.has(parent!))
     .map(([node, { parent, field }]) => {

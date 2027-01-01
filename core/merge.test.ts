@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { annotate, assertValidDraft, check, earnest, randomEdit, randomFrom, replace, restructure, slips, withUniqueWords } from '../tests/support/merge.ts';
+import { annotate, assertValidDraft, check, earnest, looseEdit, looseTree, randomEdit, randomFrom, replace, restructure, slips, withUniqueWords } from '../tests/support/merge.ts';
 import { merge, treeChanges } from './merge.ts';
 import type { Conflict, Merged, Node, Snapshot } from './merge.ts';
 import { textsWithin } from './project.ts';
@@ -280,6 +280,105 @@ test('two moves that would put nodes inside each other', () => {
   const merged = merge(snapshot(node('a'), node('b')), snapshot(node('b', node('a'))), snapshot(node('a', node('b'))));
   assert.deepEqual(merged.tree, node('root', node('b', node('a'))));
   assert.deepEqual(merged.conflicts, [{ kind: 'moved', node: 'b' }]);
+  // The draft put b in a. The incoming side put c in a new list in b, and a in c.
+  const through = merge(snapshot(node('a'), node('b'), node('c')), snapshot(node('a', node('b')), node('c')),
+    snapshot({ ...node('b'), more: [node('c', node('a'))] }));
+  assert.deepEqual(through.tree, node('root', node('a', { ...node('b'), more: [node('c')] })));
+  assert.deepEqual(through.conflicts, [{ kind: 'moved', node: 'a' }]);
+});
+
+/** A play with the given fields, where the ID of each text is also its words. */
+const play = (fields: Record<string, unknown>, words: Record<string, string> = {}): Snapshot => {
+  const tree = { $id: 'play', title: { $text: 'title' }, ...fields };
+  return { tree, texts: new Map([...textsWithin(tree)].map((id) => [id, words[id] ?? id])), annotations: [] };
+};
+const beat = (name: string) => ({ $id: name, $slug: name, text: { $text: `${name} text` } });
+const grouped = (...beats: unknown[]) => [{ $id: 'scene', $slug: 'scene', beats }];
+
+test('a list that one side adds stays, with everything in it', () => {
+  const [before, after] = [play({}), play({ beats: [beat('one')], priority: 1 })];
+  for (const [draft, incoming] of [[before, after], [after, before]] as const) {
+    const merged = merge(before, draft, incoming);
+    same(merged, after);
+    assert.deepEqual(merged.conflicts, []);
+  }
+  const both = merge(before, play({ beats: [beat('one')] }), play({ beats: [beat('two')] }));
+  assert.deepEqual([ids(both.tree.beats as Node[]).sort(), both.conflicts], [['one', 'two'], []]);
+});
+
+test('an agent groups beats into scenes while an author edits one and adds another', () => {
+  const from = play({ beats: [beat('one'), beat('two')] });
+  const agent = play({ scenes: grouped(beat('one'), beat('two')) });
+  const edited = merge(from, play({ beats: [beat('one'), beat('two')] }, { 'one text': 'It rains.' }), agent);
+  same(edited, play({ scenes: grouped(beat('one'), beat('two')) }, { 'one text': 'It rains.' }));
+  assert.deepEqual(edited.conflicts, []);
+  // The old list stays only for the beat that the agent did not know about.
+  const report = [{ kind: 'field', node: 'play', field: 'beats' }];
+  const added = play({ beats: [beat('one'), beat('two'), beat('three')] });
+  for (const [draft, incoming] of [[added, agent], [agent, added]] as const) {
+    const merged = merge(from, draft, incoming);
+    same(merged, play({ beats: [beat('three')], scenes: grouped(beat('one'), beat('two')) }));
+    assert.deepEqual(merged.conflicts, report);
+  }
+});
+
+test('a field that both use for different things keeps the draft\'s, and reports the other', () => {
+  const uses = [
+    { notes: { $text: 'notes' } }, { notes: 1 }, { notes: grouped(beat('one')) }, { notes: [] },
+    { notes: { $id: 'a', text: { $text: 'a' } } }, { notes: { $id: 'b', text: { $text: 'b' } } },
+  ].map((fields) => play(fields));
+  for (const draft of uses) {
+    for (const incoming of uses.filter((each) => each !== draft && !(Array.isArray(each.tree.notes) && Array.isArray(draft.tree.notes)))) {
+      const merged = merge(play({}), draft, incoming);
+      same(merged, draft);
+      assert.deepEqual(merged.conflicts, [{ kind: 'field', node: 'play', field: 'notes' }]);
+    }
+  }
+  // The same is true if the draft only removed it.
+  for (const from of uses) {
+    for (const incoming of uses.filter((each) => each !== from && !(Array.isArray(each.tree.notes) && Array.isArray(from.tree.notes)))) {
+      const merged = merge(from, play({}), incoming);
+      same(merged, play({}));
+      assert.deepEqual(merged.conflicts, [{ kind: 'field', node: 'play', field: 'notes' }]);
+    }
+  }
+  // A beat that was already in the play goes back to where the draft has it.
+  const merged = merge(play({ beats: [beat('one')] }), play({ beats: [beat('one')], opening: 1 }), play({ beats: [], opening: beat('one') }));
+  same(merged, play({ beats: [beat('one')], opening: 1 }));
+  assert.deepEqual(kinds(merged).sort(), ['field', 'moved']);
+});
+
+test('a text keeps an edit when its field is renamed, but not when it is replaced', () => {
+  const [from, edited] = [play({ notes: { $text: 'notes' } }), play({ notes: { $text: 'notes' } }, { notes: 'It rains.' })];
+  const renamed = play({ ideas: { $text: 'notes' } });
+  for (const [draft, incoming] of [[edited, renamed], [renamed, edited]] as const) {
+    const merged = merge(from, draft, incoming);
+    same(merged, play({ ideas: { $text: 'notes' } }, { notes: 'It rains.' }));
+    assert.deepEqual(merged.conflicts, []);
+  }
+  const twice = merge(from, renamed, play({ remarks: { $text: 'notes' } }));
+  same(twice, renamed);
+  assert.deepEqual(kinds(twice), ['field']);
+  // The new name is taken, so the text stays under its old one.
+  const taken = play({ notes: { $text: 'notes' }, ideas: 1 });
+  same(merge(from, taken, renamed), taken);
+  for (const other of [play({ notes: 1 }), play({ notes: { $text: 'new' } })]) {
+    for (const [draft, incoming] of [[edited, other], [other, edited]] as const) {
+      const merged = merge(from, draft, incoming);
+      same(merged, draft);
+      assert.deepEqual(merged.conflicts, [{ kind: 'field', node: 'play', field: 'notes' }]);
+    }
+  }
+});
+
+test('deleting a node that gained an empty list is reported', () => {
+  const act_ = (fields: object) => play({ acts: [{ $id: 'act', $slug: 'act', ...fields }] });
+  assert.deepEqual(merge(act_({}), play({ acts: [] }), act_({ scenes: [] })).conflicts, [{ kind: 'deleted', node: 'act' }]);
+  assert.deepEqual(merge(act_({}), act_({ scenes: [] }), play({ acts: [] })).conflicts, [{ kind: 'kept', node: 'act' }]);
+  assert.deepEqual(treeChanges(act_({}).tree, act_({ scenes: [] }).tree), [{ op: 'edit', node: 'act' }]);
+  // A node that held one node, which was moved out first, is shown without that field.
+  const [removed] = treeChanges(act_({ opening: beat('one') }).tree, play({ acts: [], beats: [beat('one')] }).tree).filter(({ op }) => op === 'remove');
+  assert.deepEqual(removed, { op: 'remove', node: 'act', place: { parent: 'play', field: 'acts', after: null }, subtree: { $id: 'act', $slug: 'act' } });
 });
 
 test('tree changes name each node that was added, moved, renamed, or edited', () => {
@@ -316,47 +415,51 @@ test('tree changes name only the outermost node that was added or removed', () =
 });
 
 test('merging with no changes on one side gives the other side', () => {
-  for (let seed = 1; seed <= 20; seed++) {
+  for (let seed = 1; seed <= 40; seed++) {
     const random = randomFrom(seed);
+    const loose = seed > 20;
     let count = 0;
+    const word = () => `x${count++}`;
     const edit = (snapshot: Snapshot, edits: number) => {
-      for (let done = 0; done < edits; done++) snapshot = randomEdit(snapshot, random, 'x', () => `x${count++}`);
+      for (let done = 0; done < edits; done++) snapshot = (loose ? looseEdit : randomEdit)(snapshot, random, 'x', word);
       return snapshot;
     };
-    const from = edit(small, 40);
-    const changed = edit(from, 40);
+    const from = edit(loose ? looseTree(word) : small, loose ? 10 : 40);
+    const changed = edit(from, loose ? 10 : 40);
     for (const [draft, incoming] of [[changed, from], [from, changed], [changed, changed]] as const) {
-      const merged = mergeChecked(from, draft, incoming);
+      const merged = (loose ? merge : mergeChecked)(from, draft, incoming);
       same(merged, changed);
       assert.deepEqual(merged.conflicts, []);
     }
   }
 });
 
-test('random edits: nothing is lost, and an undo removes only the incoming work', (t) => {
+for (const loose of [false, true]) test(`random edits${loose ? ' that follow no schema' : ''}: nothing is lost, and an undo removes only the incoming work`, (t) => {
   const start = withUniqueWords(base);
+  const join = loose ? merge : mergeChecked;
+  Object.assign(slips, { notes: 0, left: 0 });
   let [conflicts, undone, clean] = [0, 0, 0];
   for (let seed = 1; seed <= rounds; seed++) {
     const random = randomFrom(seed);
     let count = 0;
     const edit = (snapshot: Snapshot, name: string, edits: number) => {
-      for (let done = 0; done < edits; done++) snapshot = randomEdit(snapshot, random, name, () => `${name}${count++}`);
+      for (let done = 0; done < edits; done++) snapshot = (loose ? looseEdit : randomEdit)(snapshot, random, name, () => `${name}${count++}`);
       return snapshot;
     };
     try {
-      const from = edit(seed % 4 ? withUniqueWords(small) : start, 'old', 10);
-      const draft = edit(from, 'ana', 1 + random.below(40));
-      const agent = edit(from, 'agent', 1 + random.below(80));
-      const landed = mergeChecked(from, draft, agent);
+      const from = edit(loose ? looseTree(() => `first${count++}`) : seed % 4 ? withUniqueWords(small) : start, 'old', loose ? 3 : 10);
+      const draft = edit(from, 'ana', 1 + random.below(loose ? 8 : 40));
+      const agent = edit(from, 'agent', 1 + random.below(loose ? 12 : 80));
+      const landed = join(from, draft, agent);
       check(from, draft, agent, landed);
       conflicts += landed.conflicts.length;
       if (!landed.conflicts.length) clean++;
 
-      const back = mergeChecked(landed, landed, draft);
+      const back = join(landed, landed, draft);
       same(back, draft);
       assert.deepEqual(back.conflicts, []);
-      const later = edit(landed, 'ben', random.below(30));
-      const undo = mergeChecked(landed, later, draft);
+      const later = edit(landed, 'ben', random.below(loose ? 8 : 30));
+      const undo = join(landed, later, draft);
       check(landed, later, draft, undo);
       undone += undo.conflicts.length;
     } catch (error) {
