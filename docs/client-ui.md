@@ -66,10 +66,8 @@ Shows the project tree, as VS Code's Explorer shows files.
 ### Search View
 Has a search box with options at the top and a list of search results at the bottom. Clicking on a result opens it in a [preview tab](#preview-tab), scrolls into position, and highlights the result.
 
-**How it searches.** Find in one text and Search in the whole project use the same rules and
-options. The browser already has all of the text, so both search there, with the
-[same code](../core/textmatch.ts) as the agents' `search` tool. All of *Earnest* takes about
-20 ms, so results can change with every key, and as others type.
+Search has these options, and so does Find. [How search works](#how-search-works) covers the
+rest.
 
 | Option | At first | Notes |
 | --- | --- | --- |
@@ -79,12 +77,8 @@ options. The browser already has all of the text, so both search there, with the
 | **Types and fields** | All | Later. For example, only the titles of scenes. |
 | **Regular expressions** | Not offered | VS Code has them. Our authors are unlikely to want them. |
 
-- Straight and curly quotes always match each other, and so do spaces and line breaks.
 - Type guides are searched only while the Outline shows them.
-- <mark>Should `cafe` find `café`? It does not today. **Proposal:** yes, for authors, because
-  accents are hard to type on many keyboards.</mark>
-- <mark>Does Search look in annotations and Chat? **Proposal:** in annotations, as a group of
-  their own. Chat gets its own search later.</mark>
+- Annotations are included, as a group of their own.
 - Replacing in many texts at once comes later. It needs a preview, and its own Undo.
 
 ### Export
@@ -227,10 +221,13 @@ A link opens a draft, and something in it:
 | Link | Opens |
 | --- | --- |
 | `/` | The author's projects |
+| `/projects/<project ID>` | The project's main draft. The address bar then shows the draft's own link. |
 | `/drafts/<draft ID>` | A draft, with the layout that this browser remembers |
 | `/drafts/<draft ID>?node=<$id>` | That node, in a Node Editor |
 | `/drafts/<draft ID>?text=<text ID>` | That text, in a Text Editor |
 
+- **A link to a node or text always includes the draft,** because drafts of a project share
+  node IDs. Scene 3 exists in each, with different words.
 - **Links use IDs,** so they still work after a node is moved, renamed, or edited. They hold
   none of the project's words, because links end up in logs and other people's messages.
 - If the draft does not have the node, say so, and open the draft without it. If the author
@@ -265,6 +262,53 @@ see how this feels in use.</mark>
 - The title of the browser tab is the node's label and the project's name. The browser keeps
   titles in its history on this computer.
 
+## How Search Works
+
+There are several kinds of search. They come in this order:
+
+| | Kind | Where it runs |
+| --- | --- | --- |
+| 1 | **Find** (Ctrl+F): in the active editor, including every field that it shows | Browser |
+| 1 | **Search** (Ctrl+Shift+F): in the whole draft, with its annotations | Browser |
+| 1 | **Filter** in the Outline: by label | Browser |
+| 2 | In another version: open the version, and then Find or Search in it | Browser, which gets the whole version first |
+| 3 | In all past versions: "I wrote a line about a lighthouse, and cut it" | Server |
+| 3 | In Chat: "I'm sure that we discussed this" | Server |
+| Later | By meaning: "where does Jack lie?" | Ask an agent, who can already search and read |
+
+**There is no index.** The browser already holds the whole draft, so it reads through all of it.
+That is fast enough, works offline, and cannot be out of date:
+
+| Measured | *Earnest* | 50 times as much |
+| --- | --- | --- |
+| Our [search code](../core/textmatch.ts) today | 25 ms | 1 second |
+| The same, if each text is prepared once and then kept | Under 1 ms to prepare, and 0.1 ms for each search | 44 ms, and 6 ms |
+
+The last row is a simple trial, without all of the rules below, so the real one will be somewhat
+slower. So prepare each text once, and again when it changes. This is the one change that the code needs
+for speed. Agents use the same code on the server.
+
+**What counts as a match:**
+
+| | Rule |
+| --- | --- |
+| Upper and lower case | The same for authors, unless Match Case is on. Different for agents. |
+| Accents | <mark>**Proposal:** a plain letter finds any accent, so `cafe` finds `café`. An accented one finds only itself. Today `cafe` does not find `café`.</mark> |
+| Quotes, spaces, line breaks | Straight and curly quotes are the same. So is any space or line break. |
+| How a letter is stored | Never matters. See [characters](architecture.md#characters). |
+| Word forms | `muffin` finds `muffins`, because part of a word is enough. `run` does not find `ran`. |
+| Typing mistakes | Not corrected |
+
+We do not reduce words to their stems, as web search does. It works differently in each
+language, and finds words that the author did not type. Writers usually look for words that
+they remember.
+
+**Past versions and Chat** are only on the server, so Postgres searches them. Each distinct text
+is stored once, which keeps this small. In a test, 4,000 old texts, 80 MB in all, took 0.2
+seconds without an index. That is about a thousand hours of writing. Postgres has an index for
+parts of words (`pg_trgm`) for when that is not enough. This finds only words that reached a
+version. Words typed and deleted within a few minutes are kept, but cannot be searched.
+
 ## Commands
 
 Everything that an author can do is a command with a name, as in VS Code. Buttons, menus,
@@ -290,7 +334,7 @@ keyboard shortcuts, and later a Command Palette all run the same one.
 - Some keys belong to the browser, and a page cannot have them: Ctrl+W, Ctrl+T, and Ctrl+N
   (Cmd on a Mac). So closing a tab needs another shortcut. In some browsers
   Ctrl+Shift+P is also taken, so the Command Palette should open with F1 too, as in VS Code.
-- **Find (Ctrl+F) has to be ours.** The editor puts only the lines in view on the page. In a
+- **[Find](#how-search-works) (Ctrl+F) has to be ours.** The editor puts only the lines in view on the page. In a
   test with 2,000 lines, the browser's own Find did not see the rest.
 - **Ctrl+S** shows that everything is saved, rather than offering to save the page.
 - Ignore shortcuts while someone is composing a character, as in Chinese or Japanese.
@@ -360,8 +404,8 @@ expensive later.
 
 - **Everything works from the keyboard.** Commands make this mostly automatic.
 - **Use real buttons, lists, and headings.** For trees, tabs, and menus, follow the
-  [ARIA patterns](https://www.w3.org/WAI/ARIA/apg/patterns/), with a tested library where
-  there is a good one.
+  [ARIA patterns](https://www.w3.org/WAI/ARIA/apg/patterns/), with a
+  [tested library](client-plan.md#libraries).
 - **The focus stays where the author put it.** Other people and agents never move it. If what
   has the focus goes away, the focus moves to the nearest thing that is left, never to the top
   of the page.

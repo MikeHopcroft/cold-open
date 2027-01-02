@@ -32,7 +32,8 @@ every wave is done.
 - [ ] **Wave 5: the remaining features.** What is missing, fragments, export, the open
   questions in [type-guides.md](type-guides.md), and labels on screen.
 - [ ] **Wave 6: finish.** Reorganize the document, absorb
-  [author-client.md](author-client.md), and decide on the implementation plan.
+  [author-client.md](author-client.md). The plan has its own document,
+  [client-plan.md](client-plan.md).
 
 The comments below are as first written. Later decisions are in the list above.
 
