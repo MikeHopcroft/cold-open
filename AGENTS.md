@@ -10,6 +10,8 @@ Read these before you change anything:
   one is right.
 - [docs/architecture.md](docs/architecture.md): the source tree, and what code in each
   folder may use.
+- [docs/client-ui.md](docs/client-ui.md), if you change `client/`: the names to use, and rules
+  such as light and dark colors, keyboard use, and where errors appear.
 - [CONTRIBUTING.md](CONTRIBUTING.md): commands and conventions.
 - [spikes/README.md](spikes/README.md#rules-for-new-spikes): the rules for spikes, if you
   touch one.

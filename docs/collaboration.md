@@ -211,6 +211,9 @@ part of the tree:
 - Structural edits are disabled while disconnected. Text edits can wait, but a
   move planned against an old tree may no longer make sense.
 - Each request has an ID, so a retry is not applied twice.
+- **Ctrl+Z undoes only typing.** After a structural edit, the author is offered
+  [Undo](client-ui.md#undo) instead. It is another structural edit: a restore, or a move back.
+  So it can be refused if someone else has changed the same thing since.
 - Open tabs follow a node's `$id`, so moving or renaming a scene does not disturb
   anyone's editor, cursor, or scroll position.
 
@@ -420,6 +423,29 @@ it needs before the author accepts it.
   continues. The other is squashed into one message that summarizes what was
   decided and why, and links to the full conversation, which is kept.
 
+### The unsent message
+
+Authors write a request to an agent together, before anyone sends it. Each draft has one
+unsent message, apart from the messages that were sent:
+
+| | Unsent | Sent |
+| --- | --- | --- |
+| How many | One for each draft | Any number, in order |
+| Who can change it | Everyone in the draft, at once | Nobody |
+| Where its words are | A text in the draft's Yjs document, with an ID of its own | A row in Postgres |
+
+- It is saved, shared, and undone like any other text. But it is not in the tree, so it is not
+  in versions, exports, or an agent's workspace, and merging drafts ignores it.
+- Sending it copies its words to a new row, with who sent it and who helped to write it. Then
+  the draft gets a new, empty one, with a new ID. Both happen in one transaction.
+- A new draft starts with an empty one.
+- <mark>What if Ben is still typing when Ana sends it? His last words must not disappear. And
+  what if two people want to ask different things at once? **Proposal:** allow several unsent
+  messages later. Each has its own ID, so how they are stored would not change.</mark>
+
+This is not built. The checks in [service.md](service.md#checking-what-browsers-send) must
+allow edits to this text, although it is not in the tree.
+
 ## Import, export, and backup
 
 These work now, [from the command line](service.md#import-and-export).
@@ -486,8 +512,6 @@ For the agent, reading, searching, and editing stay the same. Four tools in
 
 ## Open questions
 
-- **Undoing a structural edit.** Should Ctrl+Z also undo a move or bring back a
-  deleted scene? Authors may expect it to.
 - **When to make versions and fold.** The times listed under [Versions](#versions) are
   a first guess. The service will [measure](service.md#measuring) how they work out.
 - **Annotations and cut and paste.** Should annotations follow text that is cut

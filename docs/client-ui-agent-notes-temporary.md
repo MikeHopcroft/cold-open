@@ -22,8 +22,11 @@ every wave is done.
 - [x] **Loosen the core,** before wave 3, in case it changes our minds. The
   [design](type-guides.md#how-the-core-works) is agreed, and the core now
   accepts any structure. Keeping guides in the project comes later, with the agent.
-- [ ] **Wave 3: foundations.** Who owns each piece of state and where it lives, addresses,
-  commands, and accessibility.
+- [x] **Wave 3: foundations.** In client-ui.md: [State](client-ui.md#state),
+  [Links](client-ui.md#links), [Commands](client-ui.md#commands),
+  [Messages and errors](client-ui.md#messages-and-errors),
+  [Color themes](client-ui.md#color-themes), and [Accessibility](client-ui.md#accessibility).
+  Back and Forward are to be tried in use.
 - [ ] **Wave 4: other people and agents.** What a diff compares (Clarity 4), shared chat,
   steering, reviewing and undoing agent work, history, and being offline or signed out.
 - [ ] **Wave 5: the remaining features.** What is missing, fragments, export, the open
