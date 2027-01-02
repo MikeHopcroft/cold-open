@@ -1,0 +1,46 @@
+body {
+  margin: 1rem;
+  font: 1rem system-ui, sans-serif;
+  color: #18212a;
+}
+
+fieldset {
+  margin: 0.75rem 0;
+}
+
+button, select {
+  margin: 0.2rem;
+  padding: 0.3rem;
+}
+
+:focus-visible {
+  outline: 2px solid #2059bc;
+  outline-offset: 1px;
+}
+
+textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+}
+
+.dock {
+  height: clamp(300px, 55vh, 600px);
+}
+
+.dock > div {
+  height: 100%;
+}
+
+.panel {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  padding: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.panel h2 {
+  margin-top: 0;
+  font-size: 1rem;
+}
