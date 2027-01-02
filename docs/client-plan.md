@@ -10,7 +10,7 @@ Each step ends with something that we can use on *Earnest*, and leaves `main` wo
 
 | | An author can | What it settles | A treat |
 | --- | --- | --- | --- |
-| **1. Write** | Open a draft from a link, move through the Outline, and edit any text. Others type at the same time. "Saved" can be trusted. | State, links, commands, themes, accessibility, and the test setup, each with one real use | Dark theme, other people's cursors, and a Text Editor for immersive writing |
+| **1. Write** | Open a draft from a link, move through the Outline, and edit any text. Others type at the same time. "Saved" can be trusted. | State, links, commands, themes, accessibility, and the test setup, each with one real use | Dark theme, [other people's](client-ui.md#other-authors) cursors and dots, and a Text Editor for immersive writing |
 | **2. Shape** | Add, move, rename, and delete scenes and beats, and undo it. Keep several editors open. Search the draft. Write notes. | Structural edits, notifications, tabs, focus when something disappears | Dragging scenes. Beats edited in place. |
 | **3. Ask** | Write a request together, watch the agent work, see what changed, and undo it | Chat, diffs, landing | The whole idea of the product works for the first time |
 | **4. Recover** | Search past versions and Chat. Look at any version, compare it, and bring back a scene or a line. | Versions, search on the server | Finding a line that you cut last month |

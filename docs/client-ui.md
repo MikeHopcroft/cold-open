@@ -60,7 +60,7 @@ Shows the project tree, as VS Code's Explorer shows files.
 - Works on any project tree, with or without [type guides](type-guides.md). Authors can add folders and nodes of any kind, such as a `research` folder.
 - Hides the project's type guides at first. Authors can choose to show them.
 - Can display diffs relative to a baseline draft if [Show Diffs](#show-diffs) is on.
-- Can display a marker for other authors' active nodes.
+- Shows a colored dot beside each node that [another author](#other-authors) has active.
 - **Much later:** editing a label in place. It is cut off with an ellipsis, and becomes a narrow one-line editor when the author starts to edit it. This suits short text such as titles. Until then, labels are edited in the Node Editor.
 
 ### Search View
@@ -115,8 +115,23 @@ page: they opened in 60 ms, and typing and scrolling stayed smooth.
 Both editors use the same component for text. So a text can be open in both at once, and everything here works in both:
 - Can edit markdown or text. Uses CodeMirror decorators to make markdown editing look and feel closer to WYSIWYG.
 - Can display live diffs relative to a baseline draft, if [Show Diffs](#show-diffs) is on.
-- Can display other authors' cursors in color.
+- Shows [other authors'](#other-authors) cursors and selections in color, with their names.
 - Includes spell check.
+
+### Other Authors
+Each author has one color, which is the same for everyone in the project and everywhere it appears.
+
+| Where | What shows | The name |
+| --- | --- | --- |
+| In a text | A cursor in their color, where they would type, and a tint behind what they have selected | Above the cursor, when pointing at it |
+| In the Outline | A dot beside the node they have active. If that node is inside a collapsed one, the dot is on the collapsed one. | When pointing at the dot |
+| In the Title Bar | Everyone who is here | Always there, so nobody needs to find a cursor to know whose it is |
+
+- Cursors move at once, and never push the text aside.
+- They go away when the author leaves or loses the connection.
+- An author's own cursor looks as it always does.
+- Agents have no cursor, because they work in a copy of their own. Chat shows what they are doing.
+- Later: click a name to go to where that author is.
 
 ### Secondary Side Bar
 On the right. Shows the Chat view.
