@@ -11,9 +11,9 @@ Each step ends with something that we can use on *Earnest*, and leaves `main` wo
 | | An author can | What it settles | A treat |
 | --- | --- | --- | --- |
 | **1. Write** | Open a draft from a link, move through the Outline, and edit any text. Others type at the same time. "Saved" can be trusted. | State, links, commands, themes, accessibility, and the test setup, each with one real use | Dark theme, other people's cursors, and a Text Editor for immersive writing |
-| **2. Shape** | Add, move, rename, and delete scenes and beats, and undo it. Keep several editors open. Find words in a scene. Write notes. | Structural edits, notifications, tabs, focus when something disappears | Dragging scenes. Beats edited in place. |
+| **2. Shape** | Add, move, rename, and delete scenes and beats, and undo it. Keep several editors open. Search the draft. Write notes. | Structural edits, notifications, tabs, focus when something disappears | Dragging scenes. Beats edited in place. |
 | **3. Ask** | Write a request together, watch the agent work, see what changed, and undo it | Chat, diffs, landing | The whole idea of the product works for the first time |
-| **4. Recover** | Find anything. Look at any version, compare it, and bring back a scene or a line. | Versions, search on the server | Finding a line that you cut last month |
+| **4. Recover** | Search past versions and Chat. Look at any version, compare it, and bring back a scene or a line. | Versions, search on the server | Finding a line that you cut last month |
 | **5. Share** | Sign in, invite someone, and work from anywhere | Hosting, membership, being signed out, backups | A real co-author |
 | **6. Comfort** | Split the window, use a tablet, replace everywhere, check spelling, export to Word | DockView, or something simpler | |
 
@@ -21,8 +21,9 @@ Each step ends with something that we can use on *Earnest*, and leaves `main` wo
   structural edits of step 2.
 - **Step 1 is narrow on purpose.** It has one editor, no tabs, and cannot change the structure.
   But it has one of everything that is hard to change later.
-- <mark>When will someone outside use this? If that is soon, step 5 comes before step 4. Nobody
-  should rely on it before there are backups.</mark>
+- **The order suits having one author.** If someone else is to use it, step 5 comes before step 4.
+- **There are no backups yet.** Before writing anything here that you would miss,
+  [export it](service.md#import-and-export) regularly to a folder that is backed up.
 
 ### What each step needs
 
@@ -71,6 +72,18 @@ client/src/
 2. **Layout:** one CSS grid for the regions of the window. Regions never set their own outer size.
 3. **Components:** a CSS Module beside each one, which Vite supports already. Its class names
    cannot clash with others. It uses names from `theme/`, never a color.
+
+**Styling React Aria.** Its components have no look. They are ordinary elements that say what state
+they are in, and our CSS uses that:
+
+```css
+.item[data-focus-visible] { outline: 2px solid var(--focus); }
+.item[data-selected] { background: var(--list-selected); }
+```
+
+Each one that we use is wrapped and styled once, in `parts/`. Everything else imports it from
+there, never from the library. So one look applies everywhere, and we could replace the library.
+We do not use Adobe's own theme (Spectrum), or Tailwind.
 
 ### Libraries
 
@@ -153,3 +166,15 @@ CI takes about 2.5 minutes today, and 1.5 of those are `npm test`.
   passes. [playwright.config.ts](../playwright.config.ts) does that once today, and should stop.
 - **Break the code on purpose** to see that a test fails, as [AGENTS.md](../AGENTS.md) asks.
 - A bug that reached a person gets a test, at the lowest level that would have caught it.
+
+## Questions for later
+
+None of these has to be answered before step 1, because of the reason given:
+
+| Question | Why it can wait | Before |
+| --- | --- | --- |
+| How do we mark up a play: names, stage directions, emphasis? Markdown, or something for scripts, such as [Fountain](https://fountain.io)? | The words are stored as plain text either way. Only how they are drawn would change. | Step 2 or 3 |
+| What if a project is much longer than a play? The browser loads all of it. | *Earnest* is 130,000 characters, and 50 times that could still be searched in about a second. Loading a large one is not tested. | A novel |
+| What if a page stays open while the server is updated? | There is one author, who can reload | Step 5 |
+| Should unsaved words survive closing the browser while offline? | Yjs can also save to the browser's storage. That could be added in one place, `DraftConnection`. | Step 5 |
+| Who are you, before there is sign-in? | The server already takes a name from the address. Each browser tab can choose one, so that one person can play two. | Step 5 |

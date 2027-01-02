@@ -108,6 +108,10 @@ Edits one text and nothing else, for immersive writing.
 - A type guide can turn off editing in place for a field, for example a novel's chapter. Then the Node Editor shows the start of the text, and clicking that opens the Text Editor too.
 - The client does not decide this by length. Otherwise a text would start to behave differently while someone writes it.
 
+**Every text on the screen is a live editor.** There is no plain version that turns into one when
+it is clicked, so nothing can shift at that moment. We tried all 223 texts of *Earnest* on one
+page: they opened in 60 ms, and typing and scrolling stayed smooth.
+
 Both editors use the same component for text. So a text can be open in both at once, and everything here works in both:
 - Can edit markdown or text. Uses CodeMirror decorators to make markdown editing look and feel closer to WYSIWYG.
 - Can display live diffs relative to a baseline draft, if [Show Diffs](#show-diffs) is on.
@@ -277,23 +281,26 @@ There are several kinds of search. They come in this order:
 | Later | By meaning: "where does Jack lie?" | Ask an agent, who can already search and read |
 
 **There is no index.** The browser already holds the whole draft, so it reads through all of it.
-That is fast enough, works offline, and cannot be out of date:
+That works offline, and cannot be out of date. It happens in two parts:
 
-| Measured | *Earnest* | 50 times as much |
-| --- | --- | --- |
-| Our [search code](../core/textmatch.ts) today | 25 ms | 1 second |
-| The same, if each text is prepared once and then kept | Under 1 ms to prepare, and 0.1 ms for each search | 44 ms, and 6 ms |
+1. **Prepare each text once.** [textmatch.ts](../core/textmatch.ts) makes a simplified copy, for
+   example in lower case and with straight quotes, and remembers which characters each part came
+   from. It makes a new one only when that text changes.
+2. **Search the copies** for the prepared query, with a plain text search and no regular
+   expressions. The remembered positions say what to highlight in the original.
 
-The last row is a simple trial, without all of the rules below, so the real one will be somewhat
-slower. So prepare each text once, and again when it changes. This is the one change that the code needs
-for speed. Agents use the same code on the server.
+For all of *Earnest*, the first part takes about 25 ms, and the second under 1 ms. Today the code
+does both every time. Keeping the copies is all that has to change.
+
+**Results change with every key,** and as others type. The list shows the first results in each
+text, and a count, so that searching for "e" does not draw thousands of rows.
 
 **What counts as a match:**
 
 | | Rule |
 | --- | --- |
 | Upper and lower case | The same for authors, unless Match Case is on. Different for agents. |
-| Accents | <mark>**Proposal:** a plain letter finds any accent, so `cafe` finds `café`. An accented one finds only itself. Today `cafe` does not find `café`.</mark> |
+| Accents | A plain letter finds any accent, so `cafe` finds `café`. An accented one finds only itself. This is not built: today `cafe` does not find `café`. |
 | Quotes, spaces, line breaks | Straight and curly quotes are the same. So is any space or line break. |
 | How a letter is stored | Never matters. See [characters](architecture.md#characters). |
 | Word forms | `muffin` finds `muffins`, because part of a word is enough. `run` does not find `ran`. |
@@ -301,7 +308,7 @@ for speed. Agents use the same code on the server.
 
 We do not reduce words to their stems, as web search does. It works differently in each
 language, and finds words that the author did not type. Writers usually look for words that
-they remember.
+they remember. All of these rules are in one file, so they are easy to change.
 
 **Past versions and Chat** are only on the server, so Postgres searches them. Each distinct text
 is stored once, which keeps this small. In a test, 4,000 old texts, 80 MB in all, took 0.2
@@ -399,8 +406,8 @@ The first client replaces it.
 ## Accessibility
 
 Some authors use only a keyboard, a screen reader, or large text. We aim for
-[WCAG 2.2](https://www.w3.org/TR/WCAG22/), level AA. It is cheap from the start, and
-expensive later.
+[WCAG 2.2](https://www.w3.org/TR/WCAG22/), level AA, as a guide and not a promise. We do what is
+cheap from the start and expensive later, and leave the rest until someone needs it.
 
 - **Everything works from the keyboard.** Commands make this mostly automatic.
 - **Use real buttons, lists, and headings.** For trees, tabs, and menus, follow the
@@ -417,7 +424,7 @@ expensive later.
 - It works at 200% zoom, in both [themes](#color-themes), and with less motion if the computer asks for it.
 - **Tests find things by role and name,** as Playwright recommends. So a button with no name
   fails a test. Also check pages automatically with [axe](https://github.com/dequelabs/axe-core),
-  and try each new view by hand with a screen reader.
+  and now and then try the client by hand with a screen reader.
 
 DockView does not cover all of this. Its free version moves between tabs with the keyboard, but
 cannot split, move, or resize them. Our commands have to. Whether it works well with a screen
